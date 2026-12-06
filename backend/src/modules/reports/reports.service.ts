@@ -6,6 +6,7 @@ import {
   GetInstallmentItemsGroupedReportUseCase,
   GetInstallmentItemsGroupedByTagReportUseCase,
   GetPendingAccountsReportUseCase,
+  GetAccountRankingReportUseCase,
 } from './use-cases';
 import {
   PaymentsReportFilterDto,
@@ -17,6 +18,8 @@ import {
   InstallmentItemsGroupedByTagResponseDto,
   PendingAccountsReportFilterDto,
   PendingAccountsReportResponseDto,
+  AccountRankingReportFilterDto,
+  AccountRankingReportResponseDto,
 } from './dto';
 
 @Injectable()
@@ -27,7 +30,8 @@ export class ReportsService {
     private readonly getInstallmentItemsReportUseCase: GetInstallmentItemsReportUseCase,
     private readonly getInstallmentItemsGroupedReportUseCase: GetInstallmentItemsGroupedReportUseCase,
     private readonly getInstallmentItemsGroupedByTagReportUseCase: GetInstallmentItemsGroupedByTagReportUseCase,
-    private readonly getPendingAccountsReportUseCase: GetPendingAccountsReportUseCase
+    private readonly getPendingAccountsReportUseCase: GetPendingAccountsReportUseCase,
+    private readonly getAccountRankingReportUseCase: GetAccountRankingReportUseCase
   ) {}
 
   async getPaymentsReport(
@@ -85,5 +89,12 @@ export class ReportsService {
       organizationId,
       filters
     );
+  }
+
+  async getAccountRankingReport(
+    organizationId: string,
+    filters: AccountRankingReportFilterDto
+  ): Promise<AccountRankingReportResponseDto> {
+    return this.getAccountRankingReportUseCase.execute(organizationId, filters);
   }
 }

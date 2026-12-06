@@ -5,6 +5,8 @@ import type {
   InstallmentItemsReportResponse,
   PendingAccountReportRow,
   PendingAccountsReportFilters,
+  AccountRankingReportFilters,
+  AccountRankingReportRow,
 } from '../types';
 
 /**
@@ -479,4 +481,43 @@ export function exportPendingAccountsReportToCSV(
   const csvContent = convertToCSV(rows);
   const filename = `relatorio-contas-pendentes_${new Date().toISOString().slice(0, 10)}.csv`;
   downloadCSV(csvContent, filename);
+}
+
+export function exportAccountRankingReportToCSV(
+  payableData: AccountRankingReportRow[],
+  receivableData: AccountRankingReportRow[],
+  filters: Omit<AccountRankingReportFilters, 'type' | 'skip' | 'take'>
+): void {
+  const period =
+    filters.periodType === 'MONTH'
+      ? `${String(filters.month).padStart(2, '0')}-${filters.year}`
+      : String(filters.year);
+  const headers = [
+    'Posição',
+    'Fornecedor / Cliente',
+    'Conta',
+    'Categoria',
+    'Parcelas no período',
+    'Valor total',
+  ];
+  const buildRows = (data: AccountRankingReportRow[]) =>
+    data.map((item, index) => [
+      String(index + 1),
+      item.counterpartyName,
+      item.accountNotes || `Conta ${item.accountId.slice(0, 8)}`,
+      item.categoryName || '',
+      String(item.installmentCount),
+      formatCurrency(item.totalAmount),
+    ]);
+  const rows = [
+    ['RANKING DE CONTAS A PAGAR'],
+    headers,
+    ...buildRows(payableData),
+    [''],
+    ['RANKING DE CONTAS A RECEBER'],
+    headers,
+    ...buildRows(receivableData),
+  ];
+
+  downloadCSV(convertToCSV(rows), `ranking-contas-${period}.csv`);
 }

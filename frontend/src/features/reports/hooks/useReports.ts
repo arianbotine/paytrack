@@ -10,6 +10,8 @@ import type {
   InstallmentItemsGroupedByTagResponse,
   PendingAccountsReportFilters,
   PendingAccountsReportResponse,
+  AccountRankingReportFilters,
+  AccountRankingReportResponse,
 } from '../types';
 
 interface UsePaymentsReportParams extends ReportFilters {
@@ -125,6 +127,45 @@ export const usePendingAccountsReport = (
     queryFn: async (): Promise<PendingAccountsReportResponse> => {
       const { data } = await api.get<PendingAccountsReportResponse>(
         '/reports/pending-accounts',
+        { params }
+      );
+      return data;
+    },
+    enabled,
+    staleTime: 60 * 1000,
+  });
+};
+
+export async function fetchAllAccountRankingReport(
+  filters: AccountRankingReportFilters
+): Promise<AccountRankingReportResponse> {
+  const take = 200;
+  const { data: firstPage } = await api.get<AccountRankingReportResponse>(
+    '/reports/account-ranking',
+    { params: { ...filters, skip: 0, take } }
+  );
+  const allItems = [...firstPage.data];
+
+  for (let skip = take; skip < firstPage.total; skip += take) {
+    const { data: page } = await api.get<AccountRankingReportResponse>(
+      '/reports/account-ranking',
+      { params: { ...filters, skip, take } }
+    );
+    allItems.push(...page.data);
+  }
+
+  return { ...firstPage, data: allItems };
+}
+
+export const useAccountRankingReport = (
+  params: AccountRankingReportFilters,
+  enabled = true
+) => {
+  return useQuery<AccountRankingReportResponse, Error>({
+    queryKey: ['reports', 'account-ranking', params],
+    queryFn: async (): Promise<AccountRankingReportResponse> => {
+      const { data } = await api.get<AccountRankingReportResponse>(
+        '/reports/account-ranking',
         { params }
       );
       return data;

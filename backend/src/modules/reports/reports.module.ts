@@ -5,6 +5,7 @@ import {
   PaymentsReportsRepository,
   InstallmentItemsReportRepository,
   PendingAccountsReportRepository,
+  AccountRankingReportRepository,
 } from './repositories';
 import { PeriodCalculator, ReportCalculator } from './domain';
 import {
@@ -14,6 +15,7 @@ import {
   GetInstallmentItemsGroupedReportUseCase,
   GetInstallmentItemsGroupedByTagReportUseCase,
   GetPendingAccountsReportUseCase,
+  GetAccountRankingReportUseCase,
 } from './use-cases';
 import { DatabaseModule } from '../../infrastructure/database/database.module';
 
@@ -25,6 +27,7 @@ import { DatabaseModule } from '../../infrastructure/database/database.module';
     PaymentsReportsRepository,
     InstallmentItemsReportRepository,
     PendingAccountsReportRepository,
+    AccountRankingReportRepository,
     PeriodCalculator,
     ReportCalculator,
     GetPaymentsReportUseCase,
@@ -33,6 +36,7 @@ import { DatabaseModule } from '../../infrastructure/database/database.module';
     GetInstallmentItemsGroupedReportUseCase,
     GetInstallmentItemsGroupedByTagReportUseCase,
     GetPendingAccountsReportUseCase,
+    GetAccountRankingReportUseCase,
   ],
   exports: [ReportsService],
 })

@@ -17,6 +17,8 @@ import {
   InstallmentItemsGroupedByTagResponseDto,
   PendingAccountsReportFilterDto,
   PendingAccountsReportResponseDto,
+  AccountRankingReportFilterDto,
+  AccountRankingReportResponseDto,
 } from './dto';
 
 @ApiTags('Relatórios')
@@ -134,5 +136,22 @@ export class ReportsController {
       organizationId,
       filters
     );
+  }
+
+  @Get('account-ranking')
+  @ApiOperation({
+    summary: 'Ranking de contas a pagar e a receber por período',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Ranking gerado com sucesso',
+    type: AccountRankingReportResponseDto,
+  })
+  @ApiResponse({ status: 400, description: 'Parâmetros inválidos' })
+  async getAccountRankingReport(
+    @CurrentUser('organizationId') organizationId: string,
+    @Query() filters: AccountRankingReportFilterDto
+  ): Promise<AccountRankingReportResponseDto> {
+    return this.reportsService.getAccountRankingReport(organizationId, filters);
   }
 }

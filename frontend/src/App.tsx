@@ -121,6 +121,11 @@ const PendingAccountsReportPage = lazy(() =>
     default: m.default,
   }))
 );
+const AccountRankingReportPage = lazy(() =>
+  import('./features/reports/pages/AccountRankingReportPage').then(m => ({
+    default: m.default,
+  }))
+);
 const OrganizationSettingsPage = lazy(() =>
   import('./features/organization/pages/OrganizationSettingsPage').then(m => ({
     default: m.OrganizationSettingsPage,
@@ -210,6 +215,10 @@ function App() {
             <Route
               path="reports/pending-accounts"
               element={<PendingAccountsReportPage />}
+            />
+            <Route
+              path="reports/account-ranking"
+              element={<AccountRankingReportPage />}
             />
             <Route path="payables" element={<PayablesPage />} />
             <Route path="receivables" element={<ReceivablesPage />} />

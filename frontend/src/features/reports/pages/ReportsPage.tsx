@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import PaymentIcon from '@mui/icons-material/Payment';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
+import LeaderboardIcon from '@mui/icons-material/Leaderboard';
 
 interface ReportCardItem {
   id: string;
@@ -49,6 +50,14 @@ export default function ReportsPage() {
       description: 'Consulte saldos em aberto a pagar e a receber',
       icon: <HourglassEmptyIcon fontSize="large" color="primary" />,
       path: '/reports/pending-accounts',
+      enabled: true,
+    },
+    {
+      id: 'account-ranking',
+      title: 'Ranking de Contas',
+      description: 'Compare valores de contas a pagar e a receber por período',
+      icon: <LeaderboardIcon fontSize="large" color="primary" />,
+      path: '/reports/account-ranking',
       enabled: true,
     },
   ];

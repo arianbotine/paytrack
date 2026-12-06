@@ -125,6 +125,36 @@ export interface PendingAccountsReportResponse {
   summary: PendingAccountsReportSummary;
 }
 
+export type AccountRankingPeriodType = 'MONTH' | 'YEAR';
+export type AccountRankingSortOrder = 'ASC' | 'DESC';
+export type AccountRankingType = 'PAYABLE' | 'RECEIVABLE';
+export type AccountRankingTypeFilter = 'ALL' | AccountRankingType;
+
+export interface AccountRankingReportFilters {
+  type: AccountRankingTypeFilter;
+  periodType: AccountRankingPeriodType;
+  year: number;
+  month?: number;
+  sortOrder: AccountRankingSortOrder;
+  skip?: number;
+  take?: number;
+}
+
+export interface AccountRankingReportRow {
+  type: AccountRankingType;
+  accountId: string;
+  counterpartyName: string;
+  categoryName: string | null;
+  accountNotes: string | null;
+  installmentCount: number;
+  totalAmount: number;
+}
+
+export interface AccountRankingReportResponse {
+  data: AccountRankingReportRow[];
+  total: number;
+}
+
 // ============================================================
 // Installment Items Report
 // ============================================================
