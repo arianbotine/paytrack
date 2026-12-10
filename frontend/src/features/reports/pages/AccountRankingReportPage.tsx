@@ -31,6 +31,7 @@ import {
 import { exportAccountRankingReportToCSV } from '../utils/export-report';
 import type {
   AccountRankingPeriodType,
+  AccountRankingGroupBy,
   AccountRankingReportFilters,
   AccountRankingReportResponse,
   AccountRankingSortOrder,
@@ -56,6 +57,7 @@ const MONTHS = [
 interface RankingSectionProps {
   title: string;
   type: Exclude<AccountRankingTypeFilter, 'ALL'>;
+  groupBy: AccountRankingGroupBy;
   data?: AccountRankingReportResponse;
   isLoading: boolean;
   isError: boolean;
@@ -65,6 +67,7 @@ interface RankingSectionProps {
 function RankingSection({
   title,
   type,
+  groupBy,
   data,
   isLoading,
   isError,
@@ -75,14 +78,15 @@ function RankingSection({
       <TableHead>
         <TableRow>
           <TableCell>Posição</TableCell>
-          <TableCell>Fornecedor / Cliente</TableCell>
-          <TableCell>Categoria</TableCell>
+          <TableCell>
+            {groupBy === 'CATEGORY' ? 'Categoria' : 'Fornecedor / Cliente'}
+          </TableCell>
           <TableCell align="right">Valor no período</TableCell>
         </TableRow>
       </TableHead>
       {isLoading ? (
         <TableBody>
-          <TableSkeleton rows={TOP_RANKING_LIMIT} columns={4} />
+          <TableSkeleton rows={TOP_RANKING_LIMIT} columns={3} />
         </TableBody>
       ) : (
         <TableBody>
@@ -106,7 +110,10 @@ function RankingSection({
               ) : null;
 
             return (
-              <TableRow key={`${item.type}-${item.accountId}`} hover>
+              <TableRow
+                key={`${item.type}-${item.groupId ?? item.groupName}`}
+                hover
+              >
                 <TableCell>
                   <Stack direction="row" spacing={0.75} alignItems="center">
                     {positionIcon}
@@ -119,8 +126,7 @@ function RankingSection({
                     </Typography>
                   </Stack>
                 </TableCell>
-                <TableCell>{item.counterpartyName}</TableCell>
-                <TableCell>{item.categoryName || '—'}</TableCell>
+                <TableCell>{item.groupName}</TableCell>
                 <TableCell align="right" sx={{ fontWeight: 600 }}>
                   {formatCurrency(item.totalAmount)}
                 </TableCell>
@@ -172,6 +178,7 @@ export default function AccountRankingReportPage() {
   const [year, setYear] = useState(currentDate.getFullYear());
   const [month, setMonth] = useState(currentDate.getMonth() + 1);
   const [sortOrder, setSortOrder] = useState<AccountRankingSortOrder>('DESC');
+  const [groupBy, setGroupBy] = useState<AccountRankingGroupBy>('COUNTERPARTY');
   const [isExporting, setIsExporting] = useState(false);
 
   const periodFilters = {
@@ -179,6 +186,7 @@ export default function AccountRankingReportPage() {
     year,
     ...(periodType === 'MONTH' ? { month } : {}),
     sortOrder,
+    groupBy,
     take: TOP_RANKING_LIMIT,
   };
   const payableFilters: AccountRankingReportFilters = {
@@ -207,6 +215,7 @@ export default function AccountRankingReportPage() {
         year,
         ...(periodType === 'MONTH' ? { month } : {}),
         sortOrder,
+        groupBy,
       };
       const [payableReport, receivableReport] = await Promise.all([
         fetchAllAccountRankingReport({ ...filters, type: 'PAYABLE' }),
@@ -341,6 +350,21 @@ export default function AccountRankingReportPage() {
                 </ToggleButton>
               </ToggleButtonGroup>
             </Grid>
+            <Grid item xs={12} sm={6} md={4}>
+              <TextField
+                select
+                fullWidth
+                size="small"
+                label="Agrupar por"
+                value={groupBy}
+                onChange={event => {
+                  setGroupBy(event.target.value as AccountRankingGroupBy);
+                }}
+              >
+                <MenuItem value="COUNTERPARTY">Fornecedor / Cliente</MenuItem>
+                <MenuItem value="CATEGORY">Categoria</MenuItem>
+              </TextField>
+            </Grid>
           </Grid>
         </Paper>
 
@@ -349,6 +373,7 @@ export default function AccountRankingReportPage() {
             <RankingSection
               title="Top 10 de contas a pagar"
               type="PAYABLE"
+              groupBy={groupBy}
               data={payableReport.data}
               isLoading={payableReport.isLoading}
               isError={payableReport.isError}
@@ -359,6 +384,7 @@ export default function AccountRankingReportPage() {
             <RankingSection
               title="Top 10 de contas a receber"
               type="RECEIVABLE"
+              groupBy={groupBy}
               data={receivableReport.data}
               isLoading={receivableReport.isLoading}
               isError={receivableReport.isError}

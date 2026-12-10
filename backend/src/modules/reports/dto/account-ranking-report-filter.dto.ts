@@ -23,6 +23,11 @@ export enum AccountRankingTypeFilter {
   RECEIVABLE = 'RECEIVABLE',
 }
 
+export enum AccountRankingGroupBy {
+  COUNTERPARTY = 'COUNTERPARTY',
+  CATEGORY = 'CATEGORY',
+}
+
 export class AccountRankingReportFilterDto {
   @ApiPropertyOptional({
     enum: AccountRankingTypeFilter,
@@ -31,6 +36,14 @@ export class AccountRankingReportFilterDto {
   @IsEnum(AccountRankingTypeFilter)
   @IsOptional()
   type = AccountRankingTypeFilter.ALL;
+
+  @ApiPropertyOptional({
+    enum: AccountRankingGroupBy,
+    default: AccountRankingGroupBy.COUNTERPARTY,
+  })
+  @IsEnum(AccountRankingGroupBy)
+  @IsOptional()
+  groupBy = AccountRankingGroupBy.COUNTERPARTY;
 
   @ApiPropertyOptional({
     enum: AccountRankingPeriodType,

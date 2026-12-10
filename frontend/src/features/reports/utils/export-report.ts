@@ -494,18 +494,14 @@ export function exportAccountRankingReportToCSV(
       : String(filters.year);
   const headers = [
     'Posição',
-    'Fornecedor / Cliente',
-    'Conta',
-    'Categoria',
+    filters.groupBy === 'CATEGORY' ? 'Categoria' : 'Fornecedor / Cliente',
     'Parcelas no período',
     'Valor total',
   ];
   const buildRows = (data: AccountRankingReportRow[]) =>
     data.map((item, index) => [
       String(index + 1),
-      item.counterpartyName,
-      item.accountNotes || `Conta ${item.accountId.slice(0, 8)}`,
-      item.categoryName || '',
+      item.groupName,
       String(item.installmentCount),
       formatCurrency(item.totalAmount),
     ]);

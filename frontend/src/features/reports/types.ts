@@ -127,6 +127,7 @@ export interface PendingAccountsReportResponse {
 
 export type AccountRankingPeriodType = 'MONTH' | 'YEAR';
 export type AccountRankingSortOrder = 'ASC' | 'DESC';
+export type AccountRankingGroupBy = 'COUNTERPARTY' | 'CATEGORY';
 export type AccountRankingType = 'PAYABLE' | 'RECEIVABLE';
 export type AccountRankingTypeFilter = 'ALL' | AccountRankingType;
 
@@ -136,16 +137,15 @@ export interface AccountRankingReportFilters {
   year: number;
   month?: number;
   sortOrder: AccountRankingSortOrder;
+  groupBy: AccountRankingGroupBy;
   skip?: number;
   take?: number;
 }
 
 export interface AccountRankingReportRow {
   type: AccountRankingType;
-  accountId: string;
-  counterpartyName: string;
-  categoryName: string | null;
-  accountNotes: string | null;
+  groupId: string | null;
+  groupName: string;
   installmentCount: number;
   totalAmount: number;
 }

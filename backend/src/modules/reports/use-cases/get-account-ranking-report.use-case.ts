@@ -27,10 +27,8 @@ export class GetAccountRankingReportUseCase {
     return {
       data: data.map(row => ({
         type: row.type,
-        accountId: row.account_id,
-        counterpartyName: row.counterparty_name,
-        categoryName: row.category_name,
-        accountNotes: row.account_notes,
+        groupId: row.group_id,
+        groupName: row.group_name,
         installmentCount: Number(row.installment_count),
         totalAmount: Number(row.total_amount),
       })),

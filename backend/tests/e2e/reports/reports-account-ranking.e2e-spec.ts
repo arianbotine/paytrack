@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { CategoryType } from '@prisma/client';
 import request = require('supertest');
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../src/infrastructure/database/prisma.service';
@@ -8,6 +9,7 @@ import {
   createAuthenticatedUser,
 } from '../../helpers';
 import {
+  CategoryFactory,
   CustomerFactory,
   PayableFactory,
   ReceivableFactory,
@@ -72,14 +74,14 @@ describe('[Relatórios] GET /api/reports/account-ranking', () => {
     const payableFactory = new PayableFactory(prisma);
     const receivableFactory = new ReceivableFactory(prisma);
 
-    const twoInstallmentPayable = await payableFactory.create({
+    await payableFactory.create({
       organizationId,
       vendorId: vendor.id,
       amount: 800,
       installmentCount: 2,
       dueDate: new Date('2026-01-15T00:00:00Z'),
     });
-    const januaryReceivable = await receivableFactory.create({
+    await receivableFactory.create({
       organizationId,
       customerId: customer.id,
       amount: 600,
@@ -107,15 +109,15 @@ describe('[Relatórios] GET /api/reports/account-ranking', () => {
     expect(januaryRanking.body.data).toEqual([
       expect.objectContaining({
         type: 'RECEIVABLE',
-        accountId: januaryReceivable.id,
-        counterpartyName: customer.name,
+        groupId: customer.id,
+        groupName: customer.name,
         installmentCount: 1,
         totalAmount: 600,
       }),
       expect.objectContaining({
         type: 'PAYABLE',
-        accountId: twoInstallmentPayable.id,
-        counterpartyName: vendor.name,
+        groupId: vendor.id,
+        groupName: vendor.name,
         installmentCount: 1,
         totalAmount: 400,
       }),
@@ -147,6 +149,105 @@ describe('[Relatórios] GET /api/reports/account-ranking', () => {
 
     expect(annualRanking.body.total).toBe(3);
     expect(annualRanking.body.data[0].totalAmount).toBe(800);
+  });
+
+  it('agrupa contas por fornecedor/cliente ou categoria nos dois tipos', async () => {
+    const vendor = await new VendorFactory(prisma).create({ organizationId });
+    const customer = await new CustomerFactory(prisma).create({
+      organizationId,
+    });
+    const categoryFactory = new CategoryFactory(prisma);
+    const payableCategory = await categoryFactory.create({
+      organizationId,
+      name: 'Operacional',
+      type: CategoryType.PAYABLE,
+    });
+    const receivableCategory = await categoryFactory.create({
+      organizationId,
+      name: 'Serviços',
+      type: CategoryType.RECEIVABLE,
+    });
+    const payableFactory = new PayableFactory(prisma);
+    const receivableFactory = new ReceivableFactory(prisma);
+
+    await payableFactory.create({
+      organizationId,
+      vendorId: vendor.id,
+      categoryId: payableCategory.id,
+      amount: 300,
+      dueDate: new Date('2026-01-10T00:00:00Z'),
+    });
+    await payableFactory.create({
+      organizationId,
+      vendorId: vendor.id,
+      categoryId: payableCategory.id,
+      amount: 200,
+      dueDate: new Date('2026-01-11T00:00:00Z'),
+    });
+    await receivableFactory.create({
+      organizationId,
+      customerId: customer.id,
+      categoryId: receivableCategory.id,
+      amount: 400,
+      dueDate: new Date('2026-01-10T00:00:00Z'),
+    });
+    await receivableFactory.create({
+      organizationId,
+      customerId: customer.id,
+      categoryId: receivableCategory.id,
+      amount: 100,
+      dueDate: new Date('2026-01-11T00:00:00Z'),
+    });
+
+    const counterparties = await request(app.getHttpServer())
+      .get(
+        '/api/reports/account-ranking?periodType=MONTH&year=2026&month=1&groupBy=COUNTERPARTY'
+      )
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+
+    expect(counterparties.body.total).toBe(2);
+    expect(counterparties.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'PAYABLE',
+          groupId: vendor.id,
+          groupName: vendor.name,
+          totalAmount: 500,
+        }),
+        expect.objectContaining({
+          type: 'RECEIVABLE',
+          groupId: customer.id,
+          groupName: customer.name,
+          totalAmount: 500,
+        }),
+      ])
+    );
+
+    const categories = await request(app.getHttpServer())
+      .get(
+        '/api/reports/account-ranking?periodType=MONTH&year=2026&month=1&groupBy=CATEGORY'
+      )
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+
+    expect(categories.body.total).toBe(2);
+    expect(categories.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'PAYABLE',
+          groupId: payableCategory.id,
+          groupName: payableCategory.name,
+          totalAmount: 500,
+        }),
+        expect.objectContaining({
+          type: 'RECEIVABLE',
+          groupId: receivableCategory.id,
+          groupName: receivableCategory.name,
+          totalAmount: 500,
+        }),
+      ])
+    );
   });
 
   it('exige o mês para um ranking mensal e autenticação', async () => {

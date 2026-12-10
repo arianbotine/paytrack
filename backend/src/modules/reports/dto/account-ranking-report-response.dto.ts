@@ -5,17 +5,11 @@ export class AccountRankingReportRowDto {
   @ApiProperty({ enum: AccountRankingType })
   type!: AccountRankingType;
 
-  @ApiProperty()
-  accountId!: string;
-
-  @ApiProperty()
-  counterpartyName!: string;
-
   @ApiProperty({ nullable: true })
-  categoryName!: string | null;
+  groupId!: string | null;
 
-  @ApiProperty({ nullable: true })
-  accountNotes!: string | null;
+  @ApiProperty()
+  groupName!: string;
 
   @ApiProperty()
   installmentCount!: number;

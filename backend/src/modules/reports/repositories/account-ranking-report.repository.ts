@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import {
   AccountRankingReportFilterDto,
+  AccountRankingGroupBy,
   AccountRankingSortOrder,
   AccountRankingTypeFilter,
   AccountRankingType,
@@ -10,10 +11,8 @@ import {
 
 interface AccountRankingRawRow {
   type: AccountRankingType;
-  account_id: string;
-  counterparty_name: string;
-  category_name: string | null;
-  account_notes: string | null;
+  group_id: string | null;
+  group_name: string;
   installment_count: bigint;
   total_amount: unknown;
 }
@@ -57,31 +56,37 @@ export class AccountRankingReportRepository {
       filters.type === AccountRankingTypeFilter.ALL
         ? Prisma.empty
         : Prisma.sql`WHERE type = ${filters.type}`;
+    const groupId =
+      filters.groupBy === AccountRankingGroupBy.CATEGORY
+        ? Prisma.sql`category_id`
+        : Prisma.sql`counterparty_id`;
+    const groupName =
+      filters.groupBy === AccountRankingGroupBy.CATEGORY
+        ? Prisma.sql`COALESCE(category_name, 'Sem categoria')`
+        : Prisma.sql`counterparty_name`;
 
     const [data, countRows] = await this.prisma.$transaction([
       this.prisma.$queryRaw<AccountRankingRawRow[]>`${accountInstallments},
         ranked_accounts AS (
           SELECT
             type,
-            account_id,
-            counterparty_name,
-            category_name,
-            account_notes,
+            ${groupId} AS group_id,
+            ${groupName} AS group_name,
             COUNT(*)::bigint AS installment_count,
             SUM(amount)::numeric AS total_amount
           FROM account_installments
           ${typeFilter}
-          GROUP BY type, account_id, counterparty_name, category_name, account_notes
+          GROUP BY type, ${groupId}, ${groupName}
         )
         SELECT * FROM ranked_accounts
-        ORDER BY total_amount ${sortOrder}, counterparty_name ASC, account_id ASC
+        ORDER BY total_amount ${sortOrder}, group_name ASC, group_id ASC
         LIMIT ${filters.take} OFFSET ${filters.skip}`,
       this.prisma.$queryRaw<AccountRankingCountRaw[]>`${accountInstallments},
         ranked_accounts AS (
-          SELECT account_id
+          SELECT type, ${groupId}, ${groupName}
           FROM account_installments
           ${typeFilter}
-          GROUP BY type, account_id, counterparty_name, category_name, account_notes
+          GROUP BY type, ${groupId}, ${groupName}
         )
         SELECT COUNT(*)::bigint AS total FROM ranked_accounts`,
     ]);
@@ -97,10 +102,10 @@ export class AccountRankingReportRepository {
     return Prisma.sql`WITH account_installments AS (
       SELECT
         'PAYABLE'::text AS type,
-        p.id AS account_id,
+        v.id AS counterparty_id,
         v.name AS counterparty_name,
+        c.id AS category_id,
         c.name AS category_name,
-        p.notes AS account_notes,
         pi.amount
       FROM payable_installments pi
       JOIN payables p ON p.id = pi.payable_id
@@ -115,10 +120,10 @@ export class AccountRankingReportRepository {
 
       SELECT
         'RECEIVABLE'::text AS type,
-        r.id AS account_id,
+        cu.id AS counterparty_id,
         cu.name AS counterparty_name,
+        c.id AS category_id,
         c.name AS category_name,
-        r.notes AS account_notes,
         ri.amount
       FROM receivable_installments ri
       JOIN receivables r ON r.id = ri.receivable_id
