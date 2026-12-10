@@ -1,0 +1,23 @@
+schema: spec-driven
+
+context: |
+  PayTrack é um monorepo financeiro multi-tenant:
+  - backend/: API NestJS + Prisma (PostgreSQL)
+  - bff-mobile/: BFF NestJS para o app mobile
+  - frontend/: React + Vite + MUI + TanStack Query + Zustand
+  - mobile/: Expo / React Native + NativeWind
+  - ai-query-engine/: Python / FastAPI (Text-to-SQL seguro)
+
+  Regras obrigatórias (ver AGENTS.md e .github/instructions/):
+  - Isolamento multi-tenant: derivar organizationId do contexto autenticado em toda leitura, escrita e agregação.
+  - Precisão financeira: Decimal(15,2) no banco, conversões explícitas nos limites e datas em UTC/ISO.
+  - Mensagens de erro e textos voltados ao usuário em português.
+  - Respeitar módulos refatorados (payables, payments, receivables, reports) vs legados sem migrações arquiteturais incidentais.
+  - Alterações de banco exigem migração Prisma versionada (não usar db push como substituto).
+
+# Per-artifact rules (optional)
+# rules:
+#   proposal:
+#     - Always include a "Non-goals" section
+#   tasks:
+#     - Break tasks into small, verifiable steps
