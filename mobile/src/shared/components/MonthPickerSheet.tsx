@@ -37,8 +37,8 @@ export function MonthPickerSheet({
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const snapPoints = useMemo(() => ['55%'], []);
 
-  const parsedYear = value ? parseInt(value.split('-')[0], 10) : null;
-  const parsedMonth = value ? parseInt(value.split('-')[1], 10) : null;
+  const parsedYear = value ? Number.parseInt(value.split('-')[0], 10) : null;
+  const parsedMonth = value ? Number.parseInt(value.split('-')[1], 10) : null;
 
   useEffect(() => {
     if (visible) {

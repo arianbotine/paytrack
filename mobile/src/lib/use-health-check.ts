@@ -109,7 +109,7 @@ export function useHealthCheck(): HealthCheckState {
       }
     };
 
-    check();
+    void check();
     pollIntervalRef.current = setInterval(check, POLL_INTERVAL_MS);
   }, [clearTimers]);
 

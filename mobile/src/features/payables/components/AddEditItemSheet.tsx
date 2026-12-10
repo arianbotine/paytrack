@@ -47,7 +47,7 @@ interface AddEditItemSheetProps {
 }
 
 function parseCurrencyInput(raw: string): number {
-  return parseFloat(raw.replace(',', '.')) || 0;
+  return Number.parseFloat(raw.replace(',', '.')) || 0;
 }
 
 export function AddEditItemSheet({

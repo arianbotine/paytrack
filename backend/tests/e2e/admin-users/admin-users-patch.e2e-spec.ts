@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import request = require('supertest');
 import * as bcrypt from 'bcryptjs';
@@ -31,13 +32,15 @@ describe('Admin Users - PATCH (e2e)', () => {
   });
 
   it('atualiza nome, email e senha do usuário', async () => {
+    const initialCredential = randomUUID();
+    const updatedCredential = randomUUID();
     const createResponse = await request(app.getHttpServer())
       .post('/api/admin/users')
       .set('Authorization', `Bearer ${systemAdminToken}`)
       .send({
         email: 'admin-user-edit@example.com',
         name: 'Usuário Original',
-        password: 'senha-original',
+        password: initialCredential,
         role: 'VIEWER',
       })
       .expect(201);
@@ -45,7 +48,7 @@ describe('Admin Users - PATCH (e2e)', () => {
     const updateData = {
       email: 'admin-user-updated@example.com',
       name: 'Usuário Atualizado',
-      password: 'x',
+      password: updatedCredential,
     };
 
     const response = await request(app.getHttpServer())

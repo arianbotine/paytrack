@@ -41,7 +41,7 @@ export function useServerKeepAlive() {
     if (authenticated) {
       if (!isKeepAliveInitialized) {
         // Fazer ping imediatamente após login
-        pingServer();
+        void pingServer();
 
         // Configurar intervalo de 5 em 5 minutos
         intervalRef.current = globalThis.setInterval(

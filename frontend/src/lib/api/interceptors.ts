@@ -169,11 +169,11 @@ export function setupServerWakeupInterceptor(instance: AxiosInstance) {
         useUIStore.getState().setServerWaking(false);
         useUIStore.getState().resetRetryAttempt();
       } else {
-        poll();
+        await poll();
       }
     };
 
-    poll();
+    void poll();
   };
 
   /**
@@ -264,9 +264,13 @@ export function setupServerWakeupInterceptor(instance: AxiosInstance) {
       // Requisição bem-sucedida, mas lenta → testa healthcheck em background
       const startTime = (response.config as any)?._requestStartTime;
       if (startTime && Date.now() - startTime > SLOW_REQUEST_THRESHOLD) {
-        checkServerHealth().then(healthy => {
-          if (!healthy) useUIStore.getState().setServerWaking(true);
-        });
+        checkServerHealth()
+          .then(healthy => {
+            if (!healthy) useUIStore.getState().setServerWaking(true);
+          })
+          .catch(() => {
+            useUIStore.getState().setServerWaking(true);
+          });
       }
       return response;
     },

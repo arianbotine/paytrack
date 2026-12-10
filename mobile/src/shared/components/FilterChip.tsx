@@ -22,7 +22,7 @@ const MONTH_NAMES_SHORT = [
 
 export function formatMonthYear(yyyyMm: string): string {
   const [year, month] = yyyyMm.split('-');
-  return `${MONTH_NAMES_SHORT[parseInt(month, 10) - 1]} ${year}`;
+  return `${MONTH_NAMES_SHORT[Number.parseInt(month, 10) - 1]} ${year}`;
 }
 
 export function FilterChip({

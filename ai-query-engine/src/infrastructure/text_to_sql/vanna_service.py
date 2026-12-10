@@ -1,8 +1,10 @@
-import re
-
 from src.domain.exceptions.errors import ExternalProviderError
 from src.domain.interfaces.llm_provider import LLMProvider
 from src.domain.interfaces.text_to_sql import SQLGenerationResult, TextToSQLService
+from src.infrastructure.text_to_sql.sql_sanitizer import (
+    contains_org_filter,
+    extract_select_sql,
+)
 
 
 class VannaTextToSQLService(TextToSQLService):
@@ -45,24 +47,8 @@ class VannaTextToSQLService(TextToSQLService):
 
     @staticmethod
     def _contains_org_filter(sql: str) -> bool:
-        return bool(
-            re.search(r'organization_id\s*=\s*(?:\'[^\']+\'|[^\s)]+)', sql, re.IGNORECASE)
-        )
+        return contains_org_filter(sql)
 
     @staticmethod
     def _sanitize_sql(raw_output: str) -> str:
-        if not raw_output:
-            return ''
-
-        content = raw_output.strip()
-        code_block_match = re.search(r'```(?:sql)?\s*(.*?)```', content, re.IGNORECASE | re.DOTALL)
-        if code_block_match:
-            content = code_block_match.group(1).strip()
-
-        select_start = re.search(r'\bSELECT\b', content, re.IGNORECASE)
-        if not select_start:
-            return ''
-
-        content = content[select_start.start():]
-        content = content.strip().rstrip(';')
-        return content
+        return extract_select_sql(raw_output)

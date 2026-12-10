@@ -63,7 +63,7 @@ export function GoogleCallbackPage() {
       }
     };
 
-    exchangeSession();
+    void exchangeSession();
   }, [navigate, setAuth, error, searchParams]);
 
   if (error) {

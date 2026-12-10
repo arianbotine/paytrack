@@ -79,7 +79,7 @@ export function LoginPage() {
       }
     };
 
-    checkServerStatus();
+    void checkServerStatus();
   }, []);
 
   const onSubmit = async (data: LoginFormData) => {

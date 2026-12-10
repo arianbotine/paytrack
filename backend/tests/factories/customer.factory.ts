@@ -1,5 +1,5 @@
 import { PrismaService } from '../../src/infrastructure/database/prisma.service';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 
 /**
  * Dados para criar cliente de teste
@@ -58,7 +58,7 @@ export class CustomerFactory {
    * Gera CPF aleatório para teste
    */
   private generateRandomCPF(): string {
-    const random = () => Math.floor(Math.random() * 10);
+    const random = () => randomInt(0, 10);
     return `${random()}${random()}${random()}.${random()}${random()}${random()}.${random()}${random()}${random()}-${random()}${random()}`;
   }
 
@@ -66,7 +66,7 @@ export class CustomerFactory {
    * Gera telefone aleatório para teste
    */
   private generateRandomPhone(): string {
-    const random = () => Math.floor(Math.random() * 10);
+    const random = () => randomInt(0, 10);
     return `(${random()}${random()}) ${random()}${random()}${random()}${random()}${random()}-${random()}${random()}${random()}${random()}`;
   }
 }

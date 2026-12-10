@@ -1137,7 +1137,7 @@ export const EditInstallmentDialog: React.FC<EditInstallmentDialogProps> = ({
                                 onKeyDown={e => {
                                   if (e.key === 'Enter') {
                                     e.preventDefault();
-                                    handleCreateItem();
+                                    void handleCreateItem();
                                   }
                                   if (e.key === 'Escape') {
                                     setShowAddForm(false);
@@ -1161,9 +1161,12 @@ export const EditInstallmentDialog: React.FC<EditInstallmentDialogProps> = ({
                                 type="number"
                                 value={newItemSplitCount}
                                 onChange={e => {
-                                  const val = parseInt(e.target.value, 10);
+                                  const val = Number.parseInt(
+                                    e.target.value,
+                                    10
+                                  );
                                   setNewItemSplitCount(
-                                    isNaN(val) ? 1 : Math.max(1, val)
+                                    Number.isNaN(val) ? 1 : Math.max(1, val)
                                   );
                                   setSplitMissingAlert(null);
                                 }}

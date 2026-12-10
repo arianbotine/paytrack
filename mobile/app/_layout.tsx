@@ -82,7 +82,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     loadStoredAuth();
-    checkAndApplyUpdate();
+    void checkAndApplyUpdate().catch(() => undefined);
   }, []);
 
   if (!fontsLoaded) return null;

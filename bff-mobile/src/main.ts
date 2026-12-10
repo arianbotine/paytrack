@@ -57,4 +57,7 @@ async function bootstrap() {
   console.log(`🚀 BFF Mobile running on ${url}/bff`);
   console.log(`📚 Swagger docs available at ${url}/bff/docs`);
 }
-bootstrap();
+bootstrap().catch(err => {
+  console.error('Erro ao iniciar BFF Mobile:', err);
+  process.exit(1);
+});

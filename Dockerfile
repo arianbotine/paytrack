@@ -14,11 +14,12 @@ WORKDIR /app
 COPY backend/package*.json ./
 COPY backend/prisma ./prisma/
 
-# Instalar todas as dependências (incluindo devDependencies para build)
-RUN npm ci
+# Instalar todas as dependências sem executar lifecycle scripts arbitrários
+RUN npm ci --ignore-scripts
 
-# Gerar Prisma Client
-RUN npx prisma generate
+# Baixar engines do Prisma de forma explícita e gerar Prisma Client usando binário local
+RUN node node_modules/@prisma/engines/scripts/postinstall.js && \
+    ./node_modules/.bin/prisma generate
 
 # Copiar código fonte
 COPY backend/ .
@@ -42,8 +43,8 @@ RUN apk add --no-cache dumb-init openssl && \
 # Copiar package.json para npm scripts
 COPY --from=builder /app/package*.json ./
 
-# Instalar apenas dependências de produção
-RUN npm ci --omit=dev && npm cache clean --force
+# Instalar apenas dependências de produção sem lifecycle scripts
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 # Copiar Prisma schema e client gerado
 COPY --from=builder /app/prisma ./prisma

@@ -69,7 +69,7 @@ export class DashboardCalculator {
   private safeNumber(value: Decimal | null | undefined): number {
     if (value == null) return 0;
     const num = Number(value);
-    return isNaN(num) ? 0 : num;
+    return Number.isNaN(num) ? 0 : num;
   }
 
   /**

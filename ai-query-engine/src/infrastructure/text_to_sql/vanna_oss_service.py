@@ -5,6 +5,10 @@ from src.domain.exceptions.errors import ExternalProviderError
 from src.domain.interfaces.llm_provider import LLMProvider
 from src.domain.interfaces.text_to_sql import SQLGenerationResult, TextToSQLService
 from src.domain.interfaces.training_provider import TrainingProvider
+from src.infrastructure.text_to_sql.sql_sanitizer import (
+    contains_org_filter,
+    extract_select_sql,
+)
 from src.infrastructure.text_to_sql.vanna_oss_model import VannaOSSModel
 
 
@@ -149,30 +153,16 @@ class VannaOSSTextToSQLService(TextToSQLService):
 
     @staticmethod
     def _contains_org_filter(sql: str) -> bool:
-        return bool(
-            re.search(r'organization_id\s*=\s*(?:\'[^\']+\'|[^\s)]+)', sql, re.IGNORECASE)
-        )
+        return contains_org_filter(sql)
 
     @staticmethod
     def _sanitize_sql(raw_output: str) -> str:
-        if not raw_output:
+        sql = extract_select_sql(raw_output)
+        if not sql:
             return ''
 
-        content = raw_output.strip()
-        code_block_match = re.search(r'```(?:sql)?\s*(.*?)```', content, re.IGNORECASE | re.DOTALL)
-        if code_block_match:
-            content = code_block_match.group(1).strip()
-
-        select_start = re.search(r'\bSELECT\b', content, re.IGNORECASE)
-        if not select_start:
-            return ''
-
-        content = content[select_start.start():]
-
-        sql = content.strip().rstrip(';')
         # Normalize string comparisons for case-insensitive matching on names
-        sql = VannaOSSTextToSQLService._normalize_string_comparisons(sql)
-        return sql
+        return VannaOSSTextToSQLService._normalize_string_comparisons(sql)
 
     @staticmethod
     def _normalize_string_comparisons(sql: str) -> str:

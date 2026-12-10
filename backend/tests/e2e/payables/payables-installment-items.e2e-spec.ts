@@ -255,7 +255,7 @@ describe('Payables Installment Items (e2e)', () => {
         .expect(201);
 
       // First installment (current) gets remainder: 33.34
-      expect(response.body.data[0].amount).toBe(33.34);
+      expect(response.body.data[0].amount).toBeCloseTo(33.34, 2);
 
       const inst2 = payable.installments[1];
       const inst2Items = await request(app.getHttpServer())
@@ -263,7 +263,7 @@ describe('Payables Installment Items (e2e)', () => {
         .set('Authorization', `Bearer ${accessToken}`)
         .expect(200);
 
-      expect(inst2Items.body.data[0].amount).toBe(33.33);
+      expect(inst2Items.body.data[0].amount).toBeCloseTo(33.33, 2);
     });
 
     it('deve retornar 400 com INSTALLMENTS_NOT_FOUND quando parcelas alvo não existem', async () => {

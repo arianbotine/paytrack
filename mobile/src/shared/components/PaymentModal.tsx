@@ -92,8 +92,8 @@ export function PaymentModal({
   );
 
   const handleConfirm = () => {
-    const parsed = parseFloat(amount.replace(',', '.'));
-    if (isNaN(parsed) || parsed <= 0) {
+    const parsed = Number.parseFloat(amount.replace(',', '.'));
+    if (Number.isNaN(parsed) || parsed <= 0) {
       Alert.alert('Valor inválido', 'Informe um valor maior que zero.');
       return;
     }

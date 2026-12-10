@@ -42,13 +42,15 @@ export default function LoginScreen() {
 
   // Load saved credentials on mount
   useEffect(() => {
-    loadCredentials().then(credentials => {
-      if (credentials) {
-        setValue('email', credentials.email);
-        setValue('password', credentials.password);
-        setRememberMe(true);
-      }
-    });
+    loadCredentials()
+      .then(credentials => {
+        if (credentials) {
+          setValue('email', credentials.email);
+          setValue('password', credentials.password);
+          setRememberMe(true);
+        }
+      })
+      .catch(() => undefined);
   }, [setValue]);
 
   return (

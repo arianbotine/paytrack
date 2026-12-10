@@ -29,11 +29,11 @@ const schema = z.object({
     .string()
     .optional()
     .refine(
-      val => !val || !isNaN(parseFloat(val.replace(',', '.'))),
+      val => !val || !Number.isNaN(Number.parseFloat(val.replace(',', '.'))),
       'Informe um valor válido'
     )
     .refine(
-      val => !val || parseFloat(val.replace(',', '.')) > 0,
+      val => !val || Number.parseFloat(val.replace(',', '.')) > 0,
       'Valor deve ser maior que zero'
     ),
   notes: z.string().optional(),
@@ -109,8 +109,8 @@ export function EditInstallmentSheet({
   const handleSave = handleSubmit((values: FormValues) => {
     const payload: UpdateInstallmentInput = {};
     if (canEditAmount && values.amount) {
-      const parsed = parseFloat(values.amount.replace(',', '.'));
-      if (!isNaN(parsed) && parsed > 0) {
+      const parsed = Number.parseFloat(values.amount.replace(',', '.'));
+      if (!Number.isNaN(parsed) && parsed > 0) {
         payload.amount = parsed;
       }
     }

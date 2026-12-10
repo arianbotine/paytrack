@@ -47,7 +47,7 @@ const schema = z.object({
     .string()
     .min(1, 'Valor é obrigatório')
     .refine(
-      v => parseFloat(v.replace(',', '.')) > 0,
+      v => Number.parseFloat(v.replace(',', '.')) > 0,
       'Informe um valor maior que zero'
     ),
   installmentCount: z.number().int().min(1).max(120),
@@ -159,7 +159,7 @@ export function CreateReceivableSheet({
     mutate(
       {
         customerId: selectedCustomer.id,
-        amount: parseFloat(data.amount.replace(',', '.')),
+        amount: Number.parseFloat(data.amount.replace(',', '.')),
         firstDueDate,
         installmentCount: data.installmentCount,
         categoryId: selectedCategory?.id,
@@ -411,8 +411,9 @@ export function CreateReceivableSheet({
                     placeholderTextColor="#9E9E9E"
                     value={field.value === 0 ? '' : String(field.value)}
                     onChangeText={v => {
-                      const n = parseInt(v, 10);
-                      if (!isNaN(n) && n >= 1 && n <= 120) field.onChange(n);
+                      const n = Number.parseInt(v, 10);
+                      if (!Number.isNaN(n) && n >= 1 && n <= 120)
+                        field.onChange(n);
                       else if (v === '') field.onChange(1);
                     }}
                     keyboardType="number-pad"

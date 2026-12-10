@@ -172,8 +172,8 @@ describe('Users - PATCH (e2e)', () => {
 
     it('deve retornar 400 para senha atual incorreta', () => {
       const changePasswordData = {
-        currentPassword: 'senhaErrada',
-        newPassword: 'novaSenha456',
+        currentPassword: `wrong-${randomUUID()}`,
+        newPassword: randomUUID(),
       };
 
       return request(app.getHttpServer())

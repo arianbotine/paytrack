@@ -1,5 +1,5 @@
 import { PrismaService } from '../../src/infrastructure/database/prisma.service';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 
 /**
  * Dados para criar tag de teste
@@ -54,7 +54,7 @@ export class TagFactory {
     const letters = '0123456789ABCDEF';
     let color = '#';
     for (let i = 0; i < 6; i++) {
-      color += letters[Math.floor(Math.random() * 16)];
+      color += letters[randomInt(0, 16)];
     }
     return color;
   }

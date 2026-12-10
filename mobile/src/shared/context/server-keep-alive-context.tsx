@@ -75,7 +75,7 @@ export function ServerKeepAliveProvider({
       }
     };
 
-    ping();
+    void ping();
     intervalRef.current = setInterval(ping, PING_INTERVAL_MS);
 
     return () => {
