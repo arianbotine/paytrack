@@ -72,6 +72,13 @@ uvicorn src.main:app --reload --host 0.0.0.0 --port 8000
 
 ## Docker
 
+O `Dockerfile` instala dependências travadas com hashes binários a partir de `requirements.lock` (`--only-binary :all: --require-hashes`). Sempre que alterar `requirements.txt`, regere o lockfile com:
+
+```bash
+docker run --rm -v "$(pwd):/work" -w /work python:3.12-slim bash -c \
+  "pip install --no-cache-dir -q uv && uv pip compile --generate-hashes --no-build --python-version 3.12 requirements.txt -o requirements.lock"
+```
+
 ```bash
 docker build -t ai-query-engine .
 docker run --rm -p 8000:8000 --env-file .env ai-query-engine

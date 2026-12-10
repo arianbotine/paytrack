@@ -16,3 +16,4 @@ export { AppVersionLabel } from './AppVersionLabel';
 export { HealthGate } from './HealthGate';
 export { EditInstallmentSheet } from './EditInstallmentSheet';
 export { CreateEntitySheet } from './CreateEntitySheet';
+export { FormBottomSheet } from './FormBottomSheet';

@@ -1,24 +1,15 @@
-import React, {
-  useRef,
-  useState,
-  useEffect,
-  useCallback,
-  useMemo,
-} from 'react';
+import { useState, useEffect } from 'react';
 import { View, TouchableOpacity, Alert } from 'react-native';
-import {
-  BottomSheetModal,
-  BottomSheetBackdrop,
-  BottomSheetScrollView,
-} from '@gorhom/bottom-sheet';
-import type { BottomSheetBackdropProps } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Text } from './Text';
 import { CurrencyInput } from './CurrencyInput';
 import { Button } from './Button';
 import { PaymentMethodPicker } from './PaymentMethodPicker';
 import { CalendarPicker } from './CalendarPicker';
+import { FormBottomSheet } from './FormBottomSheet';
 import type { PaymentMethod } from '@lib/types';
+
+const SNAP_POINTS = ['75%'];
 
 function todayIso(): string {
   const t = new Date();
@@ -55,8 +46,6 @@ export function PaymentModal({
   maxAmount,
   confirmLabel = 'Confirmar',
 }: PaymentModalProps) {
-  const sheetRef = useRef<BottomSheetModal>(null);
-  const snapPoints = useMemo(() => ['75%'], []);
   const [amount, setAmount] = useState(
     defaultAmount != null ? String(defaultAmount.toFixed(2)) : ''
   );
@@ -73,23 +62,8 @@ export function PaymentModal({
       setMethod('PIX');
       setPaymentDate(todayIso());
       setShowCalendar(false);
-      sheetRef.current?.present();
-    } else {
-      sheetRef.current?.dismiss();
     }
   }, [visible, defaultAmount]);
-
-  const renderBackdrop = useCallback(
-    (props: BottomSheetBackdropProps) => (
-      <BottomSheetBackdrop
-        {...props}
-        appearsOnIndex={0}
-        disappearsOnIndex={-1}
-        pressBehavior="close"
-      />
-    ),
-    []
-  );
 
   const handleConfirm = () => {
     const parsed = Number.parseFloat(amount.replace(',', '.'));
@@ -113,126 +87,94 @@ export function PaymentModal({
   };
 
   return (
-    <BottomSheetModal
-      ref={sheetRef}
-      onDismiss={onClose}
-      enableDynamicSizing={false}
-      snapPoints={snapPoints}
-      backdropComponent={renderBackdrop}
-      keyboardBehavior="interactive"
-      keyboardBlurBehavior="restore"
-      handleIndicatorStyle={{ backgroundColor: '#e0e0e0', width: 40 }}
+    <FormBottomSheet
+      visible={visible}
+      onClose={onClose}
+      title={title}
+      snapPoints={SNAP_POINTS}
     >
-      <BottomSheetScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: 8,
-          paddingBottom: 40,
-        }}
+      {/* Amount */}
+      <Text
+        variant="label"
+        weight="semibold"
+        className="text-neutral-500 uppercase tracking-wider mb-2"
       >
-        {/* Header */}
-        <View className="flex-row items-center justify-between mb-5">
-          <Text
-            variant="subheading"
-            weight="bold"
-            className="text-neutral-900 flex-1 mr-3"
-          >
-            {title}
-          </Text>
-          <TouchableOpacity
-            onPress={onClose}
-            className="w-8 h-8 rounded-full bg-neutral-100 items-center justify-center"
-          >
-            <MaterialCommunityIcons name="close" size={18} color="#616161" />
-          </TouchableOpacity>
-        </View>
+        Valor
+      </Text>
+      <View className="mb-5">
+        <CurrencyInput value={amount} onChangeText={setAmount} />
+      </View>
 
-        {/* Amount */}
+      {/* Payment date */}
+      <Text
+        variant="label"
+        weight="semibold"
+        className="text-neutral-500 uppercase tracking-wider mb-2"
+      >
+        Data
+      </Text>
+      <TouchableOpacity
+        onPress={() => setShowCalendar(v => !v)}
+        activeOpacity={0.7}
+        className={`flex-row items-center bg-neutral-50 border rounded-xl px-4 py-3 mb-3 ${
+          showCalendar ? 'border-primary-700' : 'border-neutral-200'
+        }`}
+      >
+        <MaterialCommunityIcons
+          name="calendar-outline"
+          size={20}
+          color={showCalendar ? '#1976d2' : '#9e9e9e'}
+          style={{ marginRight: 8 }}
+        />
         <Text
-          variant="label"
+          variant="body"
           weight="semibold"
-          className="text-neutral-500 uppercase tracking-wider mb-2"
+          className={
+            showCalendar ? 'text-primary-700 flex-1' : 'text-neutral-900 flex-1'
+          }
         >
-          Valor
+          {isoToDisplay(paymentDate)}
         </Text>
+        <MaterialCommunityIcons
+          name={showCalendar ? 'chevron-up' : 'chevron-down'}
+          size={18}
+          color={showCalendar ? '#1976d2' : '#9e9e9e'}
+        />
+      </TouchableOpacity>
+      {showCalendar && (
         <View className="mb-5">
-          <CurrencyInput value={amount} onChangeText={setAmount} />
-        </View>
-
-        {/* Payment date */}
-        <Text
-          variant="label"
-          weight="semibold"
-          className="text-neutral-500 uppercase tracking-wider mb-2"
-        >
-          Data
-        </Text>
-        <TouchableOpacity
-          onPress={() => setShowCalendar(v => !v)}
-          activeOpacity={0.7}
-          className={`flex-row items-center bg-neutral-50 border rounded-xl px-4 py-3 mb-3 ${
-            showCalendar ? 'border-primary-700' : 'border-neutral-200'
-          }`}
-        >
-          <MaterialCommunityIcons
-            name="calendar-outline"
-            size={20}
-            color={showCalendar ? '#1976d2' : '#9e9e9e'}
-            style={{ marginRight: 8 }}
-          />
-          <Text
-            variant="body"
-            weight="semibold"
-            className={
-              showCalendar
-                ? 'text-primary-700 flex-1'
-                : 'text-neutral-900 flex-1'
-            }
-          >
-            {isoToDisplay(paymentDate)}
-          </Text>
-          <MaterialCommunityIcons
-            name={showCalendar ? 'chevron-up' : 'chevron-down'}
-            size={18}
-            color={showCalendar ? '#1976d2' : '#9e9e9e'}
-          />
-        </TouchableOpacity>
-        {showCalendar && (
-          <View className="mb-5">
-            <CalendarPicker
-              value={paymentDate}
-              onChange={iso => {
-                setPaymentDate(iso);
-                setShowCalendar(false);
-              }}
-            />
-          </View>
-        )}
-        {!showCalendar && <View className="mb-2" />}
-
-        {/* Payment method */}
-        <Text
-          variant="label"
-          weight="semibold"
-          className="text-neutral-500 uppercase tracking-wider mb-3"
-        >
-          Forma de Pagamento
-        </Text>
-        <PaymentMethodPicker value={method} onChange={setMethod} />
-
-        {/* Confirm */}
-        <View className="mt-5">
-          <Button
-            label={confirmLabel}
-            variant="primary"
-            size="lg"
-            fullWidth
-            loading={loading}
-            onPress={handleConfirm}
+          <CalendarPicker
+            value={paymentDate}
+            onChange={iso => {
+              setPaymentDate(iso);
+              setShowCalendar(false);
+            }}
           />
         </View>
-      </BottomSheetScrollView>
-    </BottomSheetModal>
+      )}
+      {!showCalendar && <View className="mb-2" />}
+
+      {/* Payment method */}
+      <Text
+        variant="label"
+        weight="semibold"
+        className="text-neutral-500 uppercase tracking-wider mb-3"
+      >
+        Forma de Pagamento
+      </Text>
+      <PaymentMethodPicker value={method} onChange={setMethod} />
+
+      {/* Confirm */}
+      <View className="mt-5">
+        <Button
+          label={confirmLabel}
+          variant="primary"
+          size="lg"
+          fullWidth
+          loading={loading}
+          onPress={handleConfirm}
+        />
+      </View>
+    </FormBottomSheet>
   );
 }

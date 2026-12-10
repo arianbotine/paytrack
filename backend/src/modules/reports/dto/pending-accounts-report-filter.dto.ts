@@ -1,14 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsDateString,
-  IsEnum,
-  IsInt,
-  IsOptional,
-  Matches,
-  Max,
-  Min,
-} from 'class-validator';
-import { Transform } from 'class-transformer';
+import { IsDateString, IsEnum, IsOptional, Matches } from 'class-validator';
+import { ReportPaginationFilterDto } from './report-pagination-filter.dto';
 
 export enum PendingAccountType {
   ALL = 'ALL',
@@ -21,7 +13,7 @@ export enum PendingAccountsDueStatus {
   OVERDUE = 'OVERDUE',
 }
 
-export class PendingAccountsReportFilterDto {
+export class PendingAccountsReportFilterDto extends ReportPaginationFilterDto {
   @ApiPropertyOptional({
     enum: PendingAccountType,
     default: PendingAccountType.ALL,
@@ -51,30 +43,4 @@ export class PendingAccountsReportFilterDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   @IsOptional()
   endDate?: string;
-
-  @ApiPropertyOptional({
-    description: 'Número de registros a pular',
-    default: 0,
-  })
-  @IsInt()
-  @Min(0)
-  @IsOptional()
-  @Transform(({ value }) =>
-    value !== undefined ? Number.parseInt(value, 10) : 0
-  )
-  skip = 0;
-
-  @ApiPropertyOptional({
-    description: 'Número de registros por página',
-    default: 25,
-    maximum: 200,
-  })
-  @IsInt()
-  @Min(1)
-  @Max(200)
-  @IsOptional()
-  @Transform(({ value }) =>
-    value !== undefined ? Number.parseInt(value, 10) : 25
-  )
-  take = 25;
 }

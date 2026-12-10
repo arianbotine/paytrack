@@ -1,4 +1,5 @@
 export * from './report-filter.dto';
+export * from './report-pagination-filter.dto';
 export * from './report-breakdown.dto';
 export * from './report-response.dto';
 export * from './installment-items-report-filter.dto';
