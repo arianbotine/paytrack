@@ -155,11 +155,21 @@ describe('[Pagamentos] POST /api/payments', () => {
           },
         ],
       })
-      .expect(400);
+      .expect(422);
 
+    expect(response.body.code).toBe('OVERPAYMENT_CONFIRMATION_REQUIRED');
     expect(String(response.body.message)).toContain(
-      'excede o valor restante da parcela a receber'
+      'excede o valor restante da conta/parcela'
     );
+    expect(response.body.overpayments).toEqual([
+      expect.objectContaining({
+        installmentId: installment?.id,
+        accountType: 'RECEIVABLE',
+        remainingAmount: 1000,
+        allocationAmount: 1200,
+        extraAmount: 200,
+      }),
+    ]);
   });
 
   it('deve criar pagamento com múltiplas alocações', async () => {

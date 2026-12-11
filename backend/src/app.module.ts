@@ -27,6 +27,7 @@ import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interc
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      ignoreEnvFile: process.env.NODE_ENV === 'test',
     }),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([

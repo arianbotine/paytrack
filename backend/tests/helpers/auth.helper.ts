@@ -92,30 +92,3 @@ export async function createAuthenticatedUser(
     accessToken: loginResponse.body.accessToken,
   };
 }
-
-/**
- * Cria múltiplos usuários de teste
- * @param app Aplicação NestJS
- * @param prisma Instância do PrismaService
- * @param count Número de usuários a criar
- * @param options Opções base para todos os usuários
- * @returns Array com contextos de autenticação
- */
-export async function createMultipleUsers(
-  app: INestApplication,
-  prisma: PrismaService,
-  count: number,
-  options: CreateTestUserOptions = {}
-): Promise<AuthContext[]> {
-  const users: AuthContext[] = [];
-
-  for (let i = 0; i < count; i++) {
-    const user = await createAuthenticatedUser(app, prisma, {
-      ...options,
-      email: options.email || `test_${i}_${randomUUID()}@example.com`,
-    });
-    users.push(user);
-  }
-
-  return users;
-}

@@ -3,11 +3,11 @@ import { IsBoolean } from 'class-validator';
 
 export class SystemSettingsResponseDto {
   @ApiProperty({ example: true })
-  aiQueryChatEnabled: boolean;
+  aiQueryChatEnabled!: boolean;
 }
 
 export class UpdateSystemSettingsDto {
   @ApiProperty({ example: false })
   @IsBoolean()
-  aiQueryChatEnabled: boolean;
+  aiQueryChatEnabled!: boolean;
 }

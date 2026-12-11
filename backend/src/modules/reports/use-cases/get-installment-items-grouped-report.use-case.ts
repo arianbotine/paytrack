@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InstallmentItemsReportRepository } from '../repositories';
+import { MoneyUtils } from '../../../shared/utils/money.utils';
 import {
   InstallmentItemsReportFilterDto,
   InstallmentItemGroupedRowDto,
@@ -60,7 +61,7 @@ export class GetInstallmentItemsGroupedReportUseCase {
     const data: InstallmentItemGroupedRowDto[] = Array.from(map.entries()).map(
       ([description, entry]) => ({
         description,
-        totalAmount: entry.totalAmount,
+        totalAmount: MoneyUtils.roundToCurrency(entry.totalAmount),
         itemCount: entry.itemCount,
         installmentCount: entry.installmentIds.size,
         payableCount: entry.payableIds.size,
@@ -71,7 +72,9 @@ export class GetInstallmentItemsGroupedReportUseCase {
     data.sort((a, b) => b.totalAmount - a.totalAmount);
 
     const summary: InstallmentItemsGroupedSummaryDto = {
-      totalAmount: data.reduce((s, r) => s + r.totalAmount, 0),
+      totalAmount: MoneyUtils.roundToCurrency(
+        data.reduce((s, r) => s + r.totalAmount, 0)
+      ),
       uniqueDescriptions: data.length,
       uniqueInstallments: new Set(all.map(i => i.payableInstallment.id)).size,
       uniquePayables: new Set(all.map(i => i.payableInstallment.payable.id))

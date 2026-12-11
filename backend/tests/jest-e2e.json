@@ -10,5 +10,9 @@
     "^@/(.*)$": "<rootDir>/../src/$1",
     "better-auth\\.config(\\.ts)?$": "<rootDir>/__mocks__/better-auth-config.mock.ts"
   },
-  "maxWorkers": 1
+  "setupFiles": ["<rootDir>/helpers/e2e-env.ts"],
+  "globalSetup": "<rootDir>/helpers/global-setup.ts",
+  "globalTeardown": "<rootDir>/helpers/global-teardown.ts",
+  "maxWorkers": 1,
+  "testTimeout": 30000
 }

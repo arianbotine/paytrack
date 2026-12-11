@@ -10,7 +10,7 @@ export class AiQueryChatRequestDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(4000)
-  message: string;
+  message!: string;
 
   @ApiProperty({
     description: 'Modo de resposta do assistente',

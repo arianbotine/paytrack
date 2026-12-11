@@ -147,8 +147,23 @@ describe('[Relatórios] GET /api/reports/account-ranking', () => {
       .set('Authorization', `Bearer ${accessToken}`)
       .expect(200);
 
-    expect(annualRanking.body.total).toBe(3);
-    expect(annualRanking.body.data[0].totalAmount).toBe(800);
+    expect(annualRanking.body.total).toBe(2);
+    expect(annualRanking.body.data).toEqual([
+      expect.objectContaining({
+        type: 'PAYABLE',
+        groupId: vendor.id,
+        groupName: vendor.name,
+        installmentCount: 3,
+        totalAmount: 1100,
+      }),
+      expect.objectContaining({
+        type: 'RECEIVABLE',
+        groupId: customer.id,
+        groupName: customer.name,
+        installmentCount: 1,
+        totalAmount: 600,
+      }),
+    ]);
   });
 
   it('agrupa contas por fornecedor/cliente ou categoria nos dois tipos', async () => {

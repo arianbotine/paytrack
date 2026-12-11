@@ -57,25 +57,4 @@ export class PrismaService
   async onModuleDestroy() {
     await this.$disconnect();
   }
-
-  async cleanDatabase() {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('cleanDatabase is not allowed in production');
-    }
-
-    const models = Reflect.ownKeys(this).filter(
-      key =>
-        typeof key === 'string' && !key.startsWith('_') && !key.startsWith('$')
-    );
-
-    return Promise.all(
-      models.map(modelKey => {
-        const model = (this as any)[modelKey];
-        if (model && typeof model.deleteMany === 'function') {
-          return model.deleteMany();
-        }
-        return Promise.resolve();
-      })
-    );
-  }
 }

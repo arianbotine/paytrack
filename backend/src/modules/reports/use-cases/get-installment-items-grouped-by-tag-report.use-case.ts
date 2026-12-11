@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InstallmentItemsReportRepository } from '../repositories';
+import { MoneyUtils } from '../../../shared/utils/money.utils';
 import {
   InstallmentItemsReportFilterDto,
   InstallmentItemTagGroupSummaryDto,
@@ -65,9 +66,8 @@ export class GetInstallmentItemsGroupedByTagReportUseCase {
         tagId,
         tagName: meta?.name ?? tagId,
         tagColor: meta?.color ?? null,
-        totalAmount: itemsForTag.reduce(
-          (sum, item) => sum + Number(item.amount),
-          0
+        totalAmount: MoneyUtils.roundToCurrency(
+          itemsForTag.reduce((sum, item) => sum + Number(item.amount), 0)
         ),
         itemCount: itemsForTag.length,
         installmentCount: new Set(

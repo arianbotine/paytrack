@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InstallmentItemsReportRepository } from '../repositories';
+import { MoneyUtils } from '../../../shared/utils/money.utils';
 import {
   InstallmentItemsReportFilterDto,
   InstallmentItemReportRowDto,
@@ -65,7 +66,9 @@ export class GetInstallmentItemsReportUseCase {
 
     const summary: InstallmentItemsReportSummaryDto = {
       totalItems: total,
-      totalAmount: rows.reduce((sum, r) => sum + r.itemAmount, 0),
+      totalAmount: MoneyUtils.roundToCurrency(
+        rows.reduce((sum, r) => sum + r.itemAmount, 0)
+      ),
       uniqueInstallments: new Set(rows.map(r => r.installmentId)).size,
       uniquePayables: new Set(rows.map(r => r.payableId)).size,
     };
