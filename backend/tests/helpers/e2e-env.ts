@@ -15,8 +15,6 @@ export const E2E_ENV_DEFAULTS = {
   JWT_REFRESH_EXPIRES_IN: '7d',
   DATABASE_CONNECTION_LIMIT: '5',
   DATABASE_POOL_TIMEOUT: '30',
-  AI_SERVICE_URL: 'http://127.0.0.1:8001',
-  AI_SERVICE_API_KEY: 'paytrack-e2e-ai-service-key',
 } as const;
 
 export const DATABASE_IDENTIFIER_PATTERN = /^[a-z0-9_]+$/;

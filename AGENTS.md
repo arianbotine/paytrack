@@ -12,7 +12,6 @@ PayTrack é um monorepo financeiro multi-tenant com stacks distintas por pacote:
 | `bff-mobile/`      | BFF NestJS consumido pelo aplicativo móvel                  |
 | `frontend/`        | Aplicação web React + Vite                                  |
 | `mobile/`          | Aplicativo Expo / React Native                              |
-| `ai-query-engine/` | Serviço Python / FastAPI para consultas em linguagem natural |
 | `backend/prisma/`  | Schema e migrações PostgreSQL                               |
 
 - **Ambiente base:** Node.js 22+ e npm 11+ para os pacotes JavaScript.
@@ -45,7 +44,6 @@ Este arquivo atua como **índice canônico** das rules modulares em `.agents/rul
 | [multi-tenancy-and-financial.md](.agents/rules/multi-tenancy-and-financial.md) | Sob demanda (endpoints, dados, valores e datas) | Isolamento por `organizationId` e contratos financeiros (`Decimal(15,2)`, UTC/ISO) |
 | [backend-architecture.md](.agents/rules/backend-architecture.md)            | `backend/src/**`                    | Convivência entre módulos refatorados e legados sem migrações incidentais        |
 | [database-migrations.md](.agents/rules/database-migrations.md)              | Sob demanda (schema e migrações)    | Revisão do `schema.prisma`, migrações versionadas e proibição de `db push`       |
-| [ai-query-engine-security.md](.agents/rules/ai-query-engine-security.md)    | `ai-query-engine/**`                | Validações de SQL, isolamento por organização e proibição de SQL arbitrário      |
 
 ## Validação
 
@@ -57,7 +55,6 @@ Execute primeiro a verificação mais específica para os arquivos alterados. N�
 | BFF             | `cd bff-mobile && npm run build`                                                                            |
 | Frontend        | `cd frontend && npm run build`                                                                              |
 | Mobile          | `cd mobile && npm run ts:check`; lint: `npm run lint`                                                       |
-| AI Query Engine | Consulte `ai-query-engine/README.md` e `requirements.txt` (sem script de teste definido atualmente)         |
 
 > **Atenção ao lint:** os scripts `lint` de `backend/`, `bff-mobile/` e `frontend/` usam ESLint com `--fix` e podem modificar arquivos. Inspecione o script e o diff antes de executá-los; prefira uma execução sem autofix para checagem somente leitura.
 

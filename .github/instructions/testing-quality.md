@@ -49,4 +49,4 @@
 - Precisão financeira (`Decimal(15,2)`) e datas em UTC/ISO.
 - Separação de responsabilidades e transações atômicas quando aplicável.
 - Mensagens de erro e textos voltados ao usuário em português.
-- Fronteiras HTTP externas (ex.: `ai-query`) simuladas via `jest.spyOn(global, 'fetch')` com `jest.restoreAllMocks()` no `afterEach`.
+- Fronteiras HTTP externas simuladas via `jest.spyOn(global, 'fetch')` com `jest.restoreAllMocks()` no `afterEach`.

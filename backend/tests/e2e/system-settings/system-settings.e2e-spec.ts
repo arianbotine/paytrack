@@ -45,24 +45,23 @@ describe('[System Settings] /api/system-settings e /api/admin/system-settings', 
 
     await request(app.getHttpServer())
       .patch('/api/admin/system-settings')
-      .send({ aiQueryChatEnabled: true })
+      .send({})
       .expect(401);
   });
 
-  it('deve permitir GET /api/system-settings/features para usuário comum com valor padrão false', async () => {
+  it('deve permitir GET /api/system-settings/features para usuário comum retornando objeto vazio e garantindo singleton global', async () => {
     const response = await request(app.getHttpServer())
       .get('/api/system-settings/features')
       .set('Authorization', `Bearer ${regularAccessToken}`)
       .expect(200);
 
-    expect(response.body).toEqual({
-      aiQueryChatEnabled: false,
-    });
+    expect(response.body).toEqual({});
 
     const persisted = await prisma.systemSettings.findUnique({
       where: { id: 'global' },
     });
-    expect(persisted?.aiQueryChatEnabled).toBe(false);
+    expect(persisted).not.toBeNull();
+    expect(persisted?.id).toBe('global');
   });
 
   it('deve bloquear usuário não system admin em GET e PATCH /api/admin/system-settings', async () => {
@@ -74,71 +73,51 @@ describe('[System Settings] /api/system-settings e /api/admin/system-settings', 
     await request(app.getHttpServer())
       .patch('/api/admin/system-settings')
       .set('Authorization', `Bearer ${regularAccessToken}`)
-      .send({ aiQueryChatEnabled: true })
+      .send({})
       .expect(403);
   });
 
-  it('deve rejeitar payloads inválidos no PATCH /api/admin/system-settings', async () => {
+  it('deve rejeitar campos não suportados e campos legados no PATCH /api/admin/system-settings', async () => {
     await request(app.getHttpServer())
       .patch('/api/admin/system-settings')
       .set('Authorization', `Bearer ${systemAdminAccessToken}`)
-      .send({})
+      .send({ aiQueryChatEnabled: true })
       .expect(400);
 
     await request(app.getHttpServer())
       .patch('/api/admin/system-settings')
       .set('Authorization', `Bearer ${systemAdminAccessToken}`)
-      .send({ aiQueryChatEnabled: true, unexpectedField: 'invalid' })
+      .send({ unexpectedField: 'invalid' })
       .expect(400);
   });
 
-  it('deve permitir system admin consultar, atualizar e persistir configurações globais', async () => {
+  it('deve permitir system admin consultar e atualizar configurações globais com payload vazio válido', async () => {
     const initialResponse = await request(app.getHttpServer())
       .get('/api/admin/system-settings')
       .set('Authorization', `Bearer ${systemAdminAccessToken}`)
       .expect(200);
 
-    expect(initialResponse.body).toEqual({
-      aiQueryChatEnabled: false,
-    });
+    expect(initialResponse.body).toEqual({});
 
-    const enabledResponse = await request(app.getHttpServer())
+    const updatedResponse = await request(app.getHttpServer())
       .patch('/api/admin/system-settings')
       .set('Authorization', `Bearer ${systemAdminAccessToken}`)
-      .send({ aiQueryChatEnabled: true })
+      .send({})
       .expect(200);
 
-    expect(enabledResponse.body).toEqual({
-      aiQueryChatEnabled: true,
-    });
+    expect(updatedResponse.body).toEqual({});
 
-    const featuresAfterEnable = await request(app.getHttpServer())
+    const featuresResponse = await request(app.getHttpServer())
       .get('/api/system-settings/features')
       .set('Authorization', `Bearer ${regularAccessToken}`)
       .expect(200);
 
-    expect(featuresAfterEnable.body).toEqual({
-      aiQueryChatEnabled: true,
-    });
+    expect(featuresResponse.body).toEqual({});
 
-    const persistedEnabled = await prisma.systemSettings.findUnique({
+    const persisted = await prisma.systemSettings.findUnique({
       where: { id: 'global' },
     });
-    expect(persistedEnabled?.aiQueryChatEnabled).toBe(true);
-
-    const disabledResponse = await request(app.getHttpServer())
-      .patch('/api/admin/system-settings')
-      .set('Authorization', `Bearer ${systemAdminAccessToken}`)
-      .send({ aiQueryChatEnabled: false })
-      .expect(200);
-
-    expect(disabledResponse.body).toEqual({
-      aiQueryChatEnabled: false,
-    });
-
-    const persistedDisabled = await prisma.systemSettings.findUnique({
-      where: { id: 'global' },
-    });
-    expect(persistedDisabled?.aiQueryChatEnabled).toBe(false);
+    expect(persisted).not.toBeNull();
+    expect(persisted?.id).toBe('global');
   });
 });

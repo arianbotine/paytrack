@@ -6,7 +6,6 @@ context: |
   - bff-mobile/: BFF NestJS para o app mobile
   - frontend/: React + Vite + MUI + TanStack Query + Zustand
   - mobile/: Expo / React Native + NativeWind
-  - ai-query-engine/: Python / FastAPI (Text-to-SQL seguro)
 
   Regras obrigatórias (ver AGENTS.md e .github/instructions/):
   - Isolamento multi-tenant: derivar organizationId do contexto autenticado em toda leitura, escrita e agregação.

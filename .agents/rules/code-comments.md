@@ -21,7 +21,6 @@ Evite comentários inline no meio do código (dentro de funções, blocos, expre
 Quando for realmente necessário explicar um contrato, regra de negócio não óbvia, invariante, efeito colateral ou restrição de uso, utilize documentação estruturada na declaração:
 
 - **TypeScript / JavaScript** (`backend/`, `bff-mobile/`, `frontend/`, `mobile/`): utilize **TSDoc** (`/** ... */`) em classes, funções, métodos, interfaces, tipos ou constantes relevantes. Use tags como `@param`, `@returns` e `@throws` apenas quando trouxerem contexto além do que os tipos já expressam.
-- **Python** (`ai-query-engine/`): utilize **docstrings** (`"""..."""`) no cabeçalho de funções, classes ou módulos quando necessário.
 
 ```ts
 /**
@@ -37,5 +36,5 @@ Quando for realmente necessário explicar um contrato, regra de negócio não ó
 
 Use comentários no meio do código somente quando forem estritamente inevitáveis:
 
-- Diretivas de ferramentas ou compilador (ex.: `// eslint-disable-next-line`, `// @ts-expect-error`, `// NOSONAR`, `# noqa`), acompanhadas de motivo curto quando necessário.
-- Justificativa breve de uma decisão técnica contra-intuitiva ou workaround externo que não caiba na documentação TSDoc/docstring da declaração.
+- Diretivas de ferramentas ou compilador (ex.: `// eslint-disable-next-line`, `// @ts-expect-error`, `// NOSONAR`), acompanhadas de motivo curto quando necessário.
+- Justificativa breve de uma decisão técnica contra-intuitiva ou workaround externo que não caiba na documentação TSDoc da declaração.

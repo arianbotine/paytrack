@@ -31,7 +31,7 @@
 
 #### Lote P0.1 — `<Título objetivo do lote>`
 - **Categoria:** `Security` | `Reliability` | `SCA` | `Quality Gate`
-- **Pacote:** `<backend | bff-mobile | frontend | mobile | ai-query-engine>`
+- **Pacote:** `<backend | bff-mobile | frontend | mobile>`
 - **Regra / Métrica:** `<ruleKey>` (`<N ocorrências>`)
 - **Arquivos afetados:**
   - `[arquivo.ts](file:///caminho/absoluto/arquivo.ts#L10-L25)` — `<resumo da ocorrência>`

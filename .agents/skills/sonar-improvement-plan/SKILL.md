@@ -34,7 +34,7 @@ Esta skill coleta os indicadores e apontamentos do projeto através do **SonarQu
    - Se o usuário pedir uma **branch específica**, validar o nome com `list_branches` e passar `branch`.
    - Caso não especificado, omitir `branch` e `pullRequest` para consultar a branch padrão (`main`).
    - **Nunca** enviar `branch` e `pullRequest` na mesma chamada.
-   - Se o usuário pedir apenas código novo, usar `inNewCodePeriod: true` (em issues) e `sinceLeakPeriod: true` (em hotspots). Se pedir foco em uma pasta/pacote (`backend/`, `frontend/`, `bff-mobile/`, `mobile/`, `ai-query-engine/`), filtrar após a coleta ou via parâmetro `files`.
+   - Se o usuário pedir apenas código novo, usar `inNewCodePeriod: true` (em issues) e `sinceLeakPeriod: true` (em hotspots). Se pedir foco em uma pasta/pacote (`backend/`, `frontend/`, `bff-mobile/`, `mobile/`), filtrar após a coleta ou via parâmetro `files`.
 
 ---
 
@@ -96,7 +96,7 @@ Classifique todas as oportunidades encontradas nas 4 ondas abaixo:
 1. Monte o plano seguindo o modelo em [references/plan-template.md](./references/plan-template.md).
 2. Salve o plano como um **artifact markdown** (ex.: `sonar_improvement_plan.md`) com `UserFacing: true` e `RequestFeedback: true` para que o usuário possa revisar, comentar e aprovar a execução.
 3. Para cada lote do plano, inclua obrigatoriamente:
-   - Pacote/área afetada (`backend`, `bff-mobile`, `frontend`, `mobile`, `ai-query-engine`);
+   - Pacote/área afetada (`backend`, `bff-mobile`, `frontend`, `mobile`);
    - Regra Sonar (`ruleKey`) ou métrica e volume de ocorrências;
    - Arquivos afetados com links clicáveis;
    - Estratégia concreta de correção (respeitando a arquitetura do módulo);

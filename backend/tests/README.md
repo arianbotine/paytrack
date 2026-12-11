@@ -9,7 +9,7 @@ A suíte E2E é totalmente autônoma e não depende do banco de desenvolvimento 
 - **Provisionamento automático**: o `globalSetup` (`tests/helpers/global-setup.ts`) sobe automaticamente um container efêmero `postgres:16-alpine` via `@testcontainers/postgresql` em porta aleatória livre, com armazenamento em memória (`tmpfs` em `/var/lib/postgresql/data`) e flags otimizadas para banco efêmero (`fsync=off`, `synchronous_commit=off`, `full_page_writes=off`).
 - **Migrações versionadas reais**: o `globalSetup` garante que o Prisma Client está gerado (`npx prisma generate` se ausente), cria um banco template exclusivo da execução (`paytrack_e2e_template_<id>`) e aplica `npx prisma migrate deploy` uma única vez.
 - **Isolamento por banco clonado**: cada chamada a `setupE2ETest()` clona um banco dedicado (`e2e_<uuid>`) via `CREATE DATABASE ... TEMPLATE` a partir do template migrado e aponta `DATABASE_URL` e `DIRECT_DATABASE_URL` exclusivamente para ele. Ao final do contexto, `teardownE2ETest()` fecha a aplicação/Prisma, remove o banco via `DROP DATABASE IF EXISTS ... WITH (FORCE)` e restaura `process.env`.
-- **Ambiente autocontido**: `tests/helpers/e2e-env.ts` (carregado via `setupFiles` e no `globalSetup`) força `NODE_ENV=test` e define defaults determinísticos (`JWT_SECRET`, `JWT_REFRESH_SECRET`, `JWT_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`, `DATABASE_CONNECTION_LIMIT`, `DATABASE_POOL_TIMEOUT`, `AI_SERVICE_URL`, `AI_SERVICE_API_KEY`). No `AppModule`, `ConfigModule.forRoot` ignora `backend/.env` quando `NODE_ENV === 'test'`.
+- **Ambiente autocontido**: `tests/helpers/e2e-env.ts` (carregado via `setupFiles` e no `globalSetup`) força `NODE_ENV=test` e define defaults determinísticos (`JWT_SECRET`, `JWT_REFRESH_SECRET`, `JWT_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`, `DATABASE_CONNECTION_LIMIT`, `DATABASE_POOL_TIMEOUT`). No `AppModule`, `ConfigModule.forRoot` ignora `backend/.env` quando `NODE_ENV === 'test'`.
 - **Execução sequencial**: `npm run test:e2e` executa o Jest com `--runInBand` e `maxWorkers: 1` (timeout padrão de `30000` ms) para evitar condições de corrida.
 - **Limpeza garantida**: o `globalTeardown` encerra e remove o container efêmero ao término da execução (e o sidecar Ryuk do Testcontainers garante a remoção mesmo sob interrupções abruptas).
 
@@ -150,7 +150,7 @@ describe('Categories - GET (e2e)', () => {
 2. **Isolamento multi-tenant**: crie duas organizações com `createAuthenticatedUser()` e valide que uma organização não acessa nem altera recursos da outra.
 3. **Validação em múltiplas camadas**: valide status HTTP, contrato da resposta e persistência real no banco via `prisma`.
 4. **Precisão financeira**: valide valores monetários (`Decimal(15,2)`) e arredondamento exato.
-5. **Fronteiras HTTP externas**: módulos que chamam serviços externos (como `ai-query`) devem simular a fronteira HTTP com `jest.spyOn(global, 'fetch')` e restaurar sempre via `jest.restoreAllMocks()` em `afterEach`.
+5. **Fronteiras HTTP externas**: módulos que chamam serviços externos devem simular a fronteira HTTP com `jest.spyOn(global, 'fetch')` e restaurar sempre via `jest.restoreAllMocks()` em `afterEach`.
 6. **Sem código morto nem mocks de banco**: utilize sempre o banco efêmero real e as factories existentes.
 
 ## Troubleshooting
