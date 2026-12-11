@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { DatabaseModule } from './infrastructure/database/database.module';
@@ -28,7 +27,6 @@ import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interc
       isGlobal: true,
       ignoreEnvFile: process.env.NODE_ENV === 'test',
     }),
-    ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([
       {
         ttl: 60000, // 60 seconds

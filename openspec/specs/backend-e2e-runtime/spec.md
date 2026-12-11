@@ -84,7 +84,7 @@ A suíte E2E do backend SHALL refletir fielmente os contratos atuais da API, man
 
 #### Scenario: Cobertura E2E de fluxos descobertos e recentes da API
 - **WHEN** a suíte completa `npm run test:e2e` é executada
-- **THEN** os endpoints de configurações globais de sistema (`system-settings`), relatórios de itens de parcela (`reports/installment-items`), consulta via IA (`ai-query` com fronteira HTTP externa simulada) e consulta/estorno individual de pagamentos (`payments/:id`) são validados ponta a ponta quanto a autenticação, autorização, isolamento por organização e persistência
+- **THEN** os endpoints de configurações globais de sistema (`system-settings`), relatórios de itens de parcela (`reports/installment-items`) e consulta/estorno individual de pagamentos (`payments/:id`) são validados ponta a ponta quanto a autenticação, autorização, isolamento por organização e persistência
 
 #### Scenario: Execução seletiva de um único arquivo de teste
 - **WHEN** o desenvolvedor executa `npm run test:e2e -- <filtro-de-arquivo>` sem infraestrutura prévia ativa
