@@ -17,10 +17,10 @@ export class GetInstallmentItemsGroupedReportUseCase {
     organizationId: string,
     filters: InstallmentItemsReportFilterDto
   ): Promise<InstallmentItemsGroupedResponseDto> {
-    const all = await this.repository.findAllItemsByFilters(
-      organizationId,
-      { tagIds: filters.tagIds, categoryIds: filters.categoryIds }
-    );
+    const all = await this.repository.findAllItemsByFilters(organizationId, {
+      tagIds: filters.tagIds,
+      categoryIds: filters.categoryIds,
+    });
 
     const map = new Map<
       string,

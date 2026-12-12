@@ -29,7 +29,9 @@ export abstract class BaseEntityService<
     const entity = await this.repository.findById(id, organizationId);
 
     if (!entity) {
-      throw new NotFoundException(`${this.entityDisplayName} não encontrado(a)`);
+      throw new NotFoundException(
+        `${this.entityDisplayName} não encontrado(a)`
+      );
     }
 
     return entity;
@@ -70,13 +72,14 @@ export abstract class BaseEntityService<
     return entity;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  /* eslint-disable @typescript-eslint/no-unused-vars */
   protected async checkIfInUse(
     id: string,
     organizationId: string
   ): Promise<boolean> {
     return false;
   }
+  /* eslint-enable @typescript-eslint/no-unused-vars */
 
   /* eslint-disable @typescript-eslint/no-unused-vars */
   protected async checkUniqueConstraints(

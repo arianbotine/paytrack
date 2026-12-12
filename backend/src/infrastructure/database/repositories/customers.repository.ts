@@ -30,9 +30,7 @@ export class CustomersRepository extends BaseTenantRepository<
     super(prisma, 'Devedor', true, { name: 'asc' });
   }
 
-  protected getDelegate(
-    client: DatabaseClient
-  ): TenantModelDelegate<Customer> {
+  protected getDelegate(client: DatabaseClient): TenantModelDelegate<Customer> {
     return client.customer as unknown as TenantModelDelegate<Customer>;
   }
 }

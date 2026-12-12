@@ -1,5 +1,10 @@
 import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { SystemAdminGuard } from '../../shared/guards';
 import {
   SystemSettingsResponseDto,
@@ -39,7 +44,9 @@ export class AdminSystemSettingsController {
   }
 
   @Patch()
-  @ApiOperation({ summary: '[Admin] Atualizar configuracoes globais do sistema' })
+  @ApiOperation({
+    summary: '[Admin] Atualizar configuracoes globais do sistema',
+  })
   async updateSettings(
     @Body() payload: UpdateSystemSettingsDto
   ): Promise<SystemSettingsResponseDto> {

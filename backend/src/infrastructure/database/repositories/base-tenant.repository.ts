@@ -13,9 +13,7 @@ export interface TenantModelDelegate<TModel> {
     where?: Record<string, unknown>;
     orderBy?: RepositoryOrderBy;
   }): Promise<TModel[]>;
-  findFirst(args: {
-    where?: Record<string, unknown>;
-  }): Promise<TModel | null>;
+  findFirst(args: { where?: Record<string, unknown> }): Promise<TModel | null>;
   create(args: { data: Record<string, unknown> }): Promise<TModel>;
   update(args: {
     where: { id: string };
@@ -32,8 +30,7 @@ export abstract class BaseTenantRepository<
   TModel,
   TCreateInput extends object,
   TUpdateInput extends object,
-> implements TenantEntityRepository<TModel, TCreateInput, TUpdateInput>
-{
+> implements TenantEntityRepository<TModel, TCreateInput, TUpdateInput> {
   constructor(
     protected readonly prisma: PrismaService,
     protected readonly entityDisplayName: string,

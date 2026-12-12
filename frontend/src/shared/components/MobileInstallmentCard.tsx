@@ -261,7 +261,9 @@ export const MobileInstallmentCard: React.FC<MobileInstallmentCardProps> = ({
               )}
               {lineItemsCount > 0 && (
                 <Chip
-                  icon={<ListAltIcon sx={{ fontSize: '0.875rem !important' }} />}
+                  icon={
+                    <ListAltIcon sx={{ fontSize: '0.875rem !important' }} />
+                  }
                   label={`${lineItemsCount} ${lineItemsCount === 1 ? 'item' : 'itens'}`}
                   size="small"
                   variant="outlined"

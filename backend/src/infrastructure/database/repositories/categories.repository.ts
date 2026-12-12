@@ -41,9 +41,7 @@ export class CategoriesRepository extends BaseTenantRepository<
     super(prisma, 'Categoria', true, { name: 'asc' });
   }
 
-  protected getDelegate(
-    client: DatabaseClient
-  ): TenantModelDelegate<Category> {
+  protected getDelegate(client: DatabaseClient): TenantModelDelegate<Category> {
     return client.category as unknown as TenantModelDelegate<Category>;
   }
 

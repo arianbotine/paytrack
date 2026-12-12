@@ -8,7 +8,6 @@ import {
   IsOptional,
   IsUUID,
   ArrayUnique,
-  ValidateIf,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 
