@@ -102,7 +102,9 @@ interface CategoryOption {
 export default function InstallmentItemsReportPage() {
   const theme = useTheme();
   const [selectedTags, setSelectedTags] = useState<TagOption[]>([]);
-  const [selectedCategories, setSelectedCategories] = useState<CategoryOption[]>([]);
+  const [selectedCategories, setSelectedCategories] = useState<
+    CategoryOption[]
+  >([]);
   const [appliedTagIds, setAppliedTagIds] = useState<string[]>([]);
   const [appliedCategoryIds, setAppliedCategoryIds] = useState<string[]>([]);
   const [page, setPage] = useState(0);
@@ -126,7 +128,12 @@ export default function InstallmentItemsReportPage() {
   const hasFilter = appliedTagIds.length > 0 || appliedCategoryIds.length > 0;
 
   const { data, isLoading, isFetching, isError } = useInstallmentItemsReport(
-    { tagIds: appliedTagIds, categoryIds: appliedCategoryIds, skip: page * rowsPerPage, take: rowsPerPage },
+    {
+      tagIds: appliedTagIds,
+      categoryIds: appliedCategoryIds,
+      skip: page * rowsPerPage,
+      take: rowsPerPage,
+    },
     hasFilter && !groupByDescription
   );
 
@@ -304,7 +311,9 @@ export default function InstallmentItemsReportPage() {
           <Button
             variant="contained"
             onClick={handleApply}
-            disabled={selectedTags.length === 0 && selectedCategories.length === 0}
+            disabled={
+              selectedTags.length === 0 && selectedCategories.length === 0
+            }
             sx={{ height: 40 }}
           >
             Consultar
@@ -478,38 +487,40 @@ export default function InstallmentItemsReportPage() {
             }}
           >
             {isGroupedByTagLoading &&
-              Array.from({ length: Math.max(appliedTagIds.length, 1) }).map((_, i) => (
-                <Box
-                  key={i}
-                  sx={{
-                    borderRadius: 2.5,
-                    overflow: 'hidden',
-                    border: '1px solid',
-                    borderColor: 'divider',
-                  }}
-                >
-                  <Skeleton variant="rectangular" height={6} />
-                  <Box sx={{ p: 2 }}>
-                    <Skeleton variant="text" width="45%" height={18} />
-                    <Skeleton
-                      variant="text"
-                      width="75%"
-                      height={40}
-                      sx={{ mt: 0.5 }}
-                    />
-                    <Skeleton
-                      variant="rectangular"
-                      height={4}
-                      sx={{ mt: 1.5, borderRadius: 1 }}
-                    />
-                    <Box display="flex" gap={1} mt={2}>
-                      <Skeleton variant="rounded" width={50} height={22} />
-                      <Skeleton variant="rounded" width={60} height={22} />
-                      <Skeleton variant="rounded" width={50} height={22} />
+              Array.from({ length: Math.max(appliedTagIds.length, 1) }).map(
+                (_, i) => (
+                  <Box
+                    key={i}
+                    sx={{
+                      borderRadius: 2.5,
+                      overflow: 'hidden',
+                      border: '1px solid',
+                      borderColor: 'divider',
+                    }}
+                  >
+                    <Skeleton variant="rectangular" height={6} />
+                    <Box sx={{ p: 2 }}>
+                      <Skeleton variant="text" width="45%" height={18} />
+                      <Skeleton
+                        variant="text"
+                        width="75%"
+                        height={40}
+                        sx={{ mt: 0.5 }}
+                      />
+                      <Skeleton
+                        variant="rectangular"
+                        height={4}
+                        sx={{ mt: 1.5, borderRadius: 1 }}
+                      />
+                      <Box display="flex" gap={1} mt={2}>
+                        <Skeleton variant="rounded" width={50} height={22} />
+                        <Skeleton variant="rounded" width={60} height={22} />
+                        <Skeleton variant="rounded" width={50} height={22} />
+                      </Box>
                     </Box>
                   </Box>
-                </Box>
-              ))}
+                )
+              )}
             {!isGroupedByTagLoading &&
               (() => {
                 const grandTotal = groupedByTagData!.data.reduce(
@@ -923,7 +934,9 @@ export default function InstallmentItemsReportPage() {
                             }}
                           />
                         ) : (
-                          <Typography variant="body2" color="text.disabled">—</Typography>
+                          <Typography variant="body2" color="text.disabled">
+                            —
+                          </Typography>
                         )}
                       </TableCell>
                       <TableCell>

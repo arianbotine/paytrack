@@ -33,7 +33,7 @@ export default defineConfig({
           // MUI icons (large — isolated for better tree-shaking)
           'vendor-mui-icons': ['@mui/icons-material'],
           // MUI X components
-          'vendor-mui-x': ['@mui/x-date-pickers', '@mui/x-data-grid'],
+          'vendor-mui-x': ['@mui/x-date-pickers'],
           // Data & forms chunk
           'vendor-data': [
             '@tanstack/react-query',
@@ -42,7 +42,6 @@ export default defineConfig({
             'zod',
             'zustand',
             'axios',
-            'better-auth',
           ],
           // Charts chunk
           'vendor-charts': ['recharts'],
