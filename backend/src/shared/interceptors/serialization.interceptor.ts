@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
-import { Decimal } from '@prisma/client/runtime/library';
+import { Decimal } from '../../infrastructure/database/prisma-client';
 
 /**
  * Global interceptor that transforms Prisma Decimal objects to numbers

@@ -12,7 +12,7 @@ import {
   PartialType,
   OmitType,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
+import { UserRole } from '../../../infrastructure/database/prisma-client';
 
 export class CreateUserDto {
   @ApiProperty({ example: 'joao@empresa.com' })

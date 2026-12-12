@@ -1,30 +1,19 @@
-import { PrismaClient } from '@prisma/client';
+import { Client } from 'pg';
 import { assertValidDatabaseIdentifier } from './e2e-env';
 
-function buildAdminConnectionUrl(adminDatabaseUrl: string): string {
-  const parsedUrl = new URL(adminDatabaseUrl);
-  parsedUrl.searchParams.set('connection_limit', '1');
-  return parsedUrl.toString();
-}
-
-async function withAdminPrisma<T>(
+async function withAdminClient<T>(
   adminDatabaseUrl: string,
-  operation: (prisma: PrismaClient) => Promise<T>
+  operation: (client: Client) => Promise<T>
 ): Promise<T> {
-  const adminPrisma = new PrismaClient({
-    datasources: {
-      db: {
-        url: buildAdminConnectionUrl(adminDatabaseUrl),
-      },
-    },
-    log: ['error'],
+  const client = new Client({
+    connectionString: adminDatabaseUrl,
   });
 
   try {
-    await adminPrisma.$connect();
-    return await operation(adminPrisma);
+    await client.connect();
+    return await operation(client);
   } finally {
-    await adminPrisma.$disconnect();
+    await client.end().catch(() => undefined);
   }
 }
 
@@ -37,13 +26,14 @@ export async function terminateDatabaseConnections(
 ): Promise<void> {
   assertValidDatabaseIdentifier(databaseName);
 
-  await withAdminPrisma(adminDatabaseUrl, async prisma => {
-    await prisma.$executeRaw`
-      SELECT pg_terminate_backend(pid)
-      FROM pg_stat_activity
-      WHERE datname = ${databaseName}
-        AND pid <> pg_backend_pid()
-    `;
+  await withAdminClient(adminDatabaseUrl, async client => {
+    await client.query(
+      `SELECT pg_terminate_backend(pid)
+       FROM pg_stat_activity
+       WHERE datname = $1
+         AND pid <> pg_backend_pid()`,
+      [databaseName]
+    );
   });
 }
 
@@ -56,8 +46,8 @@ export async function createEmptyDatabase(
 ): Promise<void> {
   assertValidDatabaseIdentifier(databaseName);
 
-  await withAdminPrisma(adminDatabaseUrl, async prisma => {
-    await prisma.$executeRawUnsafe(`CREATE DATABASE "${databaseName}"`);
+  await withAdminClient(adminDatabaseUrl, async client => {
+    await client.query(`CREATE DATABASE "${databaseName}"`);
   });
 }
 
@@ -72,8 +62,8 @@ export async function createDatabaseFromTemplate(
   assertValidDatabaseIdentifier(databaseName);
   assertValidDatabaseIdentifier(templateDatabaseName);
 
-  await withAdminPrisma(adminDatabaseUrl, async prisma => {
-    await prisma.$executeRawUnsafe(
+  await withAdminClient(adminDatabaseUrl, async client => {
+    await client.query(
       `CREATE DATABASE "${databaseName}" TEMPLATE "${templateDatabaseName}"`
     );
   });
@@ -88,10 +78,9 @@ export async function dropDatabaseForce(
 ): Promise<void> {
   assertValidDatabaseIdentifier(databaseName);
 
-  await withAdminPrisma(adminDatabaseUrl, async prisma => {
-    await prisma.$executeRawUnsafe(
+  await withAdminClient(adminDatabaseUrl, async client => {
+    await client.query(
       `DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`
     );
   });
 }
-

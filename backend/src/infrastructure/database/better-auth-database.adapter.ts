@@ -1,7 +1,43 @@
-import { PrismaClient } from '@prisma/client';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
+import { Pool } from 'pg';
+import { PrismaClient } from './prisma-client';
+import { createPrismaAdapter, getSharedPool } from './prisma-adapter.factory';
 
-const betterAuthPrismaClient = new PrismaClient();
+let cachedClient: PrismaClient | null = null;
+let cachedPool: Pool | null = null;
+
+function getBetterAuthPrismaClient(): PrismaClient {
+  const activePool = getSharedPool();
+
+  if (cachedClient && cachedPool === activePool) {
+    return cachedClient;
+  }
+
+  cachedClient = new PrismaClient({
+    adapter: createPrismaAdapter(),
+  });
+  cachedPool = activePool;
+
+  return cachedClient;
+}
+
+function createLazyPrismaClientProxy(): PrismaClient {
+  return new Proxy({} as PrismaClient, {
+    get(_target, prop) {
+      if (prop === 'then') {
+        return undefined;
+      }
+
+      if (prop === '_runtimeDataModel' && !cachedClient) {
+        return undefined;
+      }
+
+      const client = getBetterAuthPrismaClient();
+      const value = Reflect.get(client, prop, client);
+      return typeof value === 'function' ? value.bind(client) : value;
+    },
+  });
+}
 
 export interface BetterAuthUserPayload {
   email: string;
@@ -9,10 +45,11 @@ export interface BetterAuthUserPayload {
 }
 
 /**
- * Cria o adaptador Prisma do `better-auth` encapsulado na camada de infraestrutura de banco.
+ * Cria o adaptador Prisma do `better-auth` reutilizando sob demanda o pool
+ * `pg.Pool` compartilhado da camada de infraestrutura de banco.
  */
 export function createBetterAuthPrismaAdapter() {
-  return prismaAdapter(betterAuthPrismaClient, {
+  return prismaAdapter(createLazyPrismaClientProxy(), {
     provider: 'postgresql',
   });
 }
@@ -23,12 +60,14 @@ export function createBetterAuthPrismaAdapter() {
 export async function syncBetterAuthUserToApp(
   baUser: BetterAuthUserPayload
 ): Promise<void> {
-  const existingUser = await betterAuthPrismaClient.user.findUnique({
+  const client = getBetterAuthPrismaClient();
+
+  const existingUser = await client.user.findUnique({
     where: { email: baUser.email },
   });
 
   if (!existingUser) {
-    await betterAuthPrismaClient.user.create({
+    await client.user.create({
       data: {
         email: baUser.email,
         name: baUser.name,

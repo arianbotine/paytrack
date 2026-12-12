@@ -2,7 +2,8 @@
 
 ## Prisma Setup
 
-- ORM: Prisma 6 with PostgreSQL 16.
+- ORM: Prisma 7 (`prisma-client` em `backend/src/generated/prisma`, `@prisma/adapter-pg` + `pg.Pool`) with PostgreSQL 16.
+- Config CLI: `backend/prisma.config.ts` (`DIRECT_DATABASE_URL || DATABASE_URL`).
 - Schema: `backend/prisma/schema.prisma`.
 - Migrations: `backend/prisma/migrations/`.
 

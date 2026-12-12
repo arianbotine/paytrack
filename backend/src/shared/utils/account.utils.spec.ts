@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../../infrastructure/database/prisma-client';
 import { calculateInstallmentAmountsFromCents } from './account.utils';
 
 describe('calculateInstallmentAmountsFromCents', () => {

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AccountStatus, Prisma, ReceivableInstallment } from '@prisma/client';
+import { AccountStatus, Prisma, ReceivableInstallment } from '../prisma-client';
 import { PrismaService } from '../prisma.service';
 import { resolveDbClient } from '../transaction.manager';
 import { TransactionContext } from '../types/transaction.types';

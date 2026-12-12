@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AccountStatus } from '@prisma/client';
+import { AccountStatus } from '../../../infrastructure/database/prisma-client';
 import {
   PayablesRepository,
   TransactionManager,

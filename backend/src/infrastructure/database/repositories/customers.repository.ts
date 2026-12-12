@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Customer } from '@prisma/client';
+import { Customer } from '../prisma-client';
 import { PrismaService } from '../prisma.service';
 import { DatabaseClient } from '../transaction.manager';
 import {

@@ -1,5 +1,5 @@
 import { INestApplication } from '@nestjs/common';
-import { CategoryType } from '@prisma/client';
+import { CategoryType } from '../../../src/infrastructure/database/prisma-client';
 import request = require('supertest');
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../src/infrastructure/database/prisma.service';

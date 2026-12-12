@@ -1,7 +1,7 @@
 import { IsString, IsOptional, IsBoolean, IsEnum } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { CategoryType } from '@prisma/client';
+import { CategoryType } from '../../../infrastructure/database/prisma-client';
 
 export class CreateCategoryDto {
   @ApiProperty({ example: 'Aluguel' })

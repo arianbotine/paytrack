@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Vendor } from '@prisma/client';
+import { Vendor } from '../../infrastructure/database/prisma-client';
 import {
   PayablesRepository,
   VendorsRepository,

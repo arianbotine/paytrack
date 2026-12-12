@@ -19,7 +19,7 @@ import {
 } from './dto/receivable.dto';
 import { CurrentUser, Roles } from '../../shared/decorators';
 import { Idempotent } from '../../shared/decorators/idempotent.decorator';
-import { UserRole } from '@prisma/client';
+import { UserRole } from '../../infrastructure/database/prisma-client';
 
 @ApiTags('Contas a Receber')
 @ApiBearerAuth()

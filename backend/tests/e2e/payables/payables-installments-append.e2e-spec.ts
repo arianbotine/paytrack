@@ -1,5 +1,8 @@
 import { INestApplication } from '@nestjs/common';
-import { AccountStatus, Prisma } from '@prisma/client';
+import {
+  AccountStatus,
+  Prisma,
+} from '../../../src/infrastructure/database/prisma-client';
 import { randomUUID } from 'node:crypto';
 import request = require('supertest');
 import { PrismaService } from '../../../src/infrastructure/database/prisma.service';

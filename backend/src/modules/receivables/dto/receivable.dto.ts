@@ -25,7 +25,7 @@ import {
 import { Type, Transform } from 'class-transformer';
 import { IsDateArrayAscendingConstraint } from '../../../shared/validators';
 import { ReceivableStatus } from '../domain/receivable-status.enum';
-import { PaymentMethod } from '@prisma/client';
+import { PaymentMethod } from '../../../infrastructure/database/prisma-client';
 
 /**
  * DTO para pagamento opcional durante a criação de conta

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { Organization, Prisma } from '@prisma/client';
+import { Organization, Prisma } from '../prisma-client';
 import { PrismaService } from '../prisma.service';
 import { resolveDbClient } from '../transaction.manager';
 import { TransactionContext } from '../types/transaction.types';
@@ -225,8 +225,9 @@ export class OrganizationsRepository {
     return (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === PRISMA_ERROR_CODES.UNIQUE_CONSTRAINT &&
-      Array.isArray(error.meta?.target) &&
-      error.meta.target.includes('document')
+      PrismaErrorHandler.extractUniqueConstraintFields(error).includes(
+        'document'
+      )
     );
   }
 }

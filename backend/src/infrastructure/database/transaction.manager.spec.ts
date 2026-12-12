@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma } from './prisma-client';
 import { PrismaService } from './prisma.service';
 import { TransactionManager, resolveDbClient } from './transaction.manager';
 import { TransactionContext } from './types/transaction.types';

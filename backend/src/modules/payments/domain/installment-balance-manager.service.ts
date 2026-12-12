@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { AccountStatus } from '@prisma/client';
-import { Decimal } from '@prisma/client/runtime/library';
+import {
+  AccountStatus,
+  Decimal,
+} from '../../../infrastructure/database/prisma-client';
 import {
   PayableInstallmentsRepository,
   PayablesRepository,

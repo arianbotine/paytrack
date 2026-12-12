@@ -1,5 +1,8 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { Category, CategoryType } from '@prisma/client';
+import {
+  Category,
+  CategoryType,
+} from '../../infrastructure/database/prisma-client';
 import {
   CategoriesRepository,
   PayablesRepository,

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Decimal } from '@prisma/client/runtime/library';
+import { Decimal } from '../../../infrastructure/database/prisma-client';
 import { PayableInstallmentsRepository } from '../../../infrastructure/database';
 
 @Injectable()

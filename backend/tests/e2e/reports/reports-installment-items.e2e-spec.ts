@@ -1,5 +1,8 @@
 import { INestApplication } from '@nestjs/common';
-import { CategoryType, Prisma } from '@prisma/client';
+import {
+  CategoryType,
+  Prisma,
+} from '../../../src/infrastructure/database/prisma-client';
 import request = require('supertest');
 import { PrismaService } from '../../../src/infrastructure/database/prisma.service';
 import {

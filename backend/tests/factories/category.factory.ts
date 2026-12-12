@@ -1,6 +1,6 @@
 import { PrismaService } from '../../src/infrastructure/database/prisma.service';
 import { randomUUID } from 'node:crypto';
-import { CategoryType } from '@prisma/client';
+import { CategoryType } from '../../src/infrastructure/database/prisma-client';
 
 /**
  * Dados para criar categoria de teste

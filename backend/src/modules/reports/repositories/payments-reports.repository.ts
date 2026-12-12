@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../../../infrastructure/database/prisma-client';
 import { PaymentsReportFilterDto } from '../dto';
 
 interface TimeSeriesData {

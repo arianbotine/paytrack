@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AccountStatus } from '@prisma/client';
+import { AccountStatus } from '../../../infrastructure/database/prisma-client';
 import {
   CreatePayableInstallmentData,
   CreateReceivableInstallmentData,

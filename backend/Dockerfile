@@ -12,14 +12,15 @@ WORKDIR /app
 
 # Copiar arquivos de dependências primeiro (cache optimization)
 COPY package*.json ./
+COPY tsconfig.json ./
+COPY prisma.config.ts ./
 COPY prisma ./prisma/
 
 # Instalar todas as dependências sem executar lifecycle scripts arbitrários
 RUN npm ci --ignore-scripts
 
-# Baixar engines do Prisma de forma explícita e gerar Prisma Client usando binário local
-RUN node node_modules/@prisma/engines/scripts/postinstall.js && \
-    ./node_modules/.bin/prisma generate
+# Gerar Prisma Client (Rust-free em src/generated/prisma) usando binário local
+RUN ./node_modules/.bin/prisma generate
 
 # Copiar código fonte
 COPY . .
@@ -46,9 +47,9 @@ COPY --from=builder /app/package*.json ./
 # Instalar apenas dependências de produção sem lifecycle scripts
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
-# Copiar Prisma schema e client gerado
+# Copiar configuração e schema do Prisma (client compilado já reside em dist/generated/prisma)
+COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 
 # Copiar aplicação compilada
 COPY --from=builder /app/dist ./dist

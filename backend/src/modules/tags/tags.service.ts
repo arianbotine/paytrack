@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { Tag } from '@prisma/client';
+import { Tag } from '../../infrastructure/database/prisma-client';
 import {
   PayablesRepository,
   ReceivablesRepository,

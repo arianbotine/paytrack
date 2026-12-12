@@ -1,4 +1,4 @@
-import { Decimal } from '@prisma/client/runtime/library';
+import { Decimal } from '../../infrastructure/database/prisma-client';
 
 /**
  * Utilitário para manipulação precisa de valores monetários

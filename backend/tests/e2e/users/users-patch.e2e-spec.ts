@@ -7,7 +7,7 @@ import {
   teardownE2ETest,
   createAuthenticatedUser,
 } from '../../helpers';
-import { UserRole } from '@prisma/client';
+import { UserRole } from '../../../src/infrastructure/database/prisma-client';
 
 describe('Users - PATCH (e2e)', () => {
   let app: INestApplication;

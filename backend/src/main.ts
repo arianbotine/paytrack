@@ -1,3 +1,4 @@
+import './bootstrap-env';
 import * as dns from 'dns';
 // Força preferência por IPv4 em todas as resoluções DNS da aplicação.
 // Necessário porque algumas infraestruturas (Railway, ambientes locais sem

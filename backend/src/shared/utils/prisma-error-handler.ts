@@ -4,18 +4,65 @@ import {
   ConflictException,
   BadRequestException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../../infrastructure/database/prisma-client';
 import { PRISMA_ERROR_CODES } from '../constants';
 
+interface DriverAdapterErrorMeta {
+  cause?: {
+    constraint?: {
+      fields?: unknown;
+    };
+  };
+}
+
+function normalizeConstraintField(field: unknown): string | null {
+  if (typeof field !== 'string') {
+    return null;
+  }
+
+  const normalized = field.replace(/^["']|["']$/g, '').trim();
+  return normalized.length > 0 ? normalized : null;
+}
+
+function normalizeFieldList(rawFields: unknown): string[] {
+  if (Array.isArray(rawFields)) {
+    return rawFields
+      .map(normalizeConstraintField)
+      .filter((field): field is string => field !== null);
+  }
+
+  const singleField = normalizeConstraintField(rawFields);
+  return singleField ? [singleField] : [];
+}
+
 /**
- * Centralized Prisma error handler
- * Converts Prisma errors into appropriate HTTP exceptions
+ * Manipulador centralizado de erros do Prisma que converte falhas de persistência
+ * em exceções HTTP com mensagens em português.
  */
 @Injectable()
 export class PrismaErrorHandler {
   /**
-   * Handle Prisma errors and throw appropriate HTTP exceptions
+   * Extrai os nomes de colunas de uma violação de unicidade (`P2002`), suportando
+   * tanto `error.meta.target` quanto o formato `driverAdapterError.cause.constraint.fields`
+   * emitido por driver adapters como `@prisma/adapter-pg`.
    */
+  static extractUniqueConstraintFields(
+    error: Prisma.PrismaClientKnownRequestError
+  ): string[] {
+    const meta = error.meta as
+      | { target?: unknown; driverAdapterError?: DriverAdapterErrorMeta }
+      | undefined;
+
+    const targetFields = normalizeFieldList(meta?.target);
+    if (targetFields.length > 0) {
+      return targetFields;
+    }
+
+    return normalizeFieldList(
+      meta?.driverAdapterError?.cause?.constraint?.fields
+    );
+  }
+
   static handleError(error: unknown, entityName: string): never {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       switch (error.code) {
@@ -50,7 +97,6 @@ export class PrismaErrorHandler {
       );
     }
 
-    // Re-throw if it's already an HTTP exception
     if (
       error instanceof NotFoundException ||
       error instanceof ConflictException ||
@@ -59,34 +105,30 @@ export class PrismaErrorHandler {
       throw error;
     }
 
-    // Unknown error
     throw new BadRequestException(
       `Erro interno ao processar ${entityName.toLowerCase()}`
     );
   }
 
-  /**
-   * Extract user-friendly message from unique constraint error
-   */
   private static getUniqueConstraintMessage(
     error: Prisma.PrismaClientKnownRequestError,
     entityName: string
   ): string {
-    const target = error.meta?.target as string[] | undefined;
+    const target = this.extractUniqueConstraintFields(error);
 
-    if (target?.includes('name') && target?.includes('type')) {
+    if (target.includes('name') && target.includes('type')) {
       return `${entityName} já existe com este nome e tipo`;
     }
 
-    if (target?.includes('name')) {
+    if (target.includes('name')) {
       return `${entityName} já existe com este nome`;
     }
 
-    if (target?.includes('email')) {
+    if (target.includes('email')) {
       return `${entityName} já existe com este e-mail`;
     }
 
-    if (target?.includes('document')) {
+    if (target.includes('document')) {
       return `${entityName} já existe com este documento`;
     }
 

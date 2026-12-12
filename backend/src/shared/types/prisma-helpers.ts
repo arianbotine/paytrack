@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../../infrastructure/database/prisma-client';
 
 /**
  * Tipos auxiliares para evitar uso de 'any' nos módulos

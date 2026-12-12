@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { ReceivableInstallment } from '@prisma/client';
-import { Decimal } from '@prisma/client/runtime/library';
+import {
+  Decimal,
+  ReceivableInstallment,
+} from '../../../infrastructure/database/prisma-client';
 import {
   ReceivableInstallmentsRepository,
   TransactionContext,

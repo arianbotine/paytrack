@@ -27,7 +27,7 @@ const MAINTENANCE_DATABASE = 'postgres';
 function ensurePrismaClientGenerated(): void {
   const generatedClientEntry = resolve(
     BACKEND_ROOT,
-    'node_modules/.prisma/client/index.js'
+    'src/generated/prisma/client.ts'
   );
 
   if (existsSync(generatedClientEntry)) {

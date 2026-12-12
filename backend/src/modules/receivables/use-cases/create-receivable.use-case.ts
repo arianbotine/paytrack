@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { AccountStatus } from '@prisma/client';
+import { AccountStatus } from '../../../infrastructure/database/prisma-client';
 import {
   CreateReceivableInstallmentData,
   ReceivableInstallmentsRepository,

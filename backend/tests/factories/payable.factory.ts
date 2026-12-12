@@ -1,6 +1,6 @@
 import { PrismaService } from '../../src/infrastructure/database/prisma.service';
 import { randomUUID } from 'node:crypto';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../../src/infrastructure/database/prisma-client';
 
 /**
  * Dados para criar conta a pagar de teste

@@ -20,7 +20,7 @@ import {
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { CurrentUser, Roles } from '../../shared/decorators';
 import { SystemAdminGuard } from '../../shared/guards';
-import { UserRole } from '@prisma/client';
+import { UserRole } from '../../infrastructure/database/prisma-client';
 
 @ApiTags('Usuários')
 @ApiBearerAuth()

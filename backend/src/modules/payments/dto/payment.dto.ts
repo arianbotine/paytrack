@@ -12,7 +12,7 @@ import {
   IsIn,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { PaymentMethod } from '@prisma/client';
+import { PaymentMethod } from '../../../infrastructure/database/prisma-client';
 import { Type, Transform } from 'class-transformer';
 
 export class QuickPaymentAllocationDto {
