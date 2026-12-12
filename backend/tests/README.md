@@ -10,7 +10,7 @@ A suíte E2E é totalmente autônoma e não depende do banco de desenvolvimento 
 - **Migrações versionadas reais**: o `globalSetup` garante que o Prisma Client está gerado (`npx prisma generate` se ausente), cria um banco template exclusivo da execução (`paytrack_e2e_template_<id>`) e aplica `npx prisma migrate deploy` uma única vez.
 - **Isolamento por banco clonado**: cada chamada a `setupE2ETest()` clona um banco dedicado (`e2e_<uuid>`) via `CREATE DATABASE ... TEMPLATE` a partir do template migrado e aponta `DATABASE_URL` e `DIRECT_DATABASE_URL` exclusivamente para ele. Ao final do contexto, `teardownE2ETest()` fecha a aplicação/Prisma, remove o banco via `DROP DATABASE IF EXISTS ... WITH (FORCE)` e restaura `process.env`.
 - **Ambiente autocontido**: `tests/helpers/e2e-env.ts` (carregado via `setupFiles` e no `globalSetup`) força `NODE_ENV=test` e define defaults determinísticos (`JWT_SECRET`, `JWT_REFRESH_SECRET`, `JWT_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`, `DATABASE_CONNECTION_LIMIT`, `DATABASE_POOL_TIMEOUT`). No `AppModule`, `ConfigModule.forRoot` ignora `backend/.env` quando `NODE_ENV === 'test'`.
-- **Execução sequencial**: `npm run test:e2e` executa o Jest com `--runInBand` e `maxWorkers: 1` (timeout padrão de `30000` ms) para evitar condições de corrida.
+- **Execução sequencial**: `npm run test:e2e` executa o Vitest com `fileParallelism: false` e `maxWorkers: 1` (timeout padrão de `30000` ms) para evitar condições de corrida.
 - **Limpeza garantida**: o `globalTeardown` encerra e remove o container efêmero ao término da execução (e o sidecar Ryuk do Testcontainers garante a remoção mesmo sob interrupções abruptas).
 
 ### Pré-requisito de Runtime
@@ -53,17 +53,17 @@ E2E_EXTERNAL_DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5432/postgre
 
 ```bash
 cd backend
-npm run test:e2e -- health-get --detectOpenHandles
+npm run test:e2e -- health-get --reporter=hanging-process
 ```
 
 ## Estrutura de Diretórios
 
 ```text
 backend/tests/
-├── jest-e2e.json                  # Configuração Jest E2E (globalSetup/Teardown, setupFiles, maxWorkers: 1)
+├── (vitest.e2e.config.ts na raiz do backend: globalSetup, setupFiles, maxWorkers: 1)
 ├── README.md                      # Esta documentação
 ├── __mocks__/
-│   └── better-auth-config.mock.ts # Mock de better-auth para ambiente CommonJS do Jest
+│   └── better-auth-config.mock.ts # Mock de better-auth para isolar a autenticação social
 ├── helpers/
 │   ├── e2e-env.ts                 # Bootstrap determinístico de env e derivação pura de URLs
 │   ├── e2e-database.helper.ts     # Operações DDL administrativas isoladas no banco postgres
@@ -88,7 +88,7 @@ backend/tests/
 
 ```typescript
 import { INestApplication } from '@nestjs/common';
-import request = require('supertest');
+import request from 'supertest';
 import { PrismaService } from '../../../src/infrastructure/database/prisma.service';
 import {
   setupE2ETest,
@@ -150,11 +150,11 @@ describe('Categories - GET (e2e)', () => {
 2. **Isolamento multi-tenant**: crie duas organizações com `createAuthenticatedUser()` e valide que uma organização não acessa nem altera recursos da outra.
 3. **Validação em múltiplas camadas**: valide status HTTP, contrato da resposta e persistência real no banco via `prisma`.
 4. **Precisão financeira**: valide valores monetários (`Decimal(15,2)`) e arredondamento exato.
-5. **Fronteiras HTTP externas**: módulos que chamam serviços externos devem simular a fronteira HTTP com `jest.spyOn(global, 'fetch')` e restaurar sempre via `jest.restoreAllMocks()` em `afterEach`.
+5. **Fronteiras HTTP externas**: módulos que chamam serviços externos devem simular a fronteira HTTP com `vi.spyOn(global, 'fetch')` e restaurar sempre via `vi.restoreAllMocks()` em `afterEach`.
 6. **Sem código morto nem mocks de banco**: utilize sempre o banco efêmero real e as factories existentes.
 
 ## Troubleshooting
 
 - **Docker daemon indisponível**: inicie o serviço Docker localmente ou informe `E2E_EXTERNAL_DATABASE_URL` apontando para uma instância PostgreSQL dedicada para testes.
 - **Falha em migrações no `globalSetup`**: verifique os arquivos em `backend/prisma/migrations/`; o `globalSetup` executa `npx prisma migrate deploy` contra um banco vazio e remove o container efêmero automaticamente em caso de erro.
-- **Handles abertos no Jest**: garanta `await teardownE2ETest({ app, prisma, testSchema })` no `afterAll` e use `npm run test:e2e -- <filtro> --detectOpenHandles` para investigar.
+- **Handles abertos no Vitest**: garanta `await teardownE2ETest({ app, prisma, testSchema })` no `afterAll` e use `npm run test:e2e -- <filtro> --reporter=hanging-process` para investigar.

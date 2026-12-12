@@ -54,7 +54,7 @@ export async function setupE2ETest(): Promise<E2ETestContext> {
   if (!adminDatabaseUrl || !templateDatabase) {
     throw new Error(
       'Runtime E2E não inicializado (E2E_ADMIN_DATABASE_URL/E2E_TEMPLATE_DATABASE ausentes). ' +
-        'Execute os testes via `npm run test:e2e` com `tests/jest-e2e.json`.'
+        'Execute os testes via `npm run test:e2e` com `vitest.e2e.config.ts`.'
     );
   }
 

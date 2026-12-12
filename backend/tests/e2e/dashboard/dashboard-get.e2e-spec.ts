@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../../src/infrastructure/database/prisma.service';
-import request = require('supertest');
+import request from 'supertest';
 import { Prisma } from '../../../src/infrastructure/database/prisma-client';
 import {
   setupE2ETest,

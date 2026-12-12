@@ -1,15 +1,16 @@
+import type { Mock } from 'vitest';
 import { Prisma } from './prisma-client';
 import { PrismaService } from './prisma.service';
 import { TransactionManager, resolveDbClient } from './transaction.manager';
 import { TransactionContext } from './types/transaction.types';
 
 describe('TransactionManager', () => {
-  let prismaMock: { $transaction: jest.Mock };
+  let prismaMock: { $transaction: Mock };
   let transactionManager: TransactionManager;
 
   beforeEach(() => {
     prismaMock = {
-      $transaction: jest.fn(),
+      $transaction: vi.fn(),
     };
     transactionManager = new TransactionManager(
       prismaMock as unknown as PrismaService

@@ -7,6 +7,7 @@ import {
   StartedPostgreSqlContainer,
 } from '@testcontainers/postgresql';
 import { applyE2EEnvDefaults, buildDatabaseUrl } from './e2e-env';
+import globalTeardown from './global-teardown';
 
 export interface E2EGlobalState {
   container?: StartedPostgreSqlContainer;
@@ -103,7 +104,7 @@ async function startEphemeralPostgresContainer(): Promise<StartedPostgreSqlConta
   }
 }
 
-export default async function globalSetup(): Promise<void> {
+export default async function globalSetup(): Promise<() => Promise<void>> {
   applyE2EEnvDefaults();
   ensurePrismaClientGenerated();
 
@@ -171,5 +172,8 @@ export default async function globalSetup(): Promise<void> {
     templateDatabase,
     usingExternalDatabase,
   };
-}
 
+  return async () => {
+    await globalTeardown();
+  };
+}

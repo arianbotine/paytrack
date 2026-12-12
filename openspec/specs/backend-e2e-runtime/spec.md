@@ -69,11 +69,11 @@ O runtime E2E SHALL permitir o uso de uma instância PostgreSQL externa previame
 - **THEN** o runtime não sobe um container novo, cria e limpa apenas o banco template e os bancos isolados por contexto nessa instância e encerra sem parar o servidor externo
 
 ### Requirement: Higiene da infraestrutura de testes sem código morto
-A infraestrutura de testes E2E e os utilitários de banco voltados a testes SHALL permanecer livres de código morto, caminhos legados obsoletos e arquivos de exemplo desatualizados, mantendo apenas os helpers efetivamente utilizados pela suíte.
+A infraestrutura de testes E2E e os utilitários de banco voltados a testes SHALL permanecer livres de código morto, caminhos legados obsoletos, arquivos de configuração de runners substituídos e arquivos de exemplo desatualizados, mantendo apenas os helpers e configurações efetivamente utilizados pela suíte.
 
 #### Scenario: Ausência de utilitários legados ou sem referência
-- **WHEN** a migração para o runtime efêmero é concluída
-- **THEN** o mecanismo legado de clonagem manual de schema, utilitários de teste sem referência no projeto e métodos de limpeza de banco não utilizados são removidos completamente sem quebrar a compilação ou os testes
+- **WHEN** a migração do runtime de testes é concluída
+- **THEN** o mecanismo legado de clonagem manual de schema, utilitários de teste sem referência no projeto, configurações de runners de teste substituídos e métodos de limpeza de banco não utilizados são removidos completamente sem quebrar a compilação ou os testes
 
 ### Requirement: Integridade da suíte e cobertura dos fluxos atuais da API
 A suíte E2E do backend SHALL refletir fielmente os contratos atuais da API, mantendo todos os testes existentes aprovados contra o schema migrado real e cobrindo os fluxos de negócio recentes ou anteriormente descobertos sem depender de serviços externos além do banco efêmero.
@@ -89,3 +89,14 @@ A suíte E2E do backend SHALL refletir fielmente os contratos atuais da API, man
 #### Scenario: Execução seletiva de um único arquivo de teste
 - **WHEN** o desenvolvedor executa `npm run test:e2e -- <filtro-de-arquivo>` sem infraestrutura prévia ativa
 - **THEN** o runtime provisiona a instância efêmera, executa apenas os testes filtrados com contexto isolado e remove a instância efêmera ao final
+
+### Requirement: Compatibilidade nativa com dependências ESM puras e metadados de injeção
+O runtime de testes E2E do backend SHALL executar a suíte diretamente sobre o runtime Node.js alvo (Active LTS) carregando dependências ESM puras do framework e preservando metadados de decorators de injeção de dependência, sem exigir flags experimentais do Node.js nem migração do código de produção para ESM.
+
+#### Scenario: Execução da suíte E2E contra pacotes ESM puros do framework
+- **WHEN** `npm run test:e2e` é executado no pacote `backend` sob Node.js 26 LTS com os pacotes ESM puros do framework instalados
+- **THEN** o runtime inicializa os módulos da aplicação com injeção de dependências funcional e executa a suíte sem erros de carregamento ESM nem flags experimentais de VM no processo Node
+
+#### Scenario: Preservação do isolamento de autenticação social nos testes E2E
+- **WHEN** um teste E2E inicializa o módulo principal da aplicação sem credenciais reais de provedor OAuth externo
+- **THEN** a resolução de módulos do runtime substitui a configuração de autenticação social pelo dublê de teste isolado e mantém os endpoints protegidos operacionais

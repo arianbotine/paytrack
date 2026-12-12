@@ -23,4 +23,3 @@ export default async function globalTeardown(): Promise<void> {
     globalThis.__PAYTRACK_E2E_GLOBAL_STATE__ = undefined;
   }
 }
-

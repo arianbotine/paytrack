@@ -1,33 +1,39 @@
 import { EventEmitter } from 'node:events';
 import { Logger } from '@nestjs/common';
+import type { Mock } from 'vitest';
 
 interface MockPoolInstance extends EventEmitter {
   config: Record<string, unknown>;
-  end: jest.Mock<Promise<void>, []>;
+  end: Mock<() => Promise<void>>;
 }
 
-const createdPools: MockPoolInstance[] = [];
+const { createdPools, MockPool, MockPrismaPg } = vi.hoisted(() => {
+  const pools: MockPoolInstance[] = [];
 
-const MockPool = jest
-  .fn()
-  .mockImplementation((config: Record<string, unknown>) => {
-    const instance = new EventEmitter() as MockPoolInstance;
-    instance.config = config;
-    instance.end = jest.fn().mockResolvedValue(undefined);
-    createdPools.push(instance);
-    return instance;
-  });
+  return {
+    createdPools: pools,
+    MockPool: vi.fn(function (this: unknown, config: Record<string, unknown>) {
+      const instance = new EventEmitter() as MockPoolInstance;
+      instance.config = config;
+      instance.end = vi.fn().mockResolvedValue(undefined);
+      pools.push(instance);
+      return instance;
+    }),
+    MockPrismaPg: vi.fn(function (
+      this: unknown,
+      pool: unknown,
+      options: unknown
+    ) {
+      return { pool, options };
+    }),
+  };
+});
 
-const MockPrismaPg = jest.fn().mockImplementation((pool, options) => ({
-  pool,
-  options,
-}));
-
-jest.mock('pg', () => ({
+vi.mock('pg', () => ({
   Pool: MockPool,
 }));
 
-jest.mock('@prisma/adapter-pg', () => ({
+vi.mock('@prisma/adapter-pg', () => ({
   PrismaPg: MockPrismaPg,
 }));
 
@@ -143,7 +149,7 @@ describe('prisma-adapter.factory', () => {
     it('deve registrar listener de erro ocioso sem lançar exceção não tratada', () => {
       process.env.DATABASE_URL =
         'postgresql://user:pass@localhost:5433/paytrack';
-      const warnSpy = jest
+      const warnSpy = vi
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
 

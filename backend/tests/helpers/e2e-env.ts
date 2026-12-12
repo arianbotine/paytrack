@@ -64,6 +64,5 @@ export function buildDatabaseUrl(
   return parsedUrl.toString();
 }
 
-// Executado automaticamente quando carregado via setupFiles do Jest
+// Executado automaticamente quando carregado via setupFiles do Vitest
 applyE2EEnvDefaults();
-

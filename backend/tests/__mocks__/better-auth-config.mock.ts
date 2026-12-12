@@ -1,14 +1,22 @@
-/// <reference types="jest" />
+/// <reference types="vitest/globals" />
 
 /**
  * Mock do módulo better-auth.config para testes E2E.
- * O pacote better-auth é pure ESM e incompatível com o Jest no modo CommonJS.
+ * Isola a autenticação social de credenciais reais de provedores OAuth externos.
  * Este mock expõe a interface mínima usada por SocialAuthService.
  */
-export const socialAuth = {
+interface SocialAuthMock {
   api: {
-    getSession: jest.fn().mockResolvedValue(null),
-    signOut: jest.fn().mockResolvedValue(undefined),
+    getSession: ReturnType<typeof vi.fn>;
+    signOut: ReturnType<typeof vi.fn>;
+  };
+  handler: ReturnType<typeof vi.fn>;
+}
+
+export const socialAuth: SocialAuthMock = {
+  api: {
+    getSession: vi.fn().mockResolvedValue(null),
+    signOut: vi.fn().mockResolvedValue(undefined),
   },
-  handler: jest.fn().mockResolvedValue(undefined),
+  handler: vi.fn().mockResolvedValue(undefined),
 };

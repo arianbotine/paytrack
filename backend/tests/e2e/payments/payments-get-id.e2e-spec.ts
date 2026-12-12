@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import request = require('supertest');
+import request from 'supertest';
 import { PrismaService } from '../../../src/infrastructure/database/prisma.service';
 import {
   setupE2ETest,

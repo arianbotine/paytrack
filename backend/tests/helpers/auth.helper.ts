@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/infrastructure/database/prisma.service';
 import { randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
-import request = require('supertest');
+import request from 'supertest';
 
 /**
  * Contexto de autenticação criado para testes

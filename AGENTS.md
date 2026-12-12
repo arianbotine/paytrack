@@ -14,7 +14,7 @@ PayTrack é um monorepo financeiro multi-tenant com stacks distintas por pacote:
 | `mobile/`          | Aplicativo Expo / React Native                              |
 | `backend/prisma/`  | Schema e migrações PostgreSQL                               |
 
-- **Ambiente base:** Node.js 22+ e npm 11+ para os pacotes JavaScript.
+- **Ambiente base:** Node.js 22+ e npm 11+ para os pacotes JavaScript; o `backend/` requer Node.js 26+ (`backend/.nvmrc`).
 - **Fonte de verdade:** consulte `package.json`, `README.md`, configurações locais, código e testes atuais para scripts, versões e contratos.
 
 ## Princípios universais
@@ -51,7 +51,7 @@ Execute primeiro a verificação mais específica para os arquivos alterados. N�
 
 | Área            | Comandos                                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------------------------- |
-| Backend         | `cd backend && npm run build`; testes: `npm test -- --runInBand`; E2E: `npm run test:e2e`                   |
+| Backend         | `cd backend && npm run build`; testes: `npm test`; E2E: `npm run test:e2e`                   |
 | BFF             | `cd bff-mobile && npm run build`                                                                            |
 | Frontend        | `cd frontend && npm run build`                                                                              |
 | Mobile          | `cd mobile && npm run ts:check`; lint: `npm run lint`                                                       |

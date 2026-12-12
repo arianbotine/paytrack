@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { CategoryType } from '../../../src/infrastructure/database/prisma-client';
-import request = require('supertest');
+import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../src/infrastructure/database/prisma.service';
 import {
@@ -17,7 +17,7 @@ import {
 } from '../../factories';
 
 describe('[Relatórios] GET /api/reports/account-ranking', () => {
-  jest.setTimeout(30000);
+  vi.setConfig({ testTimeout: 30000 });
 
   let app: INestApplication;
   let prisma: PrismaService;
