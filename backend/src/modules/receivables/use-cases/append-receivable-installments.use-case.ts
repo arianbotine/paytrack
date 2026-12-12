@@ -1,17 +1,27 @@
 import {
-  Injectable,
   BadRequestException,
+  Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AccountStatus, Prisma } from '@prisma/client';
-import { ReceivablesRepository } from '../repositories';
+import { AccountStatus } from '@prisma/client';
+import { Decimal } from '@prisma/client/runtime/library';
+import {
+  CreateReceivableInstallmentData,
+  ReceivableInstallmentsRepository,
+  ReceivablesRepository,
+  TransactionManager,
+} from '../../../infrastructure/database';
 import { AppendReceivableInstallmentsDto } from '../dto/receivable.dto';
 import { calculateInstallmentAmountsFromCents } from '../../../shared/utils/account.utils';
 import { parseDateOnly } from '../../../shared/utils/date.utils';
 
 @Injectable()
 export class AppendReceivableInstallmentsUseCase {
-  constructor(private readonly repository: ReceivablesRepository) {}
+  constructor(
+    private readonly receivablesRepository: ReceivablesRepository,
+    private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository,
+    private readonly transactionManager: TransactionManager
+  ) {}
 
   async execute(
     receivableId: string,
@@ -24,7 +34,7 @@ export class AppendReceivableInstallmentsUseCase {
       );
     }
 
-    let amounts: Prisma.Decimal[];
+    let amounts: Decimal[];
     try {
       amounts = calculateInstallmentAmountsFromCents(
         dto.amountCents,
@@ -36,15 +46,19 @@ export class AppendReceivableInstallmentsUseCase {
       );
     }
 
-    return this.repository.transaction(async tx => {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "receivables" WHERE "id" = ${receivableId} AND "organization_id" = ${organizationId} FOR UPDATE`
+    return this.transactionManager.run(async tx => {
+      await this.receivablesRepository.lockForUpdate(
+        receivableId,
+        organizationId,
+        tx
       );
 
-      const receivable = await tx.receivable.findFirst({
-        where: { id: receivableId, organizationId },
-        include: { installments: true },
-      });
+      const receivable =
+        await this.receivablesRepository.findByIdWithInstallments(
+          receivableId,
+          organizationId,
+          tx
+        );
 
       if (!receivable) {
         throw new NotFoundException('Conta a receber não encontrada');
@@ -89,47 +103,47 @@ export class AppendReceivableInstallmentsUseCase {
 
       const addedAmount = amounts.reduce(
         (sum, amount) => sum.plus(amount),
-        new Prisma.Decimal(0)
+        new Decimal(0)
       );
       const totalAmount = receivable.installments
         .reduce(
           (sum, installment) => sum.plus(installment.amount),
-          new Prisma.Decimal(0)
+          new Decimal(0)
         )
         .plus(addedAmount);
-      const maximumAccountAmount = new Prisma.Decimal('9999999999999.99');
+      const maximumAccountAmount = new Decimal('9999999999999.99');
       if (totalAmount.greaterThan(maximumAccountAmount)) {
         throw new BadRequestException(
           'O novo total excede o limite financeiro permitido'
         );
       }
 
-      await tx.receivableInstallment.updateMany({
-        where: { receivableId },
-        data: { totalInstallments },
-      });
-      await tx.receivableInstallment.createMany({
-        data: amounts.map(
-          (amount, index): Prisma.ReceivableInstallmentCreateManyInput => ({
+      await this.receivableInstallmentsRepository.updateTotalInstallmentsByReceivable(
+        receivableId,
+        totalInstallments,
+        tx
+      );
+      await this.receivableInstallmentsRepository.createMany(
+        amounts.map(
+          (amount, index): CreateReceivableInstallmentData => ({
             receivableId,
             organizationId,
             installmentNumber: lastInstallmentNumber + index + 1,
             totalInstallments,
             amount,
-            receivedAmount: new Prisma.Decimal(0),
+            receivedAmount: new Decimal(0),
             dueDate: dueDates[index],
             status: AccountStatus.PENDING,
           })
         ),
-      });
+        tx
+      );
 
-      return tx.receivable.update({
-        where: { id: receivableId },
-        data: { amount: totalAmount, totalInstallments },
-        include: {
-          installments: { orderBy: { installmentNumber: 'asc' } },
-        },
-      });
+      return this.receivablesRepository.updateWithInstallments(
+        receivableId,
+        { amount: totalAmount, totalInstallments },
+        tx
+      );
     });
   }
 }

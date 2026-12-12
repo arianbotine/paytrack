@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, ReceivableInstallment } from '@prisma/client';
-import { ReceivableInstallmentsRepository } from '../repositories';
+import { ReceivableInstallment } from '@prisma/client';
+import { Decimal } from '@prisma/client/runtime/library';
+import {
+  ReceivableInstallmentsRepository,
+  TransactionContext,
+} from '../../../infrastructure/database';
 import { ReceivableStatus } from './receivable-status.enum';
 
 type InstallmentWithStatus = Pick<
@@ -8,19 +12,12 @@ type InstallmentWithStatus = Pick<
   'status' | 'amount' | 'receivedAmount' | 'id' | 'dueDate'
 >;
 
-/**
- * Domain Service para gerenciar parcelas de receivables
- * Responsabilidade: Lógica de negócio de parcelas (renumeração, atualização de status)
- */
 @Injectable()
 export class ReceivableInstallmentsManager {
   constructor(
     private readonly installmentsRepository: ReceivableInstallmentsRepository
   ) {}
 
-  /**
-   * Recalcula o status da conta baseado nas parcelas
-   */
   calculateAccountStatus(
     installments: InstallmentWithStatus[]
   ): ReceivableStatus {
@@ -42,44 +39,39 @@ export class ReceivableInstallmentsManager {
     }
   }
 
-  /**
-   * Renumera parcelas após exclusão
-   */
   async renumberInstallments(
     installments: Pick<ReceivableInstallment, 'id'>[],
-    tx: Prisma.TransactionClient
+    tx?: TransactionContext
   ): Promise<void> {
     const newTotalInstallments = installments.length;
 
     await Promise.all(
       installments.map((inst, index) =>
-        tx.receivableInstallment.update({
-          where: { id: inst.id },
-          data: {
+        this.installmentsRepository.update(
+          inst.id,
+          {
             installmentNumber: index + 1,
             totalInstallments: newTotalInstallments,
           },
-        })
+          tx
+        )
       )
     );
   }
 
-  /**
-   * Recalcula totais (amount e receivedAmount) das parcelas
-   */
   calculateTotals(
     installments: Pick<ReceivableInstallment, 'amount' | 'receivedAmount'>[]
   ): {
-    totalAmount: Prisma.Decimal;
-    totalReceived: Prisma.Decimal;
+    totalAmount: Decimal;
+    totalReceived: Decimal;
   } {
     const totalAmount = installments.reduce(
       (sum, inst) => sum.plus(inst.amount),
-      new Prisma.Decimal(0)
+      new Decimal(0)
     );
     const totalReceived = installments.reduce(
       (sum, inst) => sum.plus(inst.receivedAmount),
-      new Prisma.Decimal(0)
+      new Decimal(0)
     );
 
     return { totalAmount, totalReceived };

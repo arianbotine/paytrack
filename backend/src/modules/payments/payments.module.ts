@@ -1,41 +1,26 @@
 import { Module } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
 import { PaymentsController } from './payments.controller';
-
-// Repositories
-import { PaymentsRepository } from './repositories';
-
-// Domain Services
 import {
   InstallmentBalanceManager,
   PaymentAllocationsValidator,
 } from './domain';
-
-// Use Cases
 import {
   CreatePaymentUseCase,
-  QuickPaymentUseCase,
   DeletePaymentUseCase,
-  UpdatePaymentUseCase,
-  ListPaymentsUseCase,
   GetPaymentUseCase,
+  ListPaymentsUseCase,
+  QuickPaymentUseCase,
+  UpdatePaymentUseCase,
 } from './use-cases';
 
 @Module({
   imports: [],
   controllers: [PaymentsController],
   providers: [
-    // Application Service
     PaymentsService,
-
-    // Repositories
-    PaymentsRepository,
-
-    // Domain Services
     InstallmentBalanceManager,
     PaymentAllocationsValidator,
-
-    // Use Cases
     CreatePaymentUseCase,
     QuickPaymentUseCase,
     DeletePaymentUseCase,
@@ -46,7 +31,6 @@ import {
   exports: [
     PaymentsService,
     CreatePaymentUseCase,
-    PaymentsRepository,
     InstallmentBalanceManager,
     PaymentAllocationsValidator,
   ],

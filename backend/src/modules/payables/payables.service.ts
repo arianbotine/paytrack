@@ -1,36 +1,29 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { PayablesRepository } from '../../infrastructure/database';
 import {
-  CreatePayableDto,
-  UpdatePayableDto,
-  PayableFilterDto,
-  UpdateInstallmentDto,
   AppendPayableInstallmentsDto,
   CreateInstallmentItemDto,
+  CreatePayableDto,
+  PayableFilterDto,
+  UpdateInstallmentDto,
   UpdateInstallmentItemDto,
+  UpdatePayableDto,
 } from './dto/payable.dto';
 import {
-  CreatePayableUseCase,
-  UpdatePayableUseCase,
-  DeletePayableUseCase,
-  ListPayablesUseCase,
-  GetPayablePaymentsUseCase,
-  DeletePayableInstallmentUseCase,
-  UpdatePayableInstallmentUseCase,
   AppendPayableInstallmentsUseCase,
-  ListPayableInstallmentItemsUseCase,
   CreatePayableInstallmentItemUseCase,
-  UpdatePayableInstallmentItemUseCase,
+  CreatePayableUseCase,
   DeletePayableInstallmentItemUseCase,
+  DeletePayableInstallmentUseCase,
+  DeletePayableUseCase,
+  GetPayablePaymentsUseCase,
+  ListPayableInstallmentItemsUseCase,
+  ListPayablesUseCase,
+  UpdatePayableInstallmentItemUseCase,
+  UpdatePayableInstallmentUseCase,
+  UpdatePayableUseCase,
 } from './use-cases';
-import { PayablesRepository } from './repositories';
 
-/**
- * Application Service para Payables
- * Responsabilidade: coordenar use cases e operações de alto nível
- *
- * Este service agora é uma camada fina que delega para use cases específicos,
- * mantendo apenas coordenação e operações que não justificam um use case próprio.
- */
 @Injectable()
 export class PayablesService {
   constructor(
@@ -54,34 +47,9 @@ export class PayablesService {
   }
 
   async findOne(id: string, organizationId: string) {
-    const payable = await this.payablesRepository.findFirst(
-      { id, organizationId },
-      {
-        vendor: true,
-        category: true,
-        tags: { include: { tag: true } },
-        installments: {
-          include: {
-            tags: {
-              include: {
-                tag: { select: { id: true, name: true, color: true } },
-              },
-            },
-            _count: { select: { lineItems: true } },
-            lineItems: {
-              include: {
-                tags: {
-                  include: {
-                    tag: { select: { id: true, name: true, color: true } },
-                  },
-                },
-              },
-              orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-            },
-          },
-          orderBy: { installmentNumber: 'asc' },
-        },
-      }
+    const payable = await this.payablesRepository.findByIdWithCompleteDetails(
+      id,
+      organizationId
     );
 
     if (!payable) {

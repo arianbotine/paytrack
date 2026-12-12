@@ -1,12 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { PayablesRepository } from '../repositories';
+import {
+  PayableInstallmentItemsRepository,
+  TransactionManager,
+} from '../../../infrastructure/database';
 import { InstallmentItemHelpersService } from '../services/installment-item-helpers.service';
 import { ListPayableInstallmentItemsUseCase } from './list-payable-installment-items.use-case';
 
 @Injectable()
 export class DeletePayableInstallmentItemUseCase {
   constructor(
-    private readonly payablesRepository: PayablesRepository,
+    private readonly payableInstallmentItemsRepository: PayableInstallmentItemsRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly helpers: InstallmentItemHelpersService,
     private readonly listPayableInstallmentItemsUseCase: ListPayableInstallmentItemsUseCase
   ) {}
@@ -17,9 +21,9 @@ export class DeletePayableInstallmentItemUseCase {
     itemId: string,
     organizationId: string | undefined
   ) {
-    await this.payablesRepository.transaction(async prisma => {
+    await this.transactionManager.run(async tx => {
       const installment = await this.helpers.ensureInstallmentExists(
-        prisma,
+        tx,
         payableId,
         installmentId,
         organizationId
@@ -27,18 +31,13 @@ export class DeletePayableInstallmentItemUseCase {
 
       const resolvedOrganizationId = installment.organizationId;
 
-      const existingItem = await prisma.payableInstallmentItem.findFirst({
-        where: {
-          id: itemId,
-          payableInstallmentId: installmentId,
-          organizationId: resolvedOrganizationId,
-        },
-        select: {
-          id: true,
-          splitGroupId: true,
-          splitTotal: true,
-        },
-      });
+      const existingItem =
+        await this.payableInstallmentItemsRepository.findByIdInInstallment(
+          itemId,
+          installmentId,
+          resolvedOrganizationId,
+          tx
+        );
 
       if (!existingItem) {
         throw new NotFoundException('Item da parcela não encontrado');
@@ -47,16 +46,16 @@ export class DeletePayableInstallmentItemUseCase {
       const isSplitGroup = this.helpers.isSplitGroup(existingItem);
 
       if (isSplitGroup) {
-        await prisma.payableInstallmentItem.deleteMany({
-          where: {
-            splitGroupId: existingItem.splitGroupId!,
-            organizationId: resolvedOrganizationId,
-          },
-        });
+        await this.payableInstallmentItemsRepository.deleteBySplitGroup(
+          existingItem.splitGroupId!,
+          resolvedOrganizationId,
+          tx
+        );
       } else {
-        await prisma.payableInstallmentItem.delete({
-          where: { id: existingItem.id },
-        });
+        await this.payableInstallmentItemsRepository.delete(
+          existingItem.id,
+          tx
+        );
       }
     });
 

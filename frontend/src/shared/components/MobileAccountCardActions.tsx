@@ -1,0 +1,195 @@
+import React, { useId, useState } from 'react';
+import {
+  Button,
+  CardActions,
+  Divider,
+  IconButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+} from '@mui/material';
+import {
+  Delete as DeleteIcon,
+  Edit as EditIcon,
+  History as HistoryIcon,
+  MoreVert as MoreVertIcon,
+  Payment as PaymentIcon,
+} from '@mui/icons-material';
+
+export interface MobileAccountCardActionsProps {
+  accountType: 'payable' | 'receivable';
+  entityName: string;
+  accountStatus: 'PENDING' | 'PARTIAL' | 'PAID';
+  settledAmount: number;
+  totalInstallments: number;
+  nextOpenInstallmentNumber?: number | null;
+  onPrimaryPayment?: () => void;
+  onEdit: () => void;
+  onViewPayments?: () => void;
+  onDelete: () => void;
+}
+
+/**
+ * Barra de ações mobile do card pai de uma conta a pagar ou a receber.
+ *
+ * Oferece atalho direto de pagamento/recebimento da próxima parcela em aberto com
+ * alvo tátil mínimo de 44px e agrupa edição, histórico e exclusão em menu overflow.
+ */
+export const MobileAccountCardActions: React.FC<
+  MobileAccountCardActionsProps
+> = ({
+  accountType,
+  entityName,
+  accountStatus,
+  settledAmount,
+  totalInstallments,
+  nextOpenInstallmentNumber,
+  onPrimaryPayment,
+  onEdit,
+  onViewPayments,
+  onDelete,
+}) => {
+  const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
+  const menuId = useId();
+  const menuOpen = Boolean(menuAnchorEl);
+
+  const verb = accountType === 'receivable' ? 'Receber' : 'Pagar';
+  const showPaymentAsPrimary =
+    accountStatus !== 'PAID' && Boolean(onPrimaryPayment);
+  const showHistoryAsPrimary =
+    !showPaymentAsPrimary && Boolean(onViewPayments) && settledAmount > 0;
+  const showEditAsPrimary = !showPaymentAsPrimary && !showHistoryAsPrimary;
+
+  const showEditInMenu = !showEditAsPrimary;
+  const showHistoryInMenu =
+    Boolean(onViewPayments) && settledAmount > 0 && !showHistoryAsPrimary;
+
+  const primaryPaymentLabel =
+    totalInstallments > 1 && nextOpenInstallmentNumber
+      ? `${verb} ${nextOpenInstallmentNumber}ª parcela`
+      : verb;
+
+  const handleOpenMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+    setMenuAnchorEl(event.currentTarget);
+  };
+
+  const handleCloseMenu = () => {
+    setMenuAnchorEl(null);
+  };
+
+  return (
+    <CardActions sx={{ px: 2, pb: 1.5, pt: 0.5, gap: 1 }}>
+      {showPaymentAsPrimary && onPrimaryPayment && (
+        <Button
+          fullWidth
+          variant="contained"
+          color="primary"
+          startIcon={<PaymentIcon />}
+          onClick={onPrimaryPayment}
+          sx={{ minHeight: 44, fontWeight: 600 }}
+        >
+          {primaryPaymentLabel}
+        </Button>
+      )}
+
+      {showHistoryAsPrimary && onViewPayments && (
+        <Button
+          fullWidth
+          variant="outlined"
+          color="inherit"
+          startIcon={<HistoryIcon />}
+          onClick={onViewPayments}
+          sx={{ minHeight: 44, fontWeight: 500 }}
+        >
+          Ver histórico
+        </Button>
+      )}
+
+      {showEditAsPrimary && (
+        <Button
+          fullWidth
+          variant="outlined"
+          color="inherit"
+          startIcon={<EditIcon />}
+          onClick={onEdit}
+          sx={{ minHeight: 44, fontWeight: 500 }}
+        >
+          Editar conta
+        </Button>
+      )}
+
+      <IconButton
+        aria-label={`Mais ações de ${entityName}`}
+        aria-controls={menuOpen ? menuId : undefined}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen ? 'true' : undefined}
+        onClick={handleOpenMenu}
+        sx={{
+          minWidth: 44,
+          minHeight: 44,
+          border: 1,
+          borderColor: 'divider',
+          borderRadius: 1.5,
+          flexShrink: 0,
+        }}
+      >
+        <MoreVertIcon fontSize="small" />
+      </IconButton>
+
+      <Menu
+        id={menuId}
+        anchorEl={menuAnchorEl}
+        open={menuOpen}
+        onClose={handleCloseMenu}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        {showEditInMenu && (
+          <MenuItem
+            sx={{ minHeight: 44 }}
+            onClick={() => {
+              handleCloseMenu();
+              onEdit();
+            }}
+          >
+            <ListItemIcon>
+              <EditIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Editar conta</ListItemText>
+          </MenuItem>
+        )}
+
+        {showHistoryInMenu && onViewPayments && (
+          <MenuItem
+            sx={{ minHeight: 44 }}
+            onClick={() => {
+              handleCloseMenu();
+              onViewPayments();
+            }}
+          >
+            <ListItemIcon>
+              <HistoryIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Ver histórico</ListItemText>
+          </MenuItem>
+        )}
+
+        {(showEditInMenu || showHistoryInMenu) && <Divider />}
+
+        <MenuItem
+          sx={{ minHeight: 44, color: 'error.main' }}
+          onClick={() => {
+            handleCloseMenu();
+            onDelete();
+          }}
+        >
+          <ListItemIcon sx={{ color: 'inherit' }}>
+            <DeleteIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>Excluir conta</ListItemText>
+        </MenuItem>
+      </Menu>
+    </CardActions>
+  );
+};

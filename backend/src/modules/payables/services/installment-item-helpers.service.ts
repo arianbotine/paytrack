@@ -1,13 +1,22 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
-  BadRequestException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import {
+  PayableInstallmentItemsRepository,
+  PayableInstallmentsRepository,
+  TagsRepository,
+  TransactionContext,
+} from '../../../infrastructure/database';
 
 @Injectable()
 export class InstallmentItemHelpersService {
-  // ─── Pure helpers ──────────────────────────────────────────────────────────
+  constructor(
+    private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
+    private readonly payableInstallmentItemsRepository: PayableInstallmentItemsRepository,
+    private readonly tagsRepository: TagsRepository
+  ) {}
 
   normalizeTagIds(tagIds?: string[]): string[] {
     if (!tagIds || tagIds.length === 0) return [];
@@ -25,26 +34,19 @@ export class InstallmentItemHelpersService {
     return item.splitGroupId != null && (item.splitTotal ?? 1) > 1;
   }
 
-  // ─── Prisma-aware helpers (run inside transactions) ────────────────────────
-
   async ensureInstallmentExists(
-    prisma: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     payableId: string,
     installmentId: string,
     organizationId?: string
   ) {
-    const installment = await prisma.payableInstallment.findFirst({
-      where: {
-        id: installmentId,
+    const installment =
+      await this.payableInstallmentsRepository.findByIdForPayable(
+        installmentId,
         payableId,
-        ...(organizationId ? { organizationId } : {}),
-      },
-      select: {
-        id: true,
-        amount: true,
-        organizationId: true,
-      },
-    });
+        organizationId,
+        tx
+      );
 
     if (!installment) {
       throw new NotFoundException('Parcela não encontrada');
@@ -54,18 +56,17 @@ export class InstallmentItemHelpersService {
   }
 
   async ensureTagsBelongToOrganization(
-    prisma: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     organizationId: string,
     tagIds: string[]
   ): Promise<void> {
     if (tagIds.length === 0) return;
 
-    const validTagsCount = await prisma.tag.count({
-      where: {
-        organizationId,
-        id: { in: tagIds },
-      },
-    });
+    const validTagsCount = await this.tagsRepository.countByIdsInOrganization(
+      organizationId,
+      tagIds,
+      tx
+    );
 
     if (validTagsCount !== tagIds.length) {
       throw new BadRequestException(
@@ -75,72 +76,56 @@ export class InstallmentItemHelpersService {
   }
 
   async getItemsTotal(
-    prisma: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     installmentId: string,
     organizationId: string
   ): Promise<number> {
-    const aggregate = await prisma.payableInstallmentItem.aggregate({
-      where: {
-        payableInstallmentId: installmentId,
-        organizationId,
-      },
-      _sum: { amount: true },
-    });
-
-    return Number(aggregate._sum.amount || 0);
+    return this.payableInstallmentItemsRepository.sumAmountByInstallment(
+      installmentId,
+      organizationId,
+      undefined,
+      tx
+    );
   }
 
   async getItemsTotalExcludingCurrentItem(
-    prisma: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     installmentId: string,
     organizationId: string,
     itemId: string
   ): Promise<number> {
-    const aggregate = await prisma.payableInstallmentItem.aggregate({
-      where: {
-        payableInstallmentId: installmentId,
-        organizationId,
-        id: { not: itemId },
-      },
-      _sum: { amount: true },
-    });
-
-    return Number(aggregate._sum.amount || 0);
+    return this.payableInstallmentItemsRepository.sumAmountByInstallment(
+      installmentId,
+      organizationId,
+      itemId,
+      tx
+    );
   }
 
   async getNextSortOrder(
-    prisma: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     installmentId: string,
     organizationId: string
   ): Promise<number> {
-    const lastItem = await prisma.payableInstallmentItem.findFirst({
-      where: {
-        payableInstallmentId: installmentId,
+    const lastSortOrder =
+      await this.payableInstallmentItemsRepository.findLastSortOrder(
+        installmentId,
         organizationId,
-      },
-      orderBy: [{ sortOrder: 'desc' }, { createdAt: 'desc' }],
-      select: { sortOrder: true },
-    });
+        tx
+      );
 
-    return (lastItem?.sortOrder ?? 0) + 1;
+    return lastSortOrder + 1;
   }
 
   async replaceItemTags(
-    prisma: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     itemId: string,
     tagIds: string[]
   ): Promise<void> {
-    await prisma.payableInstallmentItemTag.deleteMany({
-      where: { payableInstallmentItemId: itemId },
-    });
-
-    if (tagIds.length > 0) {
-      await prisma.payableInstallmentItemTag.createMany({
-        data: tagIds.map(tagId => ({
-          payableInstallmentItemId: itemId,
-          tagId,
-        })),
-      });
-    }
+    await this.payableInstallmentItemsRepository.replaceTags(
+      itemId,
+      tagIds,
+      tx
+    );
   }
 }

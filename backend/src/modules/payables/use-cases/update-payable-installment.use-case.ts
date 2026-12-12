@@ -1,21 +1,27 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
-  BadRequestException,
 } from '@nestjs/common';
-import { PayablesRepository } from '../repositories';
-import { AccountStatus } from '@prisma/client';
+import {
+  PayableInstallmentItemsRepository,
+  PayableInstallmentsRepository,
+  PayablesRepository,
+  TransactionManager,
+  UpdatePayableInstallmentData,
+} from '../../../infrastructure/database';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 import { UpdateInstallmentDto } from '../dto/payable.dto';
 import { PayableStatus } from '../domain/payable-status.enum';
 
-/**
- * Use Case: Atualizar Parcela de Payable
- * Responsabilidade: Atualizar valor de parcela pendente
- */
 @Injectable()
 export class UpdatePayableInstallmentUseCase {
-  constructor(private readonly repository: PayablesRepository) {}
+  constructor(
+    private readonly payablesRepository: PayablesRepository,
+    private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
+    private readonly payableInstallmentItemsRepository: PayableInstallmentItemsRepository,
+    private readonly transactionManager: TransactionManager
+  ) {}
 
   async execute(
     payableId: string,
@@ -23,33 +29,17 @@ export class UpdatePayableInstallmentUseCase {
     organizationId: string,
     updateDto: UpdateInstallmentDto
   ) {
-    const payable = await this.repository.findFirst(
-      { id: payableId, organizationId },
-      {
-        installments: {
-          include: {
-            allocations: true,
-          },
-        },
-      }
-    );
+    const payable =
+      await this.payablesRepository.findByIdWithInstallmentsAndAllocations(
+        payableId,
+        organizationId
+      );
 
     if (!payable) {
       throw new NotFoundException('Conta a pagar não encontrada');
     }
 
-    // Type assertion necessária porque Prisma não infere includes automaticamente
-    const payableWithInstallments = payable as typeof payable & {
-      installments: Array<{
-        id: string;
-        amount: number;
-        dueDate: Date;
-        status: AccountStatus;
-        allocations: any[];
-      }>;
-    };
-
-    const installmentToUpdate = payableWithInstallments.installments.find(
+    const installmentToUpdate = payable.installments.find(
       inst => inst.id === installmentId
     );
 
@@ -57,8 +47,6 @@ export class UpdatePayableInstallmentUseCase {
       throw new NotFoundException('Parcela não encontrada');
     }
 
-    // Validação condicional: amount/dueDate requerem PENDING sem pagamentos
-    // notes/tagIds podem ser editados sempre
     const isEditingAmount =
       updateDto.amount !== undefined &&
       Number(updateDto.amount) !== Number(installmentToUpdate.amount);
@@ -83,27 +71,18 @@ export class UpdatePayableInstallmentUseCase {
       }
     }
 
-    // Atualizar parcela e recalcular total somando todas as parcelas (auto-corretivo)
-    await this.repository.transaction(async prisma => {
-      // 1. Atualizar parcela (valor, data de vencimento, observações)
-      const updateData: {
-        amount?: any;
-        dueDate?: Date;
-        notes?: string | null;
-      } = {};
+    await this.transactionManager.run(async tx => {
+      const updateData: UpdatePayableInstallmentData = {};
 
       if (updateDto.amount !== undefined) {
-        const itemsAggregate = await prisma.payableInstallmentItem.aggregate({
-          where: {
-            payableInstallmentId: installmentId,
+        const itemsTotal =
+          await this.payableInstallmentItemsRepository.sumAmountByInstallment(
+            installmentId,
             organizationId,
-          },
-          _sum: {
-            amount: true,
-          },
-        });
+            undefined,
+            tx
+          );
 
-        const itemsTotal = Number(itemsAggregate._sum.amount || 0);
         if (itemsTotal > Number(updateDto.amount)) {
           throw new BadRequestException(
             'O valor da parcela não pode ser menor que a soma dos itens detalhados'
@@ -125,100 +104,61 @@ export class UpdatePayableInstallmentUseCase {
         updateData.notes = updateDto.notes.trim() || null;
       }
 
-      await prisma.payableInstallment.update({
-        where: { id: installmentId },
-        data: updateData,
-      });
+      await this.payableInstallmentsRepository.update(
+        installmentId,
+        updateData,
+        tx
+      );
 
-      // 2. Atualizar tags da parcela (se fornecidas)
       if (updateDto.tagIds !== undefined) {
-        // Deletar todas as tags existentes
-        await prisma.payableInstallmentTag.deleteMany({
-          where: { payableInstallmentId: installmentId },
-        });
-
-        // Criar novas tags
-        if (updateDto.tagIds.length > 0) {
-          await prisma.payableInstallmentTag.createMany({
-            data: updateDto.tagIds.map(tagId => ({
-              payableInstallmentId: installmentId,
-              tagId,
-            })),
-          });
-        }
+        await this.payableInstallmentsRepository.replaceTags(
+          installmentId,
+          updateDto.tagIds,
+          tx
+        );
       }
 
-      // 3. Se alterou a data de vencimento, reordenar e renumerar parcelas
       if (updateDto.dueDate) {
-        // Buscar todas as parcelas ordenadas por data de vencimento
-        const allInstallments = await prisma.payableInstallment.findMany({
-          where: { payableId },
-          orderBy: { dueDate: 'asc' },
-        });
+        const allInstallments =
+          await this.payableInstallmentsRepository.findByPayableId(
+            payableId,
+            { orderBy: 'dueDate' },
+            tx
+          );
 
-        // Renumerar parcelas de acordo com a ordem de vencimento
         for (let i = 0; i < allInstallments.length; i++) {
-          await prisma.payableInstallment.update({
-            where: { id: allInstallments[i].id },
-            data: { installmentNumber: i + 1 },
-          });
+          await this.payableInstallmentsRepository.update(
+            allInstallments[i].id,
+            { installmentNumber: i + 1 },
+            tx
+          );
         }
       }
 
-      // 4. Se alterou valor, recalcular total
       if (updateDto.amount !== undefined) {
-        // Buscar todas as parcelas atualizadas
-        const allInstallments = await prisma.payableInstallment.findMany({
-          where: { payableId },
-        });
+        const allInstallments =
+          await this.payableInstallmentsRepository.findByPayableId(
+            payableId,
+            undefined,
+            tx
+          );
 
-        // Recalcular valor total somando todas as parcelas
         const newTotalAmount = allInstallments.reduce(
           (sum, inst) => sum + Number(inst.amount),
           0
         );
 
-        // Atualizar payable com novo total
-        await prisma.payable.update({
-          where: { id: payableId },
-          data: {
-            amount: MoneyUtils.toDecimal(newTotalAmount),
-          },
-        });
+        await this.payablesRepository.update(
+          payableId,
+          { amount: MoneyUtils.toDecimal(newTotalAmount) },
+          tx
+        );
       }
     });
 
-    return this.repository.findFirst(
-      { id: payableId, organizationId },
-      {
-        vendor: { select: { id: true, name: true } },
-        category: { select: { id: true, name: true, color: true } },
-        tags: {
-          include: {
-            tag: { select: { id: true, name: true, color: true } },
-          },
-        },
-        installments: {
-          include: {
-            tags: {
-              include: {
-                tag: { select: { id: true, name: true, color: true } },
-              },
-            },
-            lineItems: {
-              include: {
-                tags: {
-                  include: {
-                    tag: { select: { id: true, name: true, color: true } },
-                  },
-                },
-              },
-              orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-            },
-          },
-          orderBy: { installmentNumber: 'asc' },
-        },
-      }
+    return this.payablesRepository.findByIdWithFullInstallmentDetails(
+      payableId,
+      organizationId
     );
   }
 }

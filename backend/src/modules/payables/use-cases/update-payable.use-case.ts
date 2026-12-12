@@ -1,40 +1,31 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
-  BadRequestException,
 } from '@nestjs/common';
-import { PayablesRepository } from '../repositories';
+import { AccountStatus } from '@prisma/client';
+import {
+  PayablesRepository,
+  TransactionManager,
+} from '../../../infrastructure/database';
 import { PayableInstallmentsManager } from '../domain';
 import { UpdatePayableDto } from '../dto/payable.dto';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
-import { AccountStatus } from '@prisma/client';
 
-/**
- * Use Case: Atualizar uma conta a pagar existente
- * Responsabilidade: orquestrar atualização e recalcular parcelas se necessário
- */
 @Injectable()
 export class UpdatePayableUseCase {
   constructor(
     private readonly payablesRepository: PayablesRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly installmentsManager: PayableInstallmentsManager
   ) {}
 
   async execute(id: string, organizationId: string, dto: UpdatePayableDto) {
-    // Buscar conta existente
-    const existingPayable = await this.payablesRepository.findFirst(
-      { id, organizationId },
-      {
-        installments: {
-          select: {
-            id: true,
-            dueDate: true,
-            status: true,
-          },
-          orderBy: { installmentNumber: 'asc' },
-        },
-      } as any
-    );
+    const existingPayable =
+      await this.payablesRepository.findByIdWithInstallments(
+        id,
+        organizationId
+      );
 
     if (!existingPayable) {
       throw new NotFoundException('Conta a pagar não encontrada');
@@ -42,7 +33,6 @@ export class UpdatePayableUseCase {
 
     const { tagIds, ...updateData } = dto;
 
-    // Verificar se o valor realmente mudou
     const currentAmount = Number(existingPayable.amount);
     const newAmount = updateData.amount
       ? Number(updateData.amount)
@@ -51,10 +41,9 @@ export class UpdatePayableUseCase {
       updateData.amount !== undefined &&
       Math.abs(currentAmount - newAmount) > 0.001;
 
-    // Validar se possui parcelas pagas ao tentar mudar valor
     if (amountChanged) {
-      const hasPayments = (existingPayable as any).installments.some(
-        (inst: any) =>
+      const hasPayments = existingPayable.installments.some(
+        inst =>
           inst.status === AccountStatus.PAID ||
           inst.status === AccountStatus.PARTIAL
       );
@@ -66,17 +55,14 @@ export class UpdatePayableUseCase {
       }
     }
 
-    // Flags para operações
-    const installments = (existingPayable as any).installments;
+    const installments = existingPayable.installments;
     const shouldRecalculateInstallments =
       amountChanged && installments.length > 0;
 
-    // Atualizar em transação
-    await this.payablesRepository.transaction(async tx => {
-      // 1. Atualizar dados principais
-      const updated = await tx.payable.update({
-        where: { id },
-        data: {
+    await this.transactionManager.run(async tx => {
+      const updated = await this.payablesRepository.update(
+        id,
+        {
           ...(updateData.vendorId && { vendorId: updateData.vendorId }),
           ...(updateData.categoryId !== undefined && {
             categoryId: updateData.categoryId || null,
@@ -86,50 +72,28 @@ export class UpdatePayableUseCase {
           }),
           ...(updateData.notes !== undefined && { notes: updateData.notes }),
         },
-      });
+        tx
+      );
 
-      // 2. Recalcular parcelas se o valor mudou
       if (shouldRecalculateInstallments && updateData.amount !== undefined) {
-        const dueDates = installments.map((inst: any) =>
-          inst.dueDate.toISOString()
-        );
+        const dueDates = installments.map(inst => inst.dueDate.toISOString());
         await this.installmentsManager.recalculateInstallments(
           id,
           organizationId,
           updateData.amount,
           installments.length,
-          dueDates
+          dueDates,
+          tx
         );
       }
 
-      // 3. Atualizar tags
       if (tagIds !== undefined) {
-        await tx.payableTag.deleteMany({ where: { payableId: id } });
-        if (tagIds.length > 0) {
-          await tx.payableTag.createMany({
-            data: tagIds.map(tagId => ({ payableId: id, tagId })),
-          });
-        }
+        await this.payablesRepository.replaceTags(id, tagIds, tx);
       }
 
       return updated;
     });
 
-    // Buscar o payable atualizado com includes
-    return this.payablesRepository.findFirst(
-      { id, organizationId },
-      {
-        vendor: { select: { id: true, name: true } },
-        category: { select: { id: true, name: true, color: true } },
-        tags: {
-          include: {
-            tag: { select: { id: true, name: true, color: true } },
-          },
-        },
-        installments: {
-          orderBy: { installmentNumber: 'asc' },
-        },
-      }
-    );
+    return this.payablesRepository.findByIdWithRelations(id, organizationId);
   }
 }

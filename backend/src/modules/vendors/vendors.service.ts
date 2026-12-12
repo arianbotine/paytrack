@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../../infrastructure/database/prisma.service';
+import { Vendor } from '@prisma/client';
+import {
+  PayablesRepository,
+  VendorsRepository,
+} from '../../infrastructure/database';
 import { CreateVendorDto, UpdateVendorDto } from './dto/vendor.dto';
 import { BaseEntityService } from '../shared/base-entity.service';
-import { Vendor } from '@prisma/client';
 
 @Injectable()
 export class VendorsService extends BaseEntityService<
@@ -10,24 +13,21 @@ export class VendorsService extends BaseEntityService<
   CreateVendorDto,
   UpdateVendorDto
 > {
-  constructor(prisma: PrismaService) {
-    super(prisma, 'Vendor', prisma.vendor, 'Credor');
+  constructor(
+    vendorsRepository: VendorsRepository,
+    private readonly payablesRepository: PayablesRepository
+  ) {
+    super(vendorsRepository, 'Credor');
   }
 
-  /**
-   * Check if vendor has related payables
-   */
-  protected async checkIfInUse(id: string): Promise<boolean> {
-    const count = await this.prisma.payable.count({
-      where: { vendorId: id },
-    });
+  protected async checkIfInUse(
+    id: string,
+    organizationId: string
+  ): Promise<boolean> {
+    const count = await this.payablesRepository.countByVendor(
+      id,
+      organizationId
+    );
     return count > 0;
-  }
-
-  /**
-   * Vendors ordered by name
-   */
-  protected getDefaultOrderBy() {
-    return { name: 'asc' };
   }
 }

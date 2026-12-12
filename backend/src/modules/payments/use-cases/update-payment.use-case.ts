@@ -1,65 +1,39 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { PaymentsRepository } from '../repositories';
+import {
+  PaymentsRepository,
+  TransactionManager,
+} from '../../../infrastructure/database';
 import { UpdatePaymentDto } from '../dto/payment.dto';
 
-/**
- * Use Case: Atualizar um pagamento
- * Responsabilidade: atualizar data de registro, método, referência e notas
- * Nota: Não permite alterar valor ou alocações
- */
 @Injectable()
 export class UpdatePaymentUseCase {
-  constructor(private readonly paymentsRepository: PaymentsRepository) {}
+  constructor(
+    private readonly paymentsRepository: PaymentsRepository,
+    private readonly transactionManager: TransactionManager
+  ) {}
 
   async execute(id: string, organizationId: string, dto: UpdatePaymentDto) {
-    const result = await this.paymentsRepository.transaction(async tx => {
-      // Verificar se o pagamento existe e pertence à organização
-      const payment = await tx.payment.findFirst({
-        where: { id, organizationId },
-      });
+    return this.transactionManager.run(async tx => {
+      const payment = await this.paymentsRepository.findById(
+        id,
+        organizationId,
+        tx
+      );
 
       if (!payment) {
         throw new NotFoundException('Pagamento não encontrado');
       }
 
-      // Atualizar apenas campos permitidos
-      const updatedPayment = await tx.payment.update({
-        where: { id },
-        data: {
+      return this.paymentsRepository.updateWithFullRelations(
+        id,
+        {
           paymentDate: dto.paymentDate,
-          ...(dto.paymentMethod && { paymentMethod: dto.paymentMethod }),
-          ...(dto.reference !== undefined && { reference: dto.reference }),
-          ...(dto.notes !== undefined && { notes: dto.notes }),
+          paymentMethod: dto.paymentMethod,
+          reference: dto.reference,
+          notes: dto.notes,
         },
-        include: {
-          allocations: {
-            include: {
-              payableInstallment: {
-                include: {
-                  payable: {
-                    include: {
-                      vendor: true,
-                    },
-                  },
-                },
-              },
-              receivableInstallment: {
-                include: {
-                  receivable: {
-                    include: {
-                      customer: true,
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      });
-
-      return updatedPayment;
+        tx
+      );
     });
-
-    return result;
   }
 }

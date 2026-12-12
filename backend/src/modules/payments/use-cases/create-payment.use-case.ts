@@ -1,11 +1,14 @@
 import {
-  Injectable,
   BadRequestException,
-  Logger,
   HttpException,
+  Injectable,
+  Logger,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import { PaymentsRepository } from '../repositories';
+import {
+  PaymentsRepository,
+  TransactionContext,
+  TransactionManager,
+} from '../../../infrastructure/database';
 import {
   InstallmentBalanceManager,
   PaymentAllocationsValidator,
@@ -14,16 +17,13 @@ import { CreatePaymentDto, QuickPaymentDto } from '../dto/payment.dto';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 import { parseDatetime } from '../../../shared/utils/date.utils';
 
-/**
- * Use Case: Criar um novo pagamento
- * Responsabilidade: orquestrar criação de pagamento e atualizar saldos das parcelas
- */
 @Injectable()
 export class CreatePaymentUseCase {
   private readonly logger = new Logger(CreatePaymentUseCase.name);
 
   constructor(
     private readonly paymentsRepository: PaymentsRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly balanceManager: InstallmentBalanceManager,
     private readonly allocationsValidator: PaymentAllocationsValidator
   ) {}
@@ -32,13 +32,10 @@ export class CreatePaymentUseCase {
     try {
       const { allocations, confirmOverpayment = false, ...paymentData } = dto;
 
-      // Validar estrutura das alocações
       this.allocationsValidator.validateAllocationTargets(allocations);
       this.allocationsValidator.validateAllocationsSum(allocations, dto.amount);
 
-      // Criar pagamento com alocações em transação
-      const result = await this.paymentsRepository.transaction(async tx => {
-        // Validar se parcelas existem
+      return await this.transactionManager.run(async tx => {
         await this.allocationsValidator.validateInstallmentsExist(
           tx,
           organizationId,
@@ -52,58 +49,24 @@ export class CreatePaymentUseCase {
           confirmOverpayment
         );
 
-        // Criar pagamento
-        const payment = await tx.payment.create({
-          data: {
-            organizationId,
-            amount: MoneyUtils.toDecimal(paymentData.amount),
-            paymentDate: parseDatetime(paymentData.paymentDate),
-            paymentMethod: paymentData.paymentMethod,
-            reference: paymentData.reference,
-            notes: paymentData.notes,
-            allocations: {
-              create: allocations.map(a => ({
+        const payment =
+          await this.paymentsRepository.createWithSummaryAllocations(
+            {
+              organizationId,
+              amount: MoneyUtils.toDecimal(paymentData.amount),
+              paymentDate: parseDatetime(paymentData.paymentDate),
+              paymentMethod: paymentData.paymentMethod,
+              reference: paymentData.reference,
+              notes: paymentData.notes,
+              allocations: allocations.map(a => ({
                 payableInstallmentId: a.payableInstallmentId,
                 receivableInstallmentId: a.receivableInstallmentId,
                 amount: MoneyUtils.toDecimal(a.amount),
               })),
             },
-          },
-          include: {
-            allocations: {
-              include: {
-                payableInstallment: {
-                  select: {
-                    id: true,
-                    installmentNumber: true,
-                    totalInstallments: true,
-                    payable: {
-                      select: {
-                        id: true,
-                        vendor: { select: { name: true } },
-                      },
-                    },
-                  },
-                },
-                receivableInstallment: {
-                  select: {
-                    id: true,
-                    installmentNumber: true,
-                    totalInstallments: true,
-                    receivable: {
-                      select: {
-                        id: true,
-                        customer: { select: { name: true } },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        });
+            tx
+          );
 
-        // Atualizar saldos das parcelas
         for (const allocation of allocations) {
           if (allocation.payableInstallmentId) {
             await this.balanceManager.updatePayableInstallmentBalance(
@@ -128,39 +91,16 @@ export class CreatePaymentUseCase {
 
         return payment;
       });
-
-      return result;
     } catch (error) {
-      // Log do erro para debug
       this.logger.error(
         `Erro ao criar pagamento: ${(error as Error).message}`,
         (error as Error).stack
       );
 
-      if (error instanceof Prisma.PrismaClientKnownRequestError) {
-        // Erros conhecidos do Prisma (ex: violação de constraint)
-        const errorMessages: Record<string, string> = {
-          P2002: 'Já existe um pagamento com estes dados',
-          P2003: 'Parcela informada não existe ou não pertence à organização',
-          P2025: 'Registro não encontrado para atualização',
-        };
-        const message =
-          errorMessages[error.code] ||
-          `Erro ao processar pagamento: ${error.code}`;
-        throw new BadRequestException(message);
-      }
-
-      if (error instanceof Prisma.PrismaClientValidationError) {
-        throw new BadRequestException(
-          'Erro de validação: verifique os dados do pagamento (valores, datas, método)'
-        );
-      }
-
       if (error instanceof HttpException) {
         throw error;
       }
 
-      // Erro genérico - log detalhado para debug
       this.logger.error(
         `Erro inesperado ao processar pagamento para organização ${organizationId}`,
         {
@@ -178,20 +118,18 @@ export class CreatePaymentUseCase {
 
   /**
    * Executa criação de pagamento dentro de uma transação existente
-   * Usado quando pagamento é registrado durante criação de conta
+   * (usado quando o pagamento é registrado durante a criação de conta).
    */
   async executeInTransaction(
-    tx: any,
+    tx: TransactionContext,
     organizationId: string,
     dto: CreatePaymentDto
   ) {
     const { allocations, confirmOverpayment = false, ...paymentData } = dto;
 
-    // Validar estrutura das alocações
     this.allocationsValidator.validateAllocationTargets(allocations);
     this.allocationsValidator.validateAllocationsSum(allocations, dto.amount);
 
-    // Validar se parcelas existem
     await this.allocationsValidator.validateInstallmentsExist(
       tx,
       organizationId,
@@ -205,26 +143,23 @@ export class CreatePaymentUseCase {
       confirmOverpayment
     );
 
-    // Criar pagamento
-    const payment = await tx.payment.create({
-      data: {
+    const payment = await this.paymentsRepository.createWithAllocations(
+      {
         organizationId,
         amount: MoneyUtils.toDecimal(paymentData.amount),
         paymentDate: parseDatetime(paymentData.paymentDate),
         paymentMethod: paymentData.paymentMethod,
         reference: paymentData.reference,
         notes: paymentData.notes,
-        allocations: {
-          create: allocations.map(a => ({
-            payableInstallmentId: a.payableInstallmentId,
-            receivableInstallmentId: a.receivableInstallmentId,
-            amount: MoneyUtils.toDecimal(a.amount),
-          })),
-        },
+        allocations: allocations.map(a => ({
+          payableInstallmentId: a.payableInstallmentId,
+          receivableInstallmentId: a.receivableInstallmentId,
+          amount: MoneyUtils.toDecimal(a.amount),
+        })),
       },
-    });
+      tx
+    );
 
-    // Atualizar saldos das parcelas
     for (const allocation of allocations) {
       if (allocation.payableInstallmentId) {
         await this.balanceManager.updatePayableInstallmentBalance(
@@ -255,9 +190,6 @@ export class CreatePaymentUseCase {
   }
 }
 
-/**
- * Use Case: Criar pagamento rápido (para uma única parcela)
- */
 @Injectable()
 export class QuickPaymentUseCase {
   constructor(private readonly createPaymentUseCase: CreatePaymentUseCase) {}

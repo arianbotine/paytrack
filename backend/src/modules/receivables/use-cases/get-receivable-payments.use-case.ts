@@ -1,45 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { ReceivablesRepository } from '../repositories';
+import { PaymentsRepository } from '../../../infrastructure/database';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 
-/**
- * Use Case: Obter Pagamentos de Receivable
- * Responsabilidade: Buscar histórico de pagamentos de uma conta a receber
- */
 @Injectable()
 export class GetReceivablePaymentsUseCase {
-  constructor(private readonly repository: ReceivablesRepository) {}
+  constructor(private readonly paymentsRepository: PaymentsRepository) {}
 
   async execute(receivableId: string, organizationId: string) {
-    const payments = await this.repository.transaction(async prisma => {
-      return prisma.payment.findMany({
-        where: {
-          organizationId,
-          allocations: {
-            some: {
-              receivableInstallment: {
-                receivableId,
-              },
-            },
-          },
-        },
-        include: {
-          allocations: {
-            where: {
-              receivableInstallment: {
-                receivableId,
-              },
-            },
-            include: {
-              receivableInstallment: true,
-            },
-          },
-        },
-        orderBy: {
-          paymentDate: 'desc',
-        },
-      });
-    });
+    const payments = await this.paymentsRepository.findByReceivableId(
+      receivableId,
+      organizationId
+    );
 
     return payments.map(payment => ({
       id: payment.id,

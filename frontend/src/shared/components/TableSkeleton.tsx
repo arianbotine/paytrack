@@ -102,3 +102,65 @@ export function FormSkeleton() {
     </Box>
   );
 }
+
+export function MobileAccountCardsSkeleton({
+  count = 3,
+}: Readonly<{ count?: number }>) {
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      {Array.from({ length: count }, (_, i) => (
+        <Box
+          key={`mobile-account-skeleton-${i}`}
+          sx={{
+            p: 2,
+            borderRadius: 2,
+            border: 1,
+            borderColor: 'divider',
+            bgcolor: 'background.paper',
+          }}
+        >
+          <Skeleton
+            variant="text"
+            width="65%"
+            height={24}
+            sx={{ mb: 1, borderRadius: 1 }}
+          />
+          <Box sx={{ display: 'flex', gap: 1, mb: 1.5 }}>
+            <Skeleton variant="rounded" width={72} height={24} />
+            <Skeleton variant="rounded" width={56} height={24} />
+          </Box>
+          <Skeleton
+            variant="text"
+            width="45%"
+            height={20}
+            sx={{ mb: 1, borderRadius: 1 }}
+          />
+          <Box
+            sx={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              mb: 1.5,
+            }}
+          >
+            <Skeleton variant="text" width="40%" height={32} />
+            <Skeleton variant="rounded" width={76} height={24} />
+          </Box>
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Skeleton
+              variant="rounded"
+              height={44}
+              sx={{ flex: 1, borderRadius: 1.5 }}
+            />
+            <Skeleton
+              variant="rounded"
+              width={44}
+              height={44}
+              sx={{ borderRadius: 1.5 }}
+            />
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  );
+}

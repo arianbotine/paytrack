@@ -23,10 +23,12 @@ export function PageHeader({
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'flex-start',
+        flexWrap: 'wrap',
+        gap: 1.5,
         mb: 3,
       }}
     >
-      <Box>
+      <Box sx={{ minWidth: 0 }}>
         <Typography variant="h4" fontWeight="bold">
           {title}
         </Typography>
@@ -41,6 +43,11 @@ export function PageHeader({
           variant="contained"
           startIcon={<AddIcon />}
           onClick={action.onClick}
+          sx={{
+            flexShrink: 0,
+            minHeight: { xs: 44, sm: 36 },
+            width: { xs: '100%', sm: 'auto' },
+          }}
         >
           {action.label}
         </Button>

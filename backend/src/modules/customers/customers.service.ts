@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../../infrastructure/database/prisma.service';
+import { Customer } from '@prisma/client';
+import {
+  CustomersRepository,
+  ReceivablesRepository,
+} from '../../infrastructure/database';
 import { CreateCustomerDto, UpdateCustomerDto } from './dto/customer.dto';
 import { BaseEntityService } from '../shared/base-entity.service';
-import { Customer } from '@prisma/client';
 
 @Injectable()
 export class CustomersService extends BaseEntityService<
@@ -10,24 +13,21 @@ export class CustomersService extends BaseEntityService<
   CreateCustomerDto,
   UpdateCustomerDto
 > {
-  constructor(prisma: PrismaService) {
-    super(prisma, 'Customer', prisma.customer, 'Devedor');
+  constructor(
+    customersRepository: CustomersRepository,
+    private readonly receivablesRepository: ReceivablesRepository
+  ) {
+    super(customersRepository, 'Devedor');
   }
 
-  /**
-   * Verificar se devedor possui contas a receber relacionadas
-   */
-  protected async checkIfInUse(id: string): Promise<boolean> {
-    const count = await this.prisma.receivable.count({
-      where: { customerId: id },
-    });
+  protected async checkIfInUse(
+    id: string,
+    organizationId: string
+  ): Promise<boolean> {
+    const count = await this.receivablesRepository.countByCustomer(
+      id,
+      organizationId
+    );
     return count > 0;
-  }
-
-  /**
-   * Devedores ordenados por nome
-   */
-  protected getDefaultOrderBy() {
-    return { name: 'asc' };
   }
 }

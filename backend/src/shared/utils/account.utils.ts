@@ -1,21 +1,27 @@
-/**
- * Utility functions for account-related operations (payables/receivables)
- */
-
+import { AccountStatus } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
-import { Prisma, AccountStatus } from '@prisma/client';
+import {
+  CreatePayableInstallmentData,
+  CreateReceivableInstallmentData,
+} from '../../infrastructure/database';
 import { parseDateOnly } from './date.utils';
 
-/**
- * Generates installment data for payables or receivables
- * @param totalAmount - Total amount to be divided
- * @param count - Number of installments
- * @param dueDates - Array of due dates for each installment
- * @param accountId - The account ID (payableId or receivableId)
- * @param organizationId - Organization ID
- * @param type - 'payable' or 'receivable' to determine the amount field
- * @returns Array of installment create inputs
- */
+export function generateInstallments(
+  totalAmount: number,
+  count: number,
+  dueDates: string[],
+  accountId: string,
+  organizationId: string,
+  type: 'payable'
+): CreatePayableInstallmentData[];
+export function generateInstallments(
+  totalAmount: number,
+  count: number,
+  dueDates: string[],
+  accountId: string,
+  organizationId: string,
+  type: 'receivable'
+): CreateReceivableInstallmentData[];
 export function generateInstallments(
   totalAmount: number,
   count: number,
@@ -23,10 +29,15 @@ export function generateInstallments(
   accountId: string,
   organizationId: string,
   type: 'payable' | 'receivable'
-): (
-  | Prisma.PayableInstallmentCreateManyInput
-  | Prisma.ReceivableInstallmentCreateManyInput
-)[] {
+): (CreatePayableInstallmentData | CreateReceivableInstallmentData)[];
+export function generateInstallments(
+  totalAmount: number,
+  count: number,
+  dueDates: string[],
+  accountId: string,
+  organizationId: string,
+  type: 'payable' | 'receivable'
+): (CreatePayableInstallmentData | CreateReceivableInstallmentData)[] {
   const totalDecimal = new Decimal(totalAmount);
   const baseValue = totalDecimal
     .dividedBy(count)
@@ -34,8 +45,8 @@ export function generateInstallments(
   const remainder = totalDecimal.minus(baseValue.times(count));
 
   const installments: (
-    | Prisma.PayableInstallmentCreateManyInput
-    | Prisma.ReceivableInstallmentCreateManyInput
+    | CreatePayableInstallmentData
+    | CreateReceivableInstallmentData
   )[] = [];
 
   for (let i = 0; i < count; i++) {
@@ -56,13 +67,13 @@ export function generateInstallments(
         ...baseInstallment,
         payableId: accountId,
         paidAmount: new Decimal(0),
-      } as Prisma.PayableInstallmentCreateManyInput);
+      });
     } else {
       installments.push({
         ...baseInstallment,
         receivableId: accountId,
         receivedAmount: new Decimal(0),
-      } as Prisma.ReceivableInstallmentCreateManyInput);
+      });
     }
   }
 

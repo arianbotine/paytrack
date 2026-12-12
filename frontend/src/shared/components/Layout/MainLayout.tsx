@@ -405,7 +405,7 @@ export function MainLayout() {
         sx={{
           flexGrow: 1,
           minWidth: 0,
-          p: 3,
+          p: { xs: 1.5, sm: 2, md: 3 },
           width: { md: sidebarOpen ? `calc(100% - ${drawerWidth}px)` : '100%' },
           transition: theme.transitions.create(['margin', 'width'], {
             easing: theme.transitions.easing.sharp,

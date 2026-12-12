@@ -1,17 +1,27 @@
 import {
-  Injectable,
   BadRequestException,
+  Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AccountStatus, Prisma } from '@prisma/client';
-import { PayablesRepository } from '../repositories';
+import { AccountStatus } from '@prisma/client';
+import { Decimal } from '@prisma/client/runtime/library';
+import {
+  CreatePayableInstallmentData,
+  PayableInstallmentsRepository,
+  PayablesRepository,
+  TransactionManager,
+} from '../../../infrastructure/database';
 import { AppendPayableInstallmentsDto } from '../dto/payable.dto';
 import { calculateInstallmentAmountsFromCents } from '../../../shared/utils/account.utils';
 import { parseDateOnly } from '../../../shared/utils/date.utils';
 
 @Injectable()
 export class AppendPayableInstallmentsUseCase {
-  constructor(private readonly repository: PayablesRepository) {}
+  constructor(
+    private readonly payablesRepository: PayablesRepository,
+    private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
+    private readonly transactionManager: TransactionManager
+  ) {}
 
   async execute(
     payableId: string,
@@ -24,7 +34,7 @@ export class AppendPayableInstallmentsUseCase {
       );
     }
 
-    let amounts: Prisma.Decimal[];
+    let amounts: Decimal[];
     try {
       amounts = calculateInstallmentAmountsFromCents(
         dto.amountCents,
@@ -36,15 +46,18 @@ export class AppendPayableInstallmentsUseCase {
       );
     }
 
-    return this.repository.transaction(async tx => {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "payables" WHERE "id" = ${payableId} AND "organization_id" = ${organizationId} FOR UPDATE`
+    return this.transactionManager.run(async tx => {
+      await this.payablesRepository.lockForUpdate(
+        payableId,
+        organizationId,
+        tx
       );
 
-      const payable = await tx.payable.findFirst({
-        where: { id: payableId, organizationId },
-        include: { installments: true },
-      });
+      const payable = await this.payablesRepository.findByIdWithInstallments(
+        payableId,
+        organizationId,
+        tx
+      );
 
       if (!payable) {
         throw new NotFoundException('Conta a pagar não encontrada');
@@ -89,47 +102,47 @@ export class AppendPayableInstallmentsUseCase {
 
       const addedAmount = amounts.reduce(
         (sum, amount) => sum.plus(amount),
-        new Prisma.Decimal(0)
+        new Decimal(0)
       );
       const totalAmount = payable.installments
         .reduce(
           (sum, installment) => sum.plus(installment.amount),
-          new Prisma.Decimal(0)
+          new Decimal(0)
         )
         .plus(addedAmount);
-      const maximumAccountAmount = new Prisma.Decimal('9999999999999.99');
+      const maximumAccountAmount = new Decimal('9999999999999.99');
       if (totalAmount.greaterThan(maximumAccountAmount)) {
         throw new BadRequestException(
           'O novo total excede o limite financeiro permitido'
         );
       }
 
-      await tx.payableInstallment.updateMany({
-        where: { payableId },
-        data: { totalInstallments },
-      });
-      await tx.payableInstallment.createMany({
-        data: amounts.map(
-          (amount, index): Prisma.PayableInstallmentCreateManyInput => ({
+      await this.payableInstallmentsRepository.updateTotalInstallmentsByPayable(
+        payableId,
+        totalInstallments,
+        tx
+      );
+      await this.payableInstallmentsRepository.createMany(
+        amounts.map(
+          (amount, index): CreatePayableInstallmentData => ({
             payableId,
             organizationId,
             installmentNumber: lastInstallmentNumber + index + 1,
             totalInstallments,
             amount,
-            paidAmount: new Prisma.Decimal(0),
+            paidAmount: new Decimal(0),
             dueDate: dueDates[index],
             status: AccountStatus.PENDING,
           })
         ),
-      });
+        tx
+      );
 
-      return tx.payable.update({
-        where: { id: payableId },
-        data: { amount: totalAmount, totalInstallments },
-        include: {
-          installments: { orderBy: { installmentNumber: 'asc' } },
-        },
-      });
+      return this.payablesRepository.updateWithInstallments(
+        payableId,
+        { amount: totalAmount, totalInstallments },
+        tx
+      );
     });
   }
 }

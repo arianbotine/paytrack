@@ -1,44 +1,40 @@
 import {
+  BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
-  ConflictException,
-  BadRequestException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
-import { Prisma, UserRole } from '@prisma/client';
-import { PrismaService } from '../../infrastructure/database/prisma.service';
+import { UserRole } from '@prisma/client';
+import {
+  OrganizationsRepository,
+  TransactionManager,
+  UpdateUserData,
+  UserOrganizationsRepository,
+  UsersRepository,
+} from '../../infrastructure/database';
 import {
   CreateUserDto,
-  UpdateUserDto,
   UpdateProfileDto,
   UpdateSystemUserDto,
+  UpdateUserDto,
 } from './dto/user.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly usersRepository: UsersRepository,
+    private readonly userOrganizationsRepository: UserOrganizationsRepository,
+    private readonly organizationsRepository: OrganizationsRepository,
+    private readonly transactionManager: TransactionManager
+  ) {}
 
   async findAll(organizationId: string) {
-    // Find all users associated with this organization via junction table
-    const userOrganizations = await this.prisma.userOrganization.findMany({
-      where: { organizationId },
-      include: {
-        user: {
-          select: {
-            id: true,
-            email: true,
-            name: true,
-            isSystemAdmin: true,
-            isActive: true,
-            lastLoginAt: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-        },
-      },
-      orderBy: { user: { name: 'asc' } },
-    });
+    const userOrganizations =
+      await this.userOrganizationsRepository.findAllByOrganization(
+        organizationId
+      );
 
     return userOrganizations.map(uo => ({
       id: uo.user.id,
@@ -54,25 +50,11 @@ export class UsersService {
   }
 
   async findOne(id: string, organizationId: string) {
-    const userOrganization = await this.prisma.userOrganization.findFirst({
-      where: {
-        userId: id,
-        organizationId,
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            email: true,
-            name: true,
-            isSystemAdmin: true,
-            isActive: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-        },
-      },
-    });
+    const userOrganization =
+      await this.userOrganizationsRepository.findByUserAndOrganizationWithUser(
+        id,
+        organizationId
+      );
 
     if (!userOrganization) {
       throw new NotFoundException('Usuário não encontrado nesta organização');
@@ -91,10 +73,9 @@ export class UsersService {
   }
 
   async create(organizationId: string, createDto: CreateUserDto) {
-    // Check if email already exists globally
-    const existingUser = await this.prisma.user.findUnique({
-      where: { email: createDto.email },
-    });
+    const existingUser = await this.usersRepository.findByEmail(
+      createDto.email
+    );
 
     if (existingUser) {
       throw new ConflictException('Email já cadastrado no sistema');
@@ -102,32 +83,24 @@ export class UsersService {
 
     const hashedPassword = await bcrypt.hash(createDto.password, 10);
 
-    // Create user and associate with organization in a transaction
-    const result = await this.prisma.$transaction(async tx => {
-      const user = await tx.user.create({
-        data: {
+    const result = await this.transactionManager.run(async tx => {
+      const user = await this.usersRepository.create(
+        {
           email: createDto.email,
           password: hashedPassword,
           name: createDto.name,
         },
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          isSystemAdmin: true,
-          isActive: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-      });
+        tx
+      );
 
-      const userOrg = await tx.userOrganization.create({
-        data: {
+      const userOrg = await this.userOrganizationsRepository.create(
+        {
           userId: user.id,
           organizationId,
           role: createDto.role,
         },
-      });
+        tx
+      );
 
       return { user, role: userOrg.role };
     });
@@ -145,7 +118,6 @@ export class UsersService {
   }
 
   async update(id: string, organizationId: string, updateDto: UpdateUserDto) {
-    // Validate password confirmation if password is being changed
     if (updateDto.password) {
       if (!updateDto.confirmPassword) {
         throw new BadRequestException('Confirmação de senha é obrigatória');
@@ -155,75 +127,56 @@ export class UsersService {
       }
     }
 
-    // Verify user is in this organization
-    const userOrg = await this.prisma.userOrganization.findFirst({
-      where: { userId: id, organizationId },
-    });
+    const userOrg =
+      await this.userOrganizationsRepository.findByUserAndOrganization(
+        id,
+        organizationId
+      );
 
     if (!userOrg) {
       throw new NotFoundException('Usuário não encontrado nesta organização');
     }
 
-    // Check if email already exists (if changing email)
     if (updateDto.email) {
-      const existingUser = await this.prisma.user.findFirst({
-        where: {
-          email: updateDto.email,
-          NOT: { id },
-        },
-      });
+      const existingUser = await this.usersRepository.findByEmailExcludingId(
+        updateDto.email,
+        id
+      );
 
       if (existingUser) {
         throw new ConflictException('Email já cadastrado no sistema');
       }
     }
 
-    const result = await this.prisma.$transaction(async tx => {
-      const userData: Prisma.UserUpdateInput = {};
+    const result = await this.transactionManager.run(async tx => {
+      const userData: UpdateUserData = {};
 
       if (updateDto.email) userData.email = updateDto.email;
       if (updateDto.name) userData.name = updateDto.name;
       if (updateDto.password) {
         userData.password = await bcrypt.hash(updateDto.password, 10);
       }
-      if (updateDto.isActive !== undefined)
+      if (updateDto.isActive !== undefined) {
         userData.isActive = updateDto.isActive;
-
-      const user = await tx.user.update({
-        where: { id },
-        data: userData,
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          isSystemAdmin: true,
-          isActive: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-      });
-
-      // Update role in organization if provided
-      if (updateDto.role) {
-        await tx.userOrganization.update({
-          where: {
-            userId_organizationId: {
-              userId: id,
-              organizationId,
-            },
-          },
-          data: { role: updateDto.role },
-        });
       }
 
-      const updatedUserOrg = await tx.userOrganization.findUnique({
-        where: {
-          userId_organizationId: {
-            userId: id,
-            organizationId,
-          },
-        },
-      });
+      const user = await this.usersRepository.update(id, userData, tx);
+
+      if (updateDto.role) {
+        await this.userOrganizationsRepository.updateRole(
+          id,
+          organizationId,
+          updateDto.role,
+          tx
+        );
+      }
+
+      const updatedUserOrg =
+        await this.userOrganizationsRepository.findByUserAndOrganization(
+          id,
+          organizationId,
+          tx
+        );
 
       return { user, role: updatedUserOrg!.role };
     });
@@ -245,24 +198,17 @@ export class UsersService {
       throw new ConflictException('Você não pode excluir seu próprio usuário');
     }
 
-    const userOrg = await this.prisma.userOrganization.findFirst({
-      where: { userId: id, organizationId },
-      include: { user: true },
-    });
+    const userOrg =
+      await this.userOrganizationsRepository.findByUserAndOrganizationWithUser(
+        id,
+        organizationId
+      );
 
     if (!userOrg) {
       throw new NotFoundException('Usuário não encontrado nesta organização');
     }
 
-    // Remove association from organization
-    await this.prisma.userOrganization.delete({
-      where: {
-        userId_organizationId: {
-          userId: id,
-          organizationId,
-        },
-      },
-    });
+    await this.userOrganizationsRepository.delete(id, organizationId);
 
     return {
       id: userOrg.user.id,
@@ -272,31 +218,25 @@ export class UsersService {
     };
   }
 
-  // New method for user self-update
   async updateProfile(userId: string, updateDto: UpdateProfileDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
+    const user = await this.usersRepository.findById(userId);
 
     if (!user) {
       throw new NotFoundException('Usuário não encontrado');
     }
 
-    // Check if email already exists (if changing email)
     if (updateDto.email) {
-      const existingUser = await this.prisma.user.findFirst({
-        where: {
-          email: updateDto.email,
-          NOT: { id: userId },
-        },
-      });
+      const existingUser = await this.usersRepository.findByEmailExcludingId(
+        updateDto.email,
+        userId
+      );
 
       if (existingUser) {
         throw new ConflictException('Email já cadastrado no sistema');
       }
     }
 
-    const userData: Prisma.UserUpdateInput = {};
+    const userData: UpdateUserData = {};
 
     if (updateDto.email) userData.email = updateDto.email;
     if (updateDto.name) userData.name = updateDto.name;
@@ -304,41 +244,22 @@ export class UsersService {
       userData.password = await bcrypt.hash(updateDto.password, 10);
     }
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: userData,
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        isSystemAdmin: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
-
-    return updated;
+    return this.usersRepository.update(userId, userData);
   }
 
-  // Change password method
   async changePassword(userId: string, changePasswordDto: ChangePasswordDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
+    const user = await this.usersRepository.findById(userId);
 
     if (!user) {
       throw new NotFoundException('Usuário não encontrado');
     }
 
-    // Usuários criados via Google OAuth não possuem senha definida
     if (!user.password) {
       throw new BadRequestException(
         'Sua conta foi criada via Google. Defina uma senha através do suporte.'
       );
     }
 
-    // Verify current password
     const isPasswordValid = await bcrypt.compare(
       changePasswordDto.currentPassword,
       user.password
@@ -348,24 +269,16 @@ export class UsersService {
       throw new BadRequestException('Senha atual incorreta');
     }
 
-    // Hash new password
     const hashedPassword = await bcrypt.hash(changePasswordDto.newPassword, 10);
-
-    // Update password
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { password: hashedPassword },
-    });
+    await this.usersRepository.updatePassword(userId, hashedPassword);
 
     return { message: 'Senha alterada com sucesso' };
   }
 
-  // System admin methods
   async createSystemUser(createDto: CreateUserDto) {
-    // Check if email already exists
-    const existingUser = await this.prisma.user.findUnique({
-      where: { email: createDto.email },
-    });
+    const existingUser = await this.usersRepository.findByEmail(
+      createDto.email
+    );
 
     if (existingUser) {
       throw new ConflictException('Email já cadastrado no sistema');
@@ -373,67 +286,40 @@ export class UsersService {
 
     const hashedPassword = await bcrypt.hash(createDto.password, 10);
 
-    const user = await this.prisma.user.create({
-      data: {
-        email: createDto.email,
-        password: hashedPassword,
-        name: createDto.name,
-        isSystemAdmin: false,
-      },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        isSystemAdmin: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+    return this.usersRepository.create({
+      email: createDto.email,
+      password: hashedPassword,
+      name: createDto.name,
+      isSystemAdmin: false,
     });
-
-    return user;
   }
 
   async updateSystemUser(userId: string, updateDto: UpdateSystemUserDto) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.usersRepository.findById(userId);
 
     if (!user) {
       throw new NotFoundException('Usuário não encontrado');
     }
 
     if (updateDto.email) {
-      const existingUser = await this.prisma.user.findFirst({
-        where: {
-          email: updateDto.email,
-          NOT: { id: userId },
-        },
-      });
+      const existingUser = await this.usersRepository.findByEmailExcludingId(
+        updateDto.email,
+        userId
+      );
 
       if (existingUser) {
         throw new ConflictException('Email já cadastrado no sistema');
       }
     }
 
-    const userData: Prisma.UserUpdateInput = {};
+    const userData: UpdateUserData = {};
     if (updateDto.email !== undefined) userData.email = updateDto.email;
     if (updateDto.name !== undefined) userData.name = updateDto.name;
     if (updateDto.password !== undefined) {
       userData.password = await bcrypt.hash(updateDto.password, 10);
     }
 
-    return this.prisma.user.update({
-      where: { id: userId },
-      data: userData,
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        isSystemAdmin: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
+    return this.usersRepository.update(userId, userData);
   }
 
   async associateUserWithOrganization(
@@ -441,61 +327,33 @@ export class UsersService {
     organizationId: string,
     role: UserRole
   ) {
-    // Check if user exists
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
+    const user = await this.usersRepository.findById(userId);
 
     if (!user) {
       throw new NotFoundException('Usuário não encontrado');
     }
 
-    // Check if organization exists
-    const organization = await this.prisma.organization.findUnique({
-      where: { id: organizationId },
-    });
+    const organization =
+      await this.organizationsRepository.findById(organizationId);
 
     if (!organization) {
       throw new NotFoundException('Organização não encontrada');
     }
 
-    // Check if association already exists
-    const existing = await this.prisma.userOrganization.findUnique({
-      where: {
-        userId_organizationId: {
-          userId,
-          organizationId,
-        },
-      },
-    });
+    const existing =
+      await this.userOrganizationsRepository.findByUserAndOrganization(
+        userId,
+        organizationId
+      );
 
     if (existing) {
       throw new ConflictException('Usuário já associado a esta organização');
     }
 
-    const userOrg = await this.prisma.userOrganization.create({
-      data: {
-        userId,
-        organizationId,
-        role,
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            email: true,
-            name: true,
-            isSystemAdmin: true,
-            isActive: true,
-          },
-        },
-        organization: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
+    const userOrg = await this.userOrganizationsRepository.createWithRelations({
+      userId,
+      organizationId,
+      role,
     });
 
     return {
@@ -513,18 +371,11 @@ export class UsersService {
   }
 
   async dissociateUserFromOrganization(userId: string, organizationId: string) {
-    const userOrg = await this.prisma.userOrganization.findUnique({
-      where: {
-        userId_organizationId: {
-          userId,
-          organizationId,
-        },
-      },
-      include: {
-        user: true,
-        organization: true,
-      },
-    });
+    const userOrg =
+      await this.userOrganizationsRepository.findByUserAndOrganizationWithFullEntities(
+        userId,
+        organizationId
+      );
 
     if (!userOrg) {
       throw new NotFoundException(
@@ -532,14 +383,7 @@ export class UsersService {
       );
     }
 
-    await this.prisma.userOrganization.delete({
-      where: {
-        userId_organizationId: {
-          userId,
-          organizationId,
-        },
-      },
-    });
+    await this.userOrganizationsRepository.delete(userId, organizationId);
 
     return {
       id: userOrg.user.id,
@@ -553,28 +397,7 @@ export class UsersService {
   }
 
   async getAllUsers() {
-    const users = await this.prisma.user.findMany({
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        isSystemAdmin: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-        organizations: {
-          include: {
-            organization: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
-      },
-      orderBy: { name: 'asc' },
-    });
+    const users = await this.usersRepository.findAllWithOrganizations();
 
     return users.map(user => ({
       id: user.id,

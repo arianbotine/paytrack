@@ -2,35 +2,23 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
-import { Prisma } from '@prisma/client';
-import { PrismaService } from '../../infrastructure/database/prisma.service';
 import {
-  LoginDto,
+  OrganizationsRepository,
+  UsersRepository,
+  UserWithActiveOrganizations,
+} from '../../infrastructure/database';
+import {
   AuthResponseDto,
   JwtPayload,
+  LoginDto,
   SelectOrganizationDto,
 } from './dto/auth.dto';
-
-type UserWithOrganizations = Prisma.UserGetPayload<{
-  include: {
-    organizations: {
-      include: {
-        organization: {
-          select: {
-            id: true;
-            name: true;
-            isActive: true;
-          };
-        };
-      };
-    };
-  };
-}>;
 
 @Injectable()
 export class AuthService {
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly usersRepository: UsersRepository,
+    private readonly organizationsRepository: OrganizationsRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService
   ) {}
@@ -38,31 +26,10 @@ export class AuthService {
   async login(loginDto: LoginDto): Promise<AuthResponseDto> {
     const { email, password } = loginDto;
 
-    // Find user by email (globally unique)
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-      include: {
-        organizations: {
-          where: { isActive: true },
-          include: {
-            organization: {
-              select: {
-                id: true,
-                name: true,
-                isActive: true,
-              },
-            },
-          },
-        },
-      },
-    });
+    const user =
+      await this.usersRepository.findByEmailWithActiveOrganizations(email);
 
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('Credenciais inválidas');
-    }
-
-    // Usuários criados via Google OAuth não possuem senha definida
-    if (!user.password) {
+    if (!user || !user.isActive || !user.password) {
       throw new UnauthorizedException('Credenciais inválidas');
     }
 
@@ -72,28 +39,13 @@ export class AuthService {
       throw new UnauthorizedException('Credenciais inválidas');
     }
 
-    // Update last login timestamp
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() },
-    });
+    await this.usersRepository.updateLastLogin(user.id);
 
-    // Filter only active organizations
     const activeOrgs = user.organizations.filter(
       uo => uo.organization.isActive
     );
-
-    // Allow login even for users without organizations (they will be redirected to select-organization)
-    // if (activeOrgs.length === 0 && !user.isSystemAdmin) {
-    //   throw new UnauthorizedException(
-    //     'Usuário sem organização ativa. Aguarde associação por um administrador.'
-    //   );
-    // }
-
-    // System admin can access all organizations
     const availableOrganizations = await this.getAvailableOrganizations(user);
 
-    // Auto-select if user has exactly one organization
     let currentOrganization = undefined;
     let organizationId = undefined;
     let role = undefined;
@@ -135,35 +87,16 @@ export class AuthService {
   ): Promise<AuthResponseDto> {
     const { organizationId } = dto;
 
-    // Find user with organizations
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        organizations: {
-          where: { isActive: true },
-          include: {
-            organization: {
-              select: {
-                id: true,
-                name: true,
-                isActive: true,
-              },
-            },
-          },
-        },
-      },
-    });
+    const user =
+      await this.usersRepository.findByIdWithActiveOrganizations(userId);
 
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Usuário não encontrado');
     }
 
-    // System admin can select any organization
     if (user.isSystemAdmin) {
-      const organization = await this.prisma.organization.findUnique({
-        where: { id: organizationId },
-        select: { id: true, name: true, isActive: true },
-      });
+      const organization =
+        await this.organizationsRepository.findSummaryById(organizationId);
 
       if (!organization) {
         throw new UnauthorizedException('Organização não encontrada');
@@ -173,13 +106,11 @@ export class AuthService {
         throw new UnauthorizedException('Organização inativa');
       }
 
-      // Get all organizations for system admin
       const availableOrganizations = await this.getAvailableOrganizations(user);
-
       const currentOrganization = {
         id: organization.id,
         name: organization.name,
-        role: 'OWNER', // System admin acts as OWNER in any org
+        role: 'OWNER',
       };
 
       const tokens = await this.generateTokens(
@@ -202,7 +133,6 @@ export class AuthService {
       };
     }
 
-    // Regular users: Find the selected organization in their associations
     const selectedOrgAssoc = user.organizations.find(
       uo => uo.organization.id === organizationId && uo.organization.isActive
     );
@@ -213,7 +143,6 @@ export class AuthService {
       );
     }
 
-    // Build available organizations list
     const availableOrganizations = await this.getAvailableOrganizations(user);
 
     const currentOrganization = {
@@ -250,32 +179,16 @@ export class AuthService {
       }
     );
 
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      include: {
-        organizations: {
-          where: { isActive: true },
-          include: {
-            organization: {
-              select: {
-                id: true,
-                name: true,
-                isActive: true,
-              },
-            },
-          },
-        },
-      },
-    });
+    const user = await this.usersRepository.findByIdWithActiveOrganizations(
+      payload.sub
+    );
 
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Token inválido');
     }
 
-    // Build available organizations list
     const availableOrganizations = await this.getAvailableOrganizations(user);
 
-    // Restore organization from token (if any)
     let currentOrganization = undefined;
     let role = undefined;
 
@@ -318,32 +231,14 @@ export class AuthService {
    * Não verifica senha — a identidade já foi confirmada pelo Google.
    */
   async loginWithGoogle(email: string): Promise<AuthResponseDto> {
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-      include: {
-        organizations: {
-          where: { isActive: true },
-          include: {
-            organization: {
-              select: {
-                id: true,
-                name: true,
-                isActive: true,
-              },
-            },
-          },
-        },
-      },
-    });
+    const user =
+      await this.usersRepository.findByEmailWithActiveOrganizations(email);
 
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Usuário não encontrado ou inativo');
     }
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() },
-    });
+    await this.usersRepository.updateLastLogin(user.id);
 
     const activeOrgs = user.organizations.filter(
       uo => uo.organization.isActive
@@ -386,22 +281,8 @@ export class AuthService {
   }
 
   async getProfile(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        organizations: {
-          where: { isActive: true },
-          include: {
-            organization: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
-      },
-    });
+    const user =
+      await this.usersRepository.findByIdWithActiveOrganizations(userId);
 
     if (!user) {
       throw new UnauthorizedException('Usuário não encontrado');
@@ -418,13 +299,10 @@ export class AuthService {
     };
   }
 
-  private async getAvailableOrganizations(user: UserWithOrganizations) {
+  private async getAvailableOrganizations(user: UserWithActiveOrganizations) {
     if (user.isSystemAdmin) {
-      const allOrgs = await this.prisma.organization.findMany({
-        where: { isActive: true },
-        select: { id: true, name: true },
-        orderBy: { name: 'asc' },
-      });
+      const allOrgs =
+        await this.organizationsRepository.findAllActiveSummaries();
       return allOrgs.map(org => ({
         id: org.id,
         name: org.name,
@@ -442,7 +320,7 @@ export class AuthService {
   }
 
   private async generateTokens(
-    user: UserWithOrganizations,
+    user: UserWithActiveOrganizations,
     organizationId?: string,
     role?: string,
     isSystemAdmin = false

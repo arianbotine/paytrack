@@ -1,50 +1,38 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { PayablesRepository } from '../repositories';
-import { PrismaService } from '../../../infrastructure/database/prisma.service';
+import {
+  PayablesRepository,
+  PaymentAllocationsRepository,
+  PaymentsRepository,
+} from '../../../infrastructure/database';
 
-/**
- * Use Case: Deletar uma conta a pagar
- * Responsabilidade: validar e remover conta com suas dependências
- */
 @Injectable()
 export class DeletePayableUseCase {
   constructor(
     private readonly payablesRepository: PayablesRepository,
-    private readonly prisma: PrismaService
+    private readonly paymentAllocationsRepository: PaymentAllocationsRepository,
+    private readonly paymentsRepository: PaymentsRepository
   ) {}
 
   async execute(id: string, organizationId: string) {
-    const payable = await this.payablesRepository.findFirst(
-      { id, organizationId },
-      {
-        installments: {
-          include: {
-            allocations: {
-              include: {
-                payment: true,
-              },
-            },
-          },
-        },
-      } as any
-    );
+    const payable =
+      await this.payablesRepository.findByIdWithInstallmentsAndAllocations(
+        id,
+        organizationId
+      );
 
     if (!payable) {
       throw new NotFoundException('Conta a pagar não encontrada');
     }
 
-    // Coletar IDs únicos dos payments relacionados antes da exclusão
     const relatedPaymentIds = new Set<string>();
-    (payable as any).installments.forEach((installment: any) => {
-      installment.allocations.forEach((allocation: any) => {
+    payable.installments.forEach(installment => {
+      installment.allocations.forEach(allocation => {
         relatedPaymentIds.add(allocation.payment.id);
       });
     });
 
-    // Deletar (cascade irá remover parcelas, allocations e tags automaticamente)
-    await this.payablesRepository.delete({ id });
+    await this.payablesRepository.delete(id);
 
-    // Limpar payments órfãos (que não têm mais allocations)
     if (relatedPaymentIds.size > 0) {
       await this.cleanupOrphanedPayments(Array.from(relatedPaymentIds));
     }
@@ -52,21 +40,13 @@ export class DeletePayableUseCase {
     return payable;
   }
 
-  /**
-   * Remove payments que não têm mais allocations após exclusão de conta
-   */
   private async cleanupOrphanedPayments(paymentIds: string[]) {
     for (const paymentId of paymentIds) {
-      // Verificar se o payment ainda tem allocations
-      const allocationCount = await this.prisma.paymentAllocation.count({
-        where: { paymentId },
-      });
+      const allocationCount =
+        await this.paymentAllocationsRepository.countByPaymentId(paymentId);
 
-      // Se não tem mais allocations, deletar o payment
       if (allocationCount === 0) {
-        await this.prisma.payment.delete({
-          where: { id: paymentId },
-        });
+        await this.paymentsRepository.delete(paymentId);
       }
     }
   }

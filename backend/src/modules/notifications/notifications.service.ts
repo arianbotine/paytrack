@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { AccountStatus } from '@prisma/client';
-import { PrismaService } from '../../infrastructure/database/prisma.service';
+import {
+  OrganizationsRepository,
+  PayableInstallmentsRepository,
+  ReceivableInstallmentsRepository,
+} from '../../infrastructure/database';
 
 const DEFAULT_LIMIT = 50;
 
@@ -10,7 +14,7 @@ interface TagDto {
   color: string | null;
 }
 
-interface DueAlertItem {
+export interface DueAlertItem {
   notificationId: string;
   accountType: 'PAYABLE' | 'RECEIVABLE';
   installmentId: string;
@@ -32,19 +36,19 @@ interface DueAlertItem {
 
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly organizationsRepository: OrganizationsRepository,
+    private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
+    private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository
+  ) {}
 
   async getDueAlerts(organizationId: string, requestedLimit?: number) {
     const limit = Math.min(Math.max(requestedLimit || DEFAULT_LIMIT, 1), 200);
 
-    const organization = await this.prisma.organization.findUniqueOrThrow({
-      where: { id: organizationId },
-      select: {
-        notificationLeadDays: true,
-        notificationPollingSeconds: true,
-        showOverdueNotifications: true,
-      },
-    });
+    const organization =
+      await this.organizationsRepository.findNotificationSettingsOrThrow(
+        organizationId
+      );
 
     const today = this.getTodayUTC();
     const upcomingDeadline = this.addDaysUTC(
@@ -57,42 +61,14 @@ export class NotificationsService {
       : { gte: today, lte: upcomingDeadline };
 
     const [payableInstallments, receivableInstallments] = await Promise.all([
-      this.prisma.payableInstallment.findMany({
-        where: {
-          organizationId,
-          status: { in: [AccountStatus.PENDING, AccountStatus.PARTIAL] },
-          dueDate: dueDateFilter,
-        },
-        include: {
-          tags: { include: { tag: true } },
-          payable: {
-            select: {
-              id: true,
-              vendor: { select: { name: true } },
-              category: { select: { name: true } },
-              tags: { include: { tag: true } },
-            },
-          },
-        },
-      }),
-      this.prisma.receivableInstallment.findMany({
-        where: {
-          organizationId,
-          status: { in: [AccountStatus.PENDING, AccountStatus.PARTIAL] },
-          dueDate: dueDateFilter,
-        },
-        include: {
-          tags: { include: { tag: true } },
-          receivable: {
-            select: {
-              id: true,
-              customer: { select: { name: true } },
-              category: { select: { name: true } },
-              tags: { include: { tag: true } },
-            },
-          },
-        },
-      }),
+      this.payableInstallmentsRepository.findDueAlerts(
+        organizationId,
+        dueDateFilter
+      ),
+      this.receivableInstallmentsRepository.findDueAlerts(
+        organizationId,
+        dueDateFilter
+      ),
     ]);
 
     const payableAlerts: DueAlertItem[] = payableInstallments.map(inst => {
@@ -153,10 +129,6 @@ export class NotificationsService {
       (a, b) => {
         if (a.isOverdue !== b.isOverdue) {
           return a.isOverdue ? -1 : 1;
-        }
-
-        if (a.isOverdue) {
-          return a.dueDate.localeCompare(b.dueDate);
         }
 
         return a.dueDate.localeCompare(b.dueDate);

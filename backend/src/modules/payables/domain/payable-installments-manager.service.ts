@@ -1,11 +1,10 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
-import { PayableInstallmentsRepository } from '../repositories';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  PayableInstallmentsRepository,
+  TransactionContext,
+} from '../../../infrastructure/database';
 import { InstallmentsCalculator } from './installments-calculator.service';
 
-/**
- * Serviço de domínio responsável por gerenciar parcelas de payables
- * Centraliza lógica de recalcular e atualizar parcelas
- */
 @Injectable()
 export class PayableInstallmentsManager {
   constructor(
@@ -13,20 +12,16 @@ export class PayableInstallmentsManager {
     private readonly calculator: InstallmentsCalculator
   ) {}
 
-  /**
-   * Recalcula as parcelas quando o valor total é alterado
-   */
   async recalculateInstallments(
     payableId: string,
     organizationId: string,
     newAmount: number,
     installmentCount: number,
-    existingDueDates: string[]
+    existingDueDates: string[],
+    tx?: TransactionContext
   ): Promise<void> {
-    // Deletar parcelas antigas
-    await this.installmentsRepository.deleteMany({ payableId });
+    await this.installmentsRepository.deleteByPayableId(payableId, tx);
 
-    // Criar novas parcelas com valores recalculados
     const newInstallments = this.calculator.generateInstallments(
       newAmount,
       installmentCount,
@@ -36,20 +31,19 @@ export class PayableInstallmentsManager {
       'payable'
     );
 
-    await this.installmentsRepository.createMany(newInstallments as any);
+    await this.installmentsRepository.createMany(newInstallments, tx);
   }
 
-  /**
-   * Valida se uma parcela existe e pertence à organização
-   */
   async validateInstallmentOwnership(
     installmentId: string,
-    organizationId: string
+    organizationId: string,
+    tx?: TransactionContext
   ): Promise<boolean> {
-    const installment = (await this.installmentsRepository.findUnique(
-      { id: installmentId },
-      { payable: { select: { id: true, organizationId: true } } }
-    )) as any;
+    const installment =
+      await this.installmentsRepository.findByIdWithPayableOwnership(
+        installmentId,
+        tx
+      );
 
     if (!installment?.payable) {
       throw new BadRequestException('Parcela não encontrada');

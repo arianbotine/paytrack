@@ -1,18 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/library';
-import { PrismaService } from '../../../infrastructure/database/prisma.service';
-import { PayableStatus } from '../domain/payable-status.enum';
+import { PayableInstallmentsRepository } from '../../../infrastructure/database';
 
-/**
- * Serviço responsável por cálculos relacionados a parcelas de contas a pagar
- */
 @Injectable()
 export class PayableInstallmentCalculator {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly payableInstallmentsRepository: PayableInstallmentsRepository
+  ) {}
 
-  /**
-   * Calcula o valor restante de uma parcela (amount - paidAmount)
-   */
   calculateRemainingAmount(
     amount: Decimal | number,
     paidAmount: Decimal | number
@@ -22,9 +17,6 @@ export class PayableInstallmentCalculator {
     return amountDecimal.minus(paidAmountDecimal).toNumber();
   }
 
-  /**
-   * Busca informações da próxima parcela não paga para múltiplas contas
-   */
   async findNextUnpaidInstallments(
     payableIds: string[]
   ): Promise<Map<string, { dueDate: string; remainingAmount: number }>> {
@@ -32,19 +24,10 @@ export class PayableInstallmentCalculator {
       return new Map();
     }
 
-    const nextInstallments = await this.prisma.payableInstallment.findMany({
-      where: {
-        payableId: { in: payableIds },
-        status: { in: [PayableStatus.PENDING, PayableStatus.PARTIAL] },
-      },
-      select: {
-        payableId: true,
-        dueDate: true,
-        amount: true,
-        paidAmount: true,
-      },
-      orderBy: { dueDate: 'asc' },
-    });
+    const nextInstallments =
+      await this.payableInstallmentsRepository.findUnpaidByPayableIds(
+        payableIds
+      );
 
     const result = new Map<
       string,
@@ -66,20 +49,13 @@ export class PayableInstallmentCalculator {
     return result;
   }
 
-  /**
-   * Busca informações da próxima parcela não paga para uma conta específica
-   */
   async findNextUnpaidInstallment(
     payableId: string
   ): Promise<{ dueDate: string; remainingAmount: number } | null> {
-    const installment = await this.prisma.payableInstallment.findFirst({
-      where: {
-        payableId,
-        status: { in: [PayableStatus.PENDING, PayableStatus.PARTIAL] },
-      },
-      orderBy: { dueDate: 'asc' },
-      select: { dueDate: true, amount: true, paidAmount: true },
-    });
+    const installment =
+      await this.payableInstallmentsRepository.findFirstUnpaidByPayableId(
+        payableId
+      );
 
     if (!installment) {
       return null;

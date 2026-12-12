@@ -1,10 +1,14 @@
 import {
-  Injectable,
   BadRequestException,
+  Injectable,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import {
+  PayableInstallmentsRepository,
+  ReceivableInstallmentsRepository,
+  TransactionContext,
+} from '../../../infrastructure/database';
 import { MONEY_COMPARISON_THRESHOLD } from '../../../shared/constants';
 
 interface AllocationDto {
@@ -25,13 +29,15 @@ interface OverpaymentAllocationIssue {
 }
 
 /**
- * Serviço de domínio para validar alocações de pagamentos
+ * Serviço de domínio para validar alocações de pagamentos contra parcelas da organização.
  */
 @Injectable()
 export class PaymentAllocationsValidator {
-  /**
-   * Valida se o total das alocações corresponde ao valor do pagamento
-   */
+  constructor(
+    private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
+    private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository
+  ) {}
+
   validateAllocationsSum(
     allocations: AllocationDto[],
     paymentAmount: number
@@ -46,9 +52,6 @@ export class PaymentAllocationsValidator {
     }
   }
 
-  /**
-   * Valida se cada alocação tem exatamente uma parcela associada
-   */
   validateAllocationTargets(allocations: AllocationDto[]): void {
     for (const allocation of allocations) {
       const hasPayable = !!allocation.payableInstallmentId;
@@ -68,26 +71,22 @@ export class PaymentAllocationsValidator {
     }
   }
 
-  /**
-   * Valida se as parcelas existem e pertencem à organização
-   */
   async validateInstallmentsExist(
-    tx: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     organizationId: string,
     allocations: AllocationDto[]
   ): Promise<void> {
-    // Validar parcelas de payable
     const payableInstallmentIds = allocations
       .filter(a => a.payableInstallmentId)
       .map(a => a.payableInstallmentId!);
 
     if (payableInstallmentIds.length > 0) {
-      const payableInstallments = await tx.payableInstallment.findMany({
-        where: {
-          id: { in: payableInstallmentIds },
-          payable: { organizationId },
-        },
-      });
+      const payableInstallments =
+        await this.payableInstallmentsRepository.findByIdsInOrganization(
+          payableInstallmentIds,
+          organizationId,
+          tx
+        );
 
       if (payableInstallments.length !== payableInstallmentIds.length) {
         throw new NotFoundException(
@@ -96,18 +95,17 @@ export class PaymentAllocationsValidator {
       }
     }
 
-    // Validar parcelas de receivable
     const receivableInstallmentIds = allocations
       .filter(a => a.receivableInstallmentId)
       .map(a => a.receivableInstallmentId!);
 
     if (receivableInstallmentIds.length > 0) {
-      const receivableInstallments = await tx.receivableInstallment.findMany({
-        where: {
-          id: { in: receivableInstallmentIds },
-          receivable: { organizationId },
-        },
-      });
+      const receivableInstallments =
+        await this.receivableInstallmentsRepository.findByIdsInOrganization(
+          receivableInstallmentIds,
+          organizationId,
+          tx
+        );
 
       if (receivableInstallments.length !== receivableInstallmentIds.length) {
         throw new NotFoundException(
@@ -122,7 +120,7 @@ export class PaymentAllocationsValidator {
    * Quando confirmOverpayment=false, lança erro para solicitar confirmação no frontend.
    */
   async validateOverpaymentAndGetIssues(
-    tx: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     organizationId: string,
     allocations: AllocationDto[],
     confirmOverpayment = false
@@ -137,37 +135,18 @@ export class PaymentAllocationsValidator {
       .filter(a => a.receivableInstallmentId)
       .map(a => a.receivableInstallmentId!);
 
-    const payableInstallments =
-      payableInstallmentIds.length > 0
-        ? await tx.payableInstallment.findMany({
-            where: {
-              id: { in: payableInstallmentIds },
-              payable: { organizationId },
-            },
-            select: {
-              id: true,
-              installmentNumber: true,
-              amount: true,
-              paidAmount: true,
-            },
-          })
-        : [];
-
-    const receivableInstallments =
-      receivableInstallmentIds.length > 0
-        ? await tx.receivableInstallment.findMany({
-            where: {
-              id: { in: receivableInstallmentIds },
-              receivable: { organizationId },
-            },
-            select: {
-              id: true,
-              installmentNumber: true,
-              amount: true,
-              receivedAmount: true,
-            },
-          })
-        : [];
+    const [payableInstallments, receivableInstallments] = await Promise.all([
+      this.payableInstallmentsRepository.findByIdsInOrganization(
+        payableInstallmentIds,
+        organizationId,
+        tx
+      ),
+      this.receivableInstallmentsRepository.findByIdsInOrganization(
+        receivableInstallmentIds,
+        organizationId,
+        tx
+      ),
+    ]);
 
     const payableMap = new Map(
       payableInstallments.map(inst => [inst.id, inst])

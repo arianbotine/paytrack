@@ -1,175 +1,88 @@
-import { NotFoundException, ConflictException } from '@nestjs/common';
-import { PrismaService } from '../../infrastructure/database/prisma.service';
-import { PrismaErrorHandler } from '../../shared/utils/prisma-error-handler';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { TenantEntityRepository } from '../../infrastructure/database';
 
 /**
- * Base service with common CRUD operations
- * Reduces code duplication across entity services
- *
- * @template TModel - Prisma model type
- * @template TCreateDto - DTO for create operation
- * @template TUpdateDto - DTO for update operation
+ * Serviço base com operações CRUD multi-tenant delegadas a um `TenantEntityRepository`.
  */
-export abstract class BaseEntityService<TModel, TCreateDto, TUpdateDto> {
+export abstract class BaseEntityService<
+  TModel,
+  TCreateDto extends object,
+  TUpdateDto extends object,
+> {
   constructor(
-    protected readonly prisma: PrismaService,
-    private readonly modelName: string,
-    private readonly modelDelegate: any,
+    protected readonly repository: TenantEntityRepository<
+      TModel,
+      TCreateDto,
+      TUpdateDto
+    >,
     private readonly entityDisplayName: string
   ) {}
 
-  /**
-   * Find all entities for an organization
-   * Optionally include inactive entities
-   */
   async findAll(
     organizationId: string,
     includeInactive = false
   ): Promise<TModel[]> {
-    try {
-      const where: any = { organizationId };
-
-      if (!includeInactive && this.hasIsActiveField()) {
-        where.isActive = true;
-      }
-
-      return await this.modelDelegate.findMany({
-        where,
-        orderBy: this.getDefaultOrderBy(),
-      });
-    } catch (error) {
-      PrismaErrorHandler.handleError(error, this.entityDisplayName);
-    }
+    return this.repository.findAll(organizationId, includeInactive);
   }
 
-  /**
-   * Find one entity by ID and organization
-   */
   async findOne(id: string, organizationId: string): Promise<TModel> {
-    try {
-      const entity = await this.modelDelegate.findFirst({
-        where: { id, organizationId },
-      });
+    const entity = await this.repository.findById(id, organizationId);
 
-      if (!entity) {
-        throw new NotFoundException(
-          `${this.entityDisplayName} não encontrado(a)`
-        );
-      }
-
-      return entity;
-    } catch (error) {
-      PrismaErrorHandler.handleError(error, this.entityDisplayName);
+    if (!entity) {
+      throw new NotFoundException(`${this.entityDisplayName} não encontrado(a)`);
     }
+
+    return entity;
   }
 
-  /**
-   * Create a new entity
-   */
   async create(organizationId: string, createDto: TCreateDto): Promise<TModel> {
-    try {
-      await this.checkUniqueConstraints(organizationId, createDto);
+    await this.checkUniqueConstraints(organizationId, createDto);
 
-      return await this.modelDelegate.create({
-        data: {
-          organizationId,
-          ...createDto,
-        },
-      });
-    } catch (error) {
-      PrismaErrorHandler.handleError(error, this.entityDisplayName);
-    }
+    return this.repository.create(organizationId, createDto);
   }
 
-  /**
-   * Update an existing entity
-   */
   async update(
     id: string,
     organizationId: string,
     updateDto: TUpdateDto
   ): Promise<TModel> {
-    try {
-      await this.findOne(id, organizationId);
+    await this.findOne(id, organizationId);
+    await this.checkUniqueConstraints(organizationId, updateDto, id);
 
-      await this.checkUniqueConstraints(organizationId, updateDto, id);
-
-      return await this.modelDelegate.update({
-        where: { id },
-        data: updateDto,
-      });
-    } catch (error) {
-      PrismaErrorHandler.handleError(error, this.entityDisplayName);
-    }
+    return this.repository.update(id, organizationId, updateDto);
   }
 
-  /**
-   * Remove an entity (soft or hard delete based on usage)
-   */
   async remove(id: string, organizationId: string): Promise<TModel> {
-    try {
-      const entity = await this.findOne(id, organizationId);
+    const entity = await this.findOne(id, organizationId);
+    const isInUse = await this.checkIfInUse(id, organizationId);
 
-      const isInUse = await this.checkIfInUse(id);
-
-      if (isInUse) {
-        if (this.hasIsActiveField()) {
-          // Soft delete: marca como inativo
-          return await this.modelDelegate.update({
-            where: { id },
-            data: { isActive: false },
-          });
-        } else {
-          // Entidade não suporta soft delete, bloquear exclusão
-          throw new ConflictException(
-            `${this.entityDisplayName} não pode ser excluído(a) pois está em uso`
-          );
-        }
+    if (isInUse) {
+      if (this.repository.supportsSoftDelete) {
+        return this.repository.softDelete(id, organizationId);
       }
 
-      await this.modelDelegate.delete({ where: { id } });
-      return entity;
-    } catch (error) {
-      PrismaErrorHandler.handleError(error, this.entityDisplayName);
+      throw new ConflictException(
+        `${this.entityDisplayName} não pode ser excluído(a) pois está em uso`
+      );
     }
+
+    await this.repository.delete(id, organizationId);
+    return entity;
   }
 
-  /**
-   * Override this to check if entity is in use (for soft delete logic).
-   * This base implementation returns false - subclasses should override to implement their own logic.
-   */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  protected async checkIfInUse(id: string): Promise<boolean> {
+  protected async checkIfInUse(
+    id: string,
+    organizationId: string
+  ): Promise<boolean> {
     return false;
   }
 
-  /**
-   * Override this to check unique constraints before create/update.
-   * This base implementation does nothing - subclasses should implement their own validation logic.
-   */
   /* eslint-disable @typescript-eslint/no-unused-vars */
   protected async checkUniqueConstraints(
     organizationId: string,
     dto: Partial<TCreateDto | TUpdateDto>,
     excludeId?: string
-  ): Promise<void> {
-    // Implementation should be provided by subclasses
-  }
+  ): Promise<void> {}
   /* eslint-enable @typescript-eslint/no-unused-vars */
-
-  /**
-   * Override this to customize default ordering
-   */
-  protected getDefaultOrderBy(): any {
-    return { createdAt: 'desc' };
-  }
-
-  /**
-   * Check if model has isActive field
-   */
-  private hasIsActiveField(): boolean {
-    return ['vendor', 'customer', 'category', 'user', 'organization'].includes(
-      this.modelName.toLowerCase()
-    );
-  }
 }

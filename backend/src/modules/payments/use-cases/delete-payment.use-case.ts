@@ -1,32 +1,30 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { PaymentsRepository } from '../repositories';
+import {
+  PaymentsRepository,
+  TransactionManager,
+} from '../../../infrastructure/database';
 import { InstallmentBalanceManager } from '../domain';
 
-/**
- * Use Case: Deletar um pagamento
- * Responsabilidade: reverter alocações e remover pagamento
- */
 @Injectable()
 export class DeletePaymentUseCase {
   constructor(
     private readonly paymentsRepository: PaymentsRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly balanceManager: InstallmentBalanceManager
   ) {}
 
   async execute(id: string, organizationId: string) {
-    const result = await this.paymentsRepository.transaction(async tx => {
-      const payment = await tx.payment.findFirst({
-        where: { id, organizationId },
-        include: {
-          allocations: true,
-        },
-      });
+    return this.transactionManager.run(async tx => {
+      const payment = await this.paymentsRepository.findByIdWithAllocations(
+        id,
+        organizationId,
+        tx
+      );
 
       if (!payment) {
         throw new NotFoundException('Pagamento não encontrado');
       }
 
-      // Reverter alocações
       for (const allocation of payment.allocations) {
         if (allocation.payableInstallmentId) {
           await this.balanceManager.reversePayableInstallmentBalance(
@@ -43,12 +41,9 @@ export class DeletePaymentUseCase {
         }
       }
 
-      // Deletar pagamento
-      await tx.payment.delete({ where: { id } });
+      await this.paymentsRepository.delete(id, tx);
 
       return payment;
     });
-
-    return result;
   }
 }

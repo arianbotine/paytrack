@@ -1,18 +1,19 @@
 import { randomUUID } from 'crypto';
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
-  BadRequestException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
-  CreateInstallmentItemDto,
-  AffectedInstallmentCapacity,
-} from '../dto/payable.dto';
-import {
-  PayablesRepository,
+  PayableInstallmentItemsRepository,
   PayableInstallmentsRepository,
-} from '../repositories';
+  TransactionManager,
+} from '../../../infrastructure/database';
+import {
+  AffectedInstallmentCapacity,
+  CreateInstallmentItemDto,
+} from '../dto/payable.dto';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 import { InstallmentItemHelpersService } from '../services/installment-item-helpers.service';
 import { ListPayableInstallmentItemsUseCase } from './list-payable-installment-items.use-case';
@@ -20,8 +21,9 @@ import { ListPayableInstallmentItemsUseCase } from './list-payable-installment-i
 @Injectable()
 export class CreatePayableInstallmentItemUseCase {
   constructor(
-    private readonly payablesRepository: PayablesRepository,
     private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
+    private readonly payableInstallmentItemsRepository: PayableInstallmentItemsRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly helpers: InstallmentItemHelpersService,
     private readonly listPayableInstallmentItemsUseCase: ListPayableInstallmentItemsUseCase
   ) {}
@@ -74,8 +76,6 @@ export class CreatePayableInstallmentItemUseCase {
     );
   }
 
-  // ─── Single-installment path (original behaviour) ────────────────────────
-
   private async createSingleItem(
     payableId: string,
     installmentId: string,
@@ -86,9 +86,9 @@ export class CreatePayableInstallmentItemUseCase {
     categoryId: string | null,
     sortOrder?: number
   ) {
-    await this.payablesRepository.transaction(async prisma => {
+    await this.transactionManager.run(async tx => {
       const installment = await this.helpers.ensureInstallmentExists(
-        prisma,
+        tx,
         payableId,
         installmentId,
         organizationId
@@ -97,13 +97,13 @@ export class CreatePayableInstallmentItemUseCase {
       const resolvedOrgId = installment.organizationId;
 
       await this.helpers.ensureTagsBelongToOrganization(
-        prisma,
+        tx,
         resolvedOrgId,
         tagIds
       );
 
       const currentTotal = await this.helpers.getItemsTotal(
-        prisma,
+        tx,
         installmentId,
         resolvedOrgId
       );
@@ -119,35 +119,29 @@ export class CreatePayableInstallmentItemUseCase {
 
       const order =
         sortOrder ??
-        (await this.helpers.getNextSortOrder(
-          prisma,
-          installmentId,
-          resolvedOrgId
-        ));
+        (await this.helpers.getNextSortOrder(tx, installmentId, resolvedOrgId));
 
-      const createdItem = await prisma.payableInstallmentItem.create({
-        data: {
+      const createdItem = await this.payableInstallmentItemsRepository.create(
+        {
           organizationId: resolvedOrgId,
           payableInstallmentId: installmentId,
           description,
           amount: MoneyUtils.toDecimal(amount),
           sortOrder: order,
-          ...(categoryId !== null && { categoryId }),
+          categoryId,
         },
-      });
+        tx
+      );
 
       if (tagIds.length > 0) {
-        await prisma.payableInstallmentItemTag.createMany({
-          data: tagIds.map(tagId => ({
-            payableInstallmentItemId: createdItem.id,
-            tagId,
-          })),
-        });
+        await this.payableInstallmentItemsRepository.attachTags(
+          createdItem.id,
+          tagIds,
+          tx
+        );
       }
     });
   }
-
-  // ─── Multi-installment (split) path ──────────────────────────────────────
 
   private async createSplitItems(
     payableId: string,
@@ -160,22 +154,11 @@ export class CreatePayableInstallmentItemUseCase {
     splitCount: number,
     forceAdjust: boolean
   ) {
-    // 1. Load current installment to get installmentNumber and orgId
     const currentInstallment =
-      await this.payableInstallmentsRepository.findFirst(
-        {
-          id: installmentId,
-          payableId,
-          ...(organizationId ? { organizationId } : {}),
-        },
-        {
-          select: {
-            id: true,
-            installmentNumber: true,
-            amount: true,
-            organizationId: true,
-          },
-        }
+      await this.payableInstallmentsRepository.findByIdForPayable(
+        installmentId,
+        payableId,
+        organizationId
       );
 
     if (!currentInstallment) {
@@ -185,21 +168,17 @@ export class CreatePayableInstallmentItemUseCase {
     const resolvedOrgId = currentInstallment.organizationId;
     const currentNumber = currentInstallment.installmentNumber;
 
-    // 2. Load all installments of this payable to find targets
-    const allInstallments = await this.payableInstallmentsRepository.findMany(
-      { payableId, organizationId: resolvedOrgId },
-      {
-        orderBy: [{ installmentNumber: 'asc' }],
-      }
-    );
+    const allInstallments =
+      await this.payableInstallmentsRepository.findByPayableId(payableId, {
+        organizationId: resolvedOrgId,
+        orderBy: 'installmentNumber',
+      });
 
-    // 3. Determine target installment numbers
     const targetNumbers: number[] = [];
     for (let i = 0; i < splitCount; i++) {
       targetNumbers.push(currentNumber + i);
     }
 
-    // 4. Verify all target installments exist
     const installmentByNumber = new Map(
       allInstallments.map(inst => [inst.installmentNumber, inst])
     );
@@ -215,7 +194,6 @@ export class CreatePayableInstallmentItemUseCase {
       });
     }
 
-    // 5. Calculate split amounts (floor for N-1 installments, remainder to first)
     const baseAmount = Math.floor((totalAmount * 100) / splitCount) / 100;
     const remainderAmount = this.helpers.roundMoney(
       totalAmount - baseAmount * (splitCount - 1)
@@ -225,10 +203,9 @@ export class CreatePayableInstallmentItemUseCase {
       idx === 0 ? remainderAmount : baseAmount
     );
 
-    // 6. Check capacity for each target installment (inside a transaction)
-    await this.payablesRepository.transaction(async prisma => {
+    await this.transactionManager.run(async tx => {
       await this.helpers.ensureTagsBelongToOrganization(
-        prisma,
+        tx,
         resolvedOrgId,
         tagIds
       );
@@ -241,7 +218,7 @@ export class CreatePayableInstallmentItemUseCase {
         const splitAmt = splitAmounts[idx];
 
         const currentTotal = await this.helpers.getItemsTotal(
-          prisma,
+          tx,
           targetInst.id,
           resolvedOrgId
         );
@@ -270,7 +247,6 @@ export class CreatePayableInstallmentItemUseCase {
         });
       }
 
-      // 7. Block if any affected installment is fully paid
       if (affectedInstallments.length > 0) {
         const paidAffected = affectedInstallments.filter(a => {
           const inst = installmentByNumber.get(a.installmentNumber)!;
@@ -288,26 +264,25 @@ export class CreatePayableInstallmentItemUseCase {
         }
       }
 
-      // 8. Adjust installment amounts if forced
       if (affectedInstallments.length > 0 && forceAdjust) {
         for (const affected of affectedInstallments) {
           const targetInst = installmentByNumber.get(
             affected.installmentNumber
           )!;
-          await prisma.payableInstallment.update({
-            where: { id: targetInst.id },
-            data: {
+          await this.payableInstallmentsRepository.update(
+            targetInst.id,
+            {
               amount: MoneyUtils.toDecimal(
                 this.helpers.roundMoney(
                   Number(targetInst.amount) + affected.adjustmentNeeded
                 )
               ),
             },
-          });
+            tx
+          );
         }
       }
 
-      // 8. Create one item per target installment
       const splitGroupId = randomUUID();
 
       for (let idx = 0; idx < targetNumbers.length; idx++) {
@@ -316,13 +291,13 @@ export class CreatePayableInstallmentItemUseCase {
         const splitAmt = splitAmounts[idx];
 
         const sortOrder = await this.helpers.getNextSortOrder(
-          prisma,
+          tx,
           targetInst.id,
           resolvedOrgId
         );
 
-        const createdItem = await prisma.payableInstallmentItem.create({
-          data: {
+        const createdItem = await this.payableInstallmentItemsRepository.create(
+          {
             organizationId: resolvedOrgId,
             payableInstallmentId: targetInst.id,
             description,
@@ -331,17 +306,17 @@ export class CreatePayableInstallmentItemUseCase {
             splitIndex: idx + 1,
             splitTotal: splitCount,
             splitGroupId,
-            ...(categoryId !== null && { categoryId }),
+            categoryId,
           },
-        });
+          tx
+        );
 
         if (tagIds.length > 0) {
-          await prisma.payableInstallmentItemTag.createMany({
-            data: tagIds.map(tagId => ({
-              payableInstallmentItemId: createdItem.id,
-              tagId,
-            })),
-          });
+          await this.payableInstallmentItemsRepository.attachTags(
+            createdItem.id,
+            tagIds,
+            tx
+          );
         }
       }
     });

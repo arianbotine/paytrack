@@ -18,12 +18,9 @@ import {
   LinearProgress,
   Card,
   CardHeader,
-  CardContent,
-  CardActions,
   Accordion,
   AccordionSummary,
   AccordionDetails,
-  Divider,
   useMediaQuery,
   useTheme,
   TextField,
@@ -44,9 +41,14 @@ import {
 } from '@mui/icons-material';
 import { motion, AnimatePresence } from 'framer-motion';
 import { StatusChip } from '../../../shared/components/StatusChip';
-import { TableSkeleton } from '../../../shared/components/TableSkeleton';
+import {
+  TableSkeleton,
+  MobileAccountCardsSkeleton,
+} from '../../../shared/components/TableSkeleton';
 import { EmptyState } from '../../../shared/components/EmptyState';
 import { CurrencyField } from '../../../shared/components/CurrencyField';
+import { MobileInstallmentCard } from '../../../shared/components/MobileInstallmentCard';
+import { MobileAccountCardActions } from '../../../shared/components/MobileAccountCardActions';
 import { formatLocalDate } from '../../../shared/utils/dateUtils';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
 import { computeInstallmentProgress } from '../../../shared/utils/installmentUtils';
@@ -84,6 +86,14 @@ interface ReceivablesTableProps {
 }
 
 const MotionTableRow = motion.create(TableRow);
+
+function getNextOpenInstallment(
+  installments: ReceivableInstallment[]
+): ReceivableInstallment | undefined {
+  return [...installments]
+    .sort((a, b) => a.installmentNumber - b.installmentNumber)
+    .find(installment => installment.status !== 'PAID');
+}
 
 export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
   receivables,
@@ -156,7 +166,7 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
 
   const handleStartEdit = (installment: ReceivableInstallment) => {
     setEditingInstallment(installment.id);
-    setEditAmount(null);
+    setEditAmount(installment.amount);
   };
 
   const handleCancelEdit = () => {
@@ -210,22 +220,11 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
 
   return (
     <Box>
-      {/* Mobile View - Cards com Accordion */}
       {isMobile && (
         <Box>
           {(() => {
             if (isLoading) {
-              return (
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  {new Array(3).fill(null).map((_, i) => (
-                    <Card key={`loading-card-${i}`}>
-                      <CardContent>
-                        <Typography variant="h6">Carregando...</Typography>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </Box>
-              );
+              return <MobileAccountCardsSkeleton />;
             }
             if (filteredAccounts.length === 0) {
               return (
@@ -246,6 +245,11 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                     const progress = hasInstallments(account)
                       ? computeInstallmentProgress(installments)
                       : null;
+                    const nextOpenInstallment =
+                      getNextOpenInstallment(installments);
+                    const hasOverdueInstallment = installments.some(
+                      inst => inst.isOverdue && inst.status !== 'PAID'
+                    );
 
                     return (
                       <motion.div
@@ -257,11 +261,12 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                       >
                         <Card>
                           <CardHeader
+                            sx={{ pb: 1 }}
                             title={
                               <Box>
                                 <Typography
                                   variant="subtitle1"
-                                  fontWeight="medium"
+                                  fontWeight={600}
                                 >
                                   {account.customer.name}
                                 </Typography>
@@ -269,42 +274,53 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                             }
                             subheader={
                               <Box sx={{ mt: 1 }}>
-                                <Box
-                                  sx={{
-                                    display: 'flex',
-                                    gap: 1,
-                                    alignItems: 'center',
-                                    flexWrap: 'wrap',
-                                  }}
-                                >
-                                  {account.category && (
-                                    <Chip
-                                      label={account.category.name}
-                                      size="small"
-                                      sx={{
-                                        bgcolor: account.category.color,
-                                        color: 'white',
-                                        fontWeight: 500,
-                                      }}
-                                    />
-                                  )}
-                                  {account.tags.map(({ tag }) => (
-                                    <Chip
-                                      key={tag.id}
-                                      label={tag.name}
-                                      size="small"
-                                      variant="outlined"
-                                      sx={{
-                                        borderColor: tag.color,
-                                        color: tag.color,
-                                      }}
-                                    />
-                                  ))}
-                                </Box>
+                                {(account.category ||
+                                  account.tags.length > 0) && (
+                                  <Box
+                                    sx={{
+                                      display: 'flex',
+                                      gap: 0.75,
+                                      alignItems: 'center',
+                                      flexWrap: 'wrap',
+                                    }}
+                                  >
+                                    {account.category && (
+                                      <Chip
+                                        label={account.category.name}
+                                        size="small"
+                                        sx={{
+                                          bgcolor: account.category.color,
+                                          color: 'white',
+                                          fontWeight: 500,
+                                        }}
+                                      />
+                                    )}
+                                    {account.tags.map(({ tag }) => (
+                                      <Chip
+                                        key={tag.id}
+                                        label={tag.name}
+                                        size="small"
+                                        variant="outlined"
+                                        sx={{
+                                          borderColor: tag.color,
+                                          color: tag.color,
+                                        }}
+                                      />
+                                    ))}
+                                  </Box>
+                                )}
                                 <Typography
                                   variant="body2"
-                                  color="text.secondary"
-                                  sx={{ mt: 1 }}
+                                  color={
+                                    hasOverdueInstallment
+                                      ? 'error.main'
+                                      : 'text.secondary'
+                                  }
+                                  fontWeight={hasOverdueInstallment ? 500 : 400}
+                                  sx={{
+                                    mt: 1,
+                                    fontVariantNumeric: 'tabular-nums',
+                                  }}
                                 >
                                   Vencimento:{' '}
                                   {account.nextUnpaidDueDate
@@ -314,16 +330,24 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                                 <Box
                                   sx={{
                                     display: 'flex',
+                                    justifyContent: 'space-between',
                                     gap: 1,
                                     mt: 1,
                                     alignItems: 'center',
+                                    flexWrap: 'wrap',
                                   }}
                                 >
                                   {account.nextUnpaidAmount !== null &&
                                   account.nextUnpaidAmount !==
                                     account.amount ? (
                                     <Box>
-                                      <Typography variant="h6" color="primary">
+                                      <Typography
+                                        variant="h6"
+                                        color="primary"
+                                        sx={{
+                                          fontVariantNumeric: 'tabular-nums',
+                                        }}
+                                      >
                                         {formatCurrency(
                                           account.nextUnpaidAmount
                                         )}
@@ -335,20 +359,31 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                                           display: 'block',
                                           mt: -0.5,
                                           fontWeight: 500,
+                                          fontVariantNumeric: 'tabular-nums',
                                         }}
                                       >
                                         Total: {formatCurrency(account.amount)}
                                       </Typography>
                                     </Box>
                                   ) : (
-                                    <Typography variant="h6" color="primary">
+                                    <Typography
+                                      variant="h6"
+                                      color="primary"
+                                      sx={{
+                                        fontVariantNumeric: 'tabular-nums',
+                                      }}
+                                    >
                                       {formatCurrency(account.amount)}
                                     </Typography>
                                   )}
-                                  <StatusChip status={account.status} />
+                                  <StatusChip
+                                    status={account.status}
+                                    type="receivable"
+                                    isOverdue={hasOverdueInstallment}
+                                  />
                                 </Box>
                                 {hasInstallments(account) && progress && (
-                                  <Box sx={{ mt: 2 }}>
+                                  <Box sx={{ mt: 1.5 }}>
                                     <Box
                                       sx={{
                                         display: 'flex',
@@ -359,12 +394,19 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                                       <Typography
                                         variant="caption"
                                         color="text.secondary"
+                                        sx={{
+                                          fontVariantNumeric: 'tabular-nums',
+                                        }}
                                       >
-                                        parcelas recebidas
+                                        {progress.paidCount}/
+                                        {progress.totalCount} parcelas recebidas
                                       </Typography>
                                       <Typography
                                         variant="caption"
                                         color="text.secondary"
+                                        sx={{
+                                          fontVariantNumeric: 'tabular-nums',
+                                        }}
                                       >
                                         {progress.percentage}%
                                       </Typography>
@@ -379,341 +421,106 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                               </Box>
                             }
                           />
-                          {account.tags.length > 0 && (
-                            <CardContent sx={{ pt: 0 }}>
-                              <Box
-                                sx={{
-                                  display: 'flex',
-                                  gap: 0.5,
-                                  flexWrap: 'wrap',
-                                }}
-                              >
-                                {account.tags.map(({ tag }) => (
-                                  <Chip
-                                    key={tag.id}
-                                    label={tag.name}
-                                    size="small"
-                                    sx={{
-                                      height: 20,
-                                      fontSize: '0.7rem',
-                                      backgroundColor: tag.color || '#e0e0e0',
-                                      color: '#fff',
-                                    }}
-                                  />
-                                ))}
-                              </Box>
-                            </CardContent>
-                          )}
-                          <CardActions
-                            sx={{ justifyContent: 'flex-end', gap: 0.5 }}
-                          >
-                            <Tooltip title="Editar">
-                              <IconButton
-                                size="small"
-                                color="primary"
-                                onClick={() => onEdit(account)}
-                              >
-                                <EditIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            {onViewPayments && account.receivedAmount > 0 && (
-                              <Tooltip title="Ver pagamentos">
-                                <IconButton
-                                  size="small"
-                                  color="info"
-                                  onClick={() => onViewPayments(account)}
-                                >
-                                  <HistoryIcon fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-                            )}
-                            {!hasInstallments(account) ||
-                            account.installments?.length === 1 ? (
-                              <Tooltip title="Registrar recebimento">
-                                <span>
-                                  <IconButton
-                                    size="small"
-                                    color="success"
-                                    onClick={() => {
-                                      if (account.installments?.length === 1) {
-                                        onPayment(account.installments[0]);
-                                      } else {
-                                        onPayment(account);
-                                      }
-                                    }}
-                                    disabled={account.status === 'PAID'}
-                                  >
-                                    <PaymentIcon fontSize="small" />
-                                  </IconButton>
-                                </span>
-                              </Tooltip>
-                            ) : null}
-                            <Tooltip title="Excluir">
-                              <span>
-                                <IconButton
-                                  size="small"
-                                  color="error"
-                                  onClick={() => onDelete(account)}
-                                >
-                                  <DeleteIcon fontSize="small" />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
-                          </CardActions>
 
-                          {/* Accordion de Parcelas */}
+                          <MobileAccountCardActions
+                            accountType="receivable"
+                            entityName={account.customer.name}
+                            accountStatus={account.status}
+                            settledAmount={account.receivedAmount}
+                            totalInstallments={installments.length}
+                            nextOpenInstallmentNumber={
+                              nextOpenInstallment?.installmentNumber
+                            }
+                            onPrimaryPayment={
+                              nextOpenInstallment
+                                ? () => onPayment(nextOpenInstallment)
+                                : account.status !== 'PAID'
+                                  ? () => onPayment(account)
+                                  : undefined
+                            }
+                            onEdit={() => onEdit(account)}
+                            onViewPayments={
+                              onViewPayments
+                                ? () => onViewPayments(account)
+                                : undefined
+                            }
+                            onDelete={() => onDelete(account)}
+                          />
+
                           {hasInstallments(account) && (
                             <Accordion disableGutters elevation={0}>
-                              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                                <Typography variant="body2" fontWeight="medium">
+                              <AccordionSummary
+                                expandIcon={<ExpandMoreIcon />}
+                                sx={{ minHeight: 48 }}
+                              >
+                                <Typography variant="body2" fontWeight={600}>
                                   Ver Parcelas ({installments.length})
                                 </Typography>
                               </AccordionSummary>
-                              <AccordionDetails>
+                              <AccordionDetails
+                                sx={{
+                                  px: { xs: 1.5, sm: 2 },
+                                  pt: 0.5,
+                                  pb: 1.5,
+                                }}
+                              >
                                 {onAppendInstallments &&
                                   hasOpenInstallment(account) && (
                                     <Button
                                       size="small"
+                                      variant="outlined"
                                       startIcon={<AddIcon />}
                                       onClick={() =>
                                         onAppendInstallments(account)
                                       }
-                                      sx={{ mb: 1 }}
+                                      sx={{ mb: 1.5, minHeight: 40 }}
+                                      fullWidth
                                     >
                                       Adicionar parcelas
                                     </Button>
                                   )}
-                                {installments.map((installment, idx) => (
-                                  <Box key={installment.id}>
-                                    {idx > 0 && <Divider sx={{ my: 1 }} />}
-                                    <Box
-                                      sx={{
-                                        display: 'flex',
-                                        justifyContent: 'space-between',
-                                        alignItems: 'flex-start',
-                                      }}
-                                    >
-                                      <Box sx={{ flex: 1 }}>
-                                        <Box
-                                          sx={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 1,
-                                            mb: 0.5,
-                                          }}
-                                        >
-                                          <Typography
-                                            variant="body2"
-                                            fontWeight="bold"
-                                            color={getInstallmentTextColor(
-                                              installment.installmentNumber,
-                                              installments.length
-                                            )}
-                                          >
-                                            {installment.installmentNumber ===
-                                              1 && '🏁 '}
-                                            {installment.installmentNumber ===
-                                              installments.length && '🎯 '}
-                                            Parcela{' '}
-                                            {installment.installmentNumber}/
-                                            {installments.length}
-                                          </Typography>
-                                          {installment.installmentNumber ===
-                                            1 && (
-                                            <Chip
-                                              label="Primeira"
-                                              size="small"
-                                              color="primary"
-                                              variant="outlined"
-                                              sx={{
-                                                fontSize: '0.7rem',
-                                                height: '18px',
-                                              }}
-                                            />
-                                          )}
-                                          {installment.installmentNumber ===
-                                            installments.length && (
-                                            <Chip
-                                              label="Última"
-                                              size="small"
-                                              color="success"
-                                              variant="outlined"
-                                              sx={{
-                                                fontSize: '0.7rem',
-                                                height: '18px',
-                                              }}
-                                            />
-                                          )}
-                                        </Box>
-                                        <Box
-                                          sx={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 0.5,
-                                            mt: 0.5,
-                                          }}
-                                        >
-                                          <Typography
-                                            variant="caption"
-                                            color="text.secondary"
-                                          >
-                                            {formatLocalDate(
-                                              installment.dueDate
-                                            )}
-                                          </Typography>
-                                          {installment.isOverdue &&
-                                            installment.status !== 'PAID' && (
-                                              <Chip
-                                                label="Vencido"
-                                                size="small"
-                                                color="error"
-                                                sx={{
-                                                  height: 16,
-                                                  fontSize: '0.6rem',
-                                                  fontWeight: 600,
-                                                  animation:
-                                                    'pulse 2s ease-in-out infinite',
-                                                  '@keyframes pulse': {
-                                                    '0%, 100%': { opacity: 1 },
-                                                    '50%': { opacity: 0.7 },
-                                                  },
-                                                }}
-                                              />
-                                            )}
-                                        </Box>
-                                        <Typography
-                                          variant="caption"
-                                          color="text.secondary"
-                                        >
-                                          {editingInstallment ===
-                                          installment.id ? (
-                                            <CurrencyField
-                                              size="small"
-                                              value={editAmount}
-                                              onChange={setEditAmount}
-                                              sx={{
-                                                width: '140px',
-                                                display: 'inline-flex',
-                                                verticalAlign: 'middle',
-                                                '& input': {
-                                                  fontSize: '0.75rem',
-                                                  padding: '4px 8px',
-                                                },
-                                              }}
-                                              autoFocus
-                                            />
-                                          ) : (
-                                            formatCurrency(installment.amount)
-                                          )}
-                                        </Typography>
-                                        <Box sx={{ mt: 0.5 }}>
-                                          <StatusChip
-                                            status={installment.status}
-                                          />
-                                        </Box>
-                                      </Box>
-                                      <Box sx={{ display: 'flex', gap: 0.5 }}>
-                                        {onViewPayments &&
-                                          installment.receivedAmount > 0 && (
-                                            <Tooltip title="Ver pagamentos">
-                                              <IconButton
-                                                size="small"
-                                                color="info"
-                                                onClick={() =>
-                                                  onViewPayments(account)
-                                                }
-                                              >
-                                                <HistoryIcon fontSize="small" />
-                                              </IconButton>
-                                            </Tooltip>
-                                          )}
-                                        {editingInstallment ===
-                                        installment.id ? (
-                                          <>
-                                            <Tooltip title="Salvar">
-                                              <IconButton
-                                                size="small"
-                                                color="success"
-                                                onClick={() =>
-                                                  handleSaveEdit(
-                                                    account,
-                                                    installment
-                                                  )
-                                                }
-                                              >
-                                                <CheckIcon fontSize="small" />
-                                              </IconButton>
-                                            </Tooltip>
-                                            <Tooltip title="Cancelar">
-                                              <IconButton
-                                                size="small"
-                                                color="error"
-                                                onClick={handleCancelEdit}
-                                              >
-                                                <CloseIcon fontSize="small" />
-                                              </IconButton>
-                                            </Tooltip>
-                                          </>
-                                        ) : (
-                                          <>
-                                            {onUpdateInstallment &&
-                                              installment.status ===
-                                                'PENDING' && (
-                                                <Tooltip title="Editar valor">
-                                                  <IconButton
-                                                    size="small"
-                                                    color="primary"
-                                                    onClick={() =>
-                                                      handleStartEdit(
-                                                        installment
-                                                      )
-                                                    }
-                                                  >
-                                                    <EditIcon fontSize="small" />
-                                                  </IconButton>
-                                                </Tooltip>
-                                              )}
-                                            <Tooltip title="Registrar recebimento">
-                                              <span>
-                                                <IconButton
-                                                  size="small"
-                                                  color="success"
-                                                  onClick={() =>
-                                                    onPayment(installment)
-                                                  }
-                                                  disabled={
-                                                    installment.status ===
-                                                    'PAID'
-                                                  }
-                                                >
-                                                  <PaymentIcon fontSize="small" />
-                                                </IconButton>
-                                              </span>
-                                            </Tooltip>
-                                            {onDeleteInstallment &&
-                                              installment.status ===
-                                                'PENDING' &&
-                                              installments.length > 1 && (
-                                                <Tooltip title="Excluir parcela">
-                                                  <IconButton
-                                                    size="small"
-                                                    color="error"
-                                                    onClick={() =>
-                                                      onDeleteInstallment(
-                                                        account,
-                                                        installment
-                                                      )
-                                                    }
-                                                  >
-                                                    <DeleteIcon fontSize="small" />
-                                                  </IconButton>
-                                                </Tooltip>
-                                              )}
-                                          </>
-                                        )}
-                                      </Box>
-                                    </Box>
-                                  </Box>
+                                {installments.map(installment => (
+                                  <MobileInstallmentCard
+                                    key={installment.id}
+                                    accountType="receivable"
+                                    installment={{
+                                      id: installment.id,
+                                      installmentNumber:
+                                        installment.installmentNumber,
+                                      amount: installment.amount,
+                                      settledAmount: installment.receivedAmount,
+                                      dueDate: installment.dueDate,
+                                      status: installment.status,
+                                      isOverdue: installment.isOverdue,
+                                      notes: installment.notes,
+                                      tags: installment.tags,
+                                    }}
+                                    totalInstallments={installments.length}
+                                    onPayment={() => onPayment(installment)}
+                                    onEdit={
+                                      onEditInstallment
+                                        ? () =>
+                                            onEditInstallment(
+                                              account,
+                                              installment
+                                            )
+                                        : undefined
+                                    }
+                                    onViewPayments={
+                                      onViewPayments
+                                        ? () => onViewPayments(account)
+                                        : undefined
+                                    }
+                                    onDelete={
+                                      onDeleteInstallment
+                                        ? () =>
+                                            onDeleteInstallment(
+                                              account,
+                                              installment
+                                            )
+                                        : undefined
+                                    }
+                                  />
                                 ))}
                               </AccordionDetails>
                             </Accordion>
@@ -941,6 +748,8 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                                         fontWeight: 600,
                                         animation:
                                           'pulse 2s ease-in-out infinite',
+                                        '@media (prefers-reduced-motion: reduce)':
+                                          { animation: 'none' },
                                         '@keyframes pulse': {
                                           '0%, 100%': { opacity: 1 },
                                           '50%': { opacity: 0.7 },
@@ -955,7 +764,10 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                             </Box>
                           </TableCell>
                           <TableCell>
-                            <StatusChip status={account.status} />
+                            <StatusChip
+                              status={account.status}
+                              type="receivable"
+                            />
                           </TableCell>
                           <TableCell align="right">
                             <Box
@@ -1032,7 +844,7 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                           <TableRow>
                             <TableCell
                               style={{ paddingBottom: 0, paddingTop: 0 }}
-                              colSpan={8}
+                              colSpan={6}
                             >
                               <Collapse
                                 in={isExpanded}
@@ -1301,6 +1113,10 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                                                           fontWeight: 600,
                                                           animation:
                                                             'pulse 2s ease-in-out infinite',
+                                                          '@media (prefers-reduced-motion: reduce)':
+                                                            {
+                                                              animation: 'none',
+                                                            },
                                                           '@keyframes pulse': {
                                                             '0%, 100%': {
                                                               opacity: 1,
@@ -1343,6 +1159,7 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                                           <TableCell>
                                             <StatusChip
                                               status={installment.status}
+                                              type="receivable"
                                             />
                                           </TableCell>
                                           <TableCell align="right">

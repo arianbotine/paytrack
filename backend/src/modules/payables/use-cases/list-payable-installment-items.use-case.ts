@@ -1,24 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import {
-  PayableInstallmentsRepository,
   PayableInstallmentItemsRepository,
-} from '../repositories';
+  PayableInstallmentsRepository,
+} from '../../../infrastructure/database';
 import { InstallmentItemHelpersService } from '../services/installment-item-helpers.service';
-
-type InstallmentItemWithTags = {
-  id: string;
-  description: string;
-  amount: { toFixed: (d: number) => string } & object;
-  sortOrder: number;
-  splitIndex: number | null;
-  splitTotal: number | null;
-  createdAt: Date;
-  updatedAt: Date;
-  category: { id: string; name: string; color: string | null } | null;
-  tags: Array<{
-    tag: { id: string; name: string; color: string | null };
-  }>;
-};
 
 @Injectable()
 export class ListPayableInstallmentItemsUseCase {
@@ -33,22 +18,12 @@ export class ListPayableInstallmentItemsUseCase {
     installmentId: string,
     organizationId?: string
   ) {
-    const installmentWhere = {
-      id: installmentId,
-      payableId,
-      ...(organizationId ? { organizationId } : {}),
-    };
-
-    const installment = await this.payableInstallmentsRepository.findFirst(
-      installmentWhere,
-      {
-        select: {
-          id: true,
-          amount: true,
-          organizationId: true,
-        },
-      }
-    );
+    const installment =
+      await this.payableInstallmentsRepository.findByIdForPayable(
+        installmentId,
+        payableId,
+        organizationId
+      );
 
     if (!installment) {
       throw new NotFoundException('Parcela não encontrada');
@@ -56,35 +31,11 @@ export class ListPayableInstallmentItemsUseCase {
 
     const resolvedOrganizationId = installment.organizationId;
 
-    const items = (await this.payableInstallmentItemsRepository.findMany(
-      {
-        payableInstallmentId: installmentId,
-        organizationId: resolvedOrganizationId,
-      },
-      {
-        include: {
-          category: {
-            select: {
-              id: true,
-              name: true,
-              color: true,
-            },
-          },
-          tags: {
-            include: {
-              tag: {
-                select: {
-                  id: true,
-                  name: true,
-                  color: true,
-                },
-              },
-            },
-          },
-        },
-        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-      }
-    )) as unknown as InstallmentItemWithTags[];
+    const items =
+      await this.payableInstallmentItemsRepository.findByInstallmentWithDetails(
+        installmentId,
+        resolvedOrganizationId
+      );
 
     const normalizedItems = items.map(item => ({
       id: item.id,
@@ -96,7 +47,11 @@ export class ListPayableInstallmentItemsUseCase {
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
       category: item.category
-        ? { id: item.category.id, name: item.category.name, color: item.category.color }
+        ? {
+            id: item.category.id,
+            name: item.category.name,
+            color: item.category.color,
+          }
         : null,
       tags: item.tags.map(itemTag => ({
         id: itemTag.tag.id,

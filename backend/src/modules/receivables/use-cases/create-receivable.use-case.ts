@@ -1,26 +1,26 @@
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
-import { Prisma, AccountStatus } from '@prisma/client';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { AccountStatus } from '@prisma/client';
 import {
-  ReceivablesRepository,
+  CreateReceivableInstallmentData,
   ReceivableInstallmentsRepository,
-} from '../repositories';
+  ReceivablesRepository,
+  TransactionContext,
+  TransactionManager,
+} from '../../../infrastructure/database';
 import { CreateReceivableDto } from '../dto/receivable.dto';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 import { generateInstallments } from '../../../shared/utils/account.utils';
 import { CreatePaymentUseCase } from '../../payments/use-cases/create-payment.use-case';
 import { parseDatetime } from '../../../shared/utils/date.utils';
 
-/**
- * Use Case: Criar Receivable
- * Responsabilidade: Orquestrar criação de receivable com parcelas e tags
- */
 @Injectable()
 export class CreateReceivableUseCase {
   private readonly logger = new Logger(CreateReceivableUseCase.name);
 
   constructor(
-    private readonly repository: ReceivablesRepository,
+    private readonly receivablesRepository: ReceivablesRepository,
     private readonly installmentsRepository: ReceivableInstallmentsRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly createPaymentUseCase: CreatePaymentUseCase
   ) {}
 
@@ -33,23 +33,19 @@ export class CreateReceivableUseCase {
       ...baseData
     } = dto;
 
-    // Validação: dueDates deve ter o mesmo tamanho que installmentCount
     if (dueDates.length !== installmentCount) {
       throw new BadRequestException(
         `dueDates deve conter exatamente ${installmentCount} datas`
       );
     }
 
-    // Validar pagamento, se fornecido
     if (payment) {
       this.validatePaymentOnCreation(payment, installmentCount);
     }
 
-    // Criar receivable + parcelas em transação
-    const result = await this.repository.transaction(async tx => {
-      // 1. Criar receivable principal
-      const receivable = await tx.receivable.create({
-        data: {
+    const result = await this.transactionManager.run(async tx => {
+      const receivable = await this.receivablesRepository.create(
+        {
           organizationId,
           customerId: baseData.customerId,
           categoryId: baseData.categoryId,
@@ -57,17 +53,11 @@ export class CreateReceivableUseCase {
           notes: baseData.notes,
           totalInstallments: installmentCount,
           status: AccountStatus.PENDING,
-          ...(tagIds && tagIds.length > 0
-            ? {
-                tags: {
-                  create: tagIds.map((tagId: string) => ({ tagId })),
-                },
-              }
-            : {}),
         },
-      });
+        tagIds,
+        tx
+      );
 
-      // 2. Criar parcelas usando generateInstallments
       const installmentsData = generateInstallments(
         baseData.amount,
         installmentCount,
@@ -75,13 +65,10 @@ export class CreateReceivableUseCase {
         receivable.id,
         organizationId,
         'receivable'
-      ) as Prisma.ReceivableInstallmentCreateManyInput[];
+      ) as CreateReceivableInstallmentData[];
 
-      await tx.receivableInstallment.createMany({
-        data: installmentsData,
-      });
+      await this.installmentsRepository.createMany(installmentsData, tx);
 
-      // 3. Registrar pagamento, se fornecido
       if (payment) {
         await this.registerPaymentOnCreation(
           tx,
@@ -91,22 +78,11 @@ export class CreateReceivableUseCase {
         );
       }
 
-      // 4. Retornar receivable com includes
-      return tx.receivable.findUnique({
-        where: { id: receivable.id },
-        include: {
-          customer: { select: { id: true, name: true } },
-          category: { select: { id: true, name: true, color: true } },
-          tags: {
-            include: {
-              tag: { select: { id: true, name: true, color: true } },
-            },
-          },
-          installments: {
-            orderBy: { installmentNumber: 'asc' },
-          },
-        },
-      });
+      return this.receivablesRepository.findByIdWithRelations(
+        receivable.id,
+        organizationId,
+        tx
+      );
     });
 
     return MoneyUtils.transformMoneyFields(result!, [
@@ -115,9 +91,6 @@ export class CreateReceivableUseCase {
     ]);
   }
 
-  /**
-   * Valida os dados de pagamento durante a criação
-   */
   private validatePaymentOnCreation(
     payment: CreateReceivableDto['payment'],
     totalInstallments: number
@@ -126,7 +99,6 @@ export class CreateReceivableUseCase {
 
     const { installmentNumbers } = payment;
 
-    // Validar range dos números de parcelas
     const invalidNumbers = installmentNumbers.filter(
       num => num < 1 || num > totalInstallments
     );
@@ -136,7 +108,6 @@ export class CreateReceivableUseCase {
       );
     }
 
-    // Validar parcelas duplicadas
     const uniqueNumbers = new Set(installmentNumbers);
     if (uniqueNumbers.size !== installmentNumbers.length) {
       throw new BadRequestException(
@@ -144,7 +115,6 @@ export class CreateReceivableUseCase {
       );
     }
 
-    // Validar data do pagamento (deve ser <= hoje)
     const paymentDate = parseDatetime(payment.paymentDate);
     const now = new Date();
     if (paymentDate > now) {
@@ -152,34 +122,27 @@ export class CreateReceivableUseCase {
     }
   }
 
-  /**
-   * Registra o pagamento das parcelas selecionadas
-   */
   private async registerPaymentOnCreation(
-    tx: any,
+    tx: TransactionContext,
     organizationId: string,
     receivableId: string,
     payment: NonNullable<CreateReceivableDto['payment']>
   ): Promise<void> {
-    // Buscar parcelas criadas pelos números
-    const selectedInstallments = await tx.receivableInstallment.findMany({
-      where: {
+    const selectedInstallments =
+      await this.installmentsRepository.findByReceivableAndNumbers(
         receivableId,
-        installmentNumber: { in: payment.installmentNumbers },
-      },
-    });
+        payment.installmentNumbers,
+        tx
+      );
 
-    // Validar que todas as parcelas foram encontradas
     if (selectedInstallments.length !== payment.installmentNumbers.length) {
       throw new BadRequestException(
         'Algumas parcelas selecionadas não foram encontradas'
       );
     }
 
-    // Calcular valor total do pagamento (soma das parcelas selecionadas)
     const totalAmount = selectedInstallments.reduce(
-      (sum: number, inst: (typeof selectedInstallments)[number]) =>
-        sum + Number(inst.amount),
+      (sum, inst) => sum + Number(inst.amount),
       0
     );
 
@@ -187,15 +150,11 @@ export class CreateReceivableUseCase {
       `Registrando recebimento de ${totalAmount} para ${selectedInstallments.length} parcelas da conta ${receivableId}`
     );
 
-    // Criar alocações para cada parcela selecionada
-    const allocations = selectedInstallments.map(
-      (inst: (typeof selectedInstallments)[number]) => ({
-        receivableInstallmentId: inst.id,
-        amount: Number(inst.amount),
-      })
-    );
+    const allocations = selectedInstallments.map(inst => ({
+      receivableInstallmentId: inst.id,
+      amount: Number(inst.amount),
+    }));
 
-    // Delegar para CreatePaymentUseCase com a transação
     await this.createPaymentUseCase.executeInTransaction(tx, organizationId, {
       amount: totalAmount,
       paymentDate: payment.paymentDate,

@@ -1,6 +1,10 @@
-import { Injectable, ConflictException } from '@nestjs/common';
-import { CategoryType, Category } from '@prisma/client';
-import { PrismaService } from '../../infrastructure/database/prisma.service';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { Category, CategoryType } from '@prisma/client';
+import {
+  CategoriesRepository,
+  PayablesRepository,
+  ReceivablesRepository,
+} from '../../infrastructure/database';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto/category.dto';
 import { BaseEntityService } from '../shared/base-entity.service';
 
@@ -10,114 +14,83 @@ export class CategoriesService extends BaseEntityService<
   CreateCategoryDto,
   UpdateCategoryDto
 > {
-  constructor(prisma: PrismaService) {
-    super(prisma, 'Category', prisma.category, 'Categoria');
+  constructor(
+    private readonly categoriesRepository: CategoriesRepository,
+    private readonly payablesRepository: PayablesRepository,
+    private readonly receivablesRepository: ReceivablesRepository
+  ) {
+    super(categoriesRepository, 'Categoria');
   }
 
-  /**
-   * Find all categories, optionally filtered by type
-   */
   async findAll(
     organizationId: string,
     includeInactive = false,
     type?: CategoryType
   ) {
-    const where: any = { organizationId };
-
-    if (type) {
-      where.type = type;
-    }
-
-    if (!includeInactive) {
-      where.isActive = true;
-    }
-
-    return this.prisma.category.findMany({
-      where,
-      orderBy: { name: 'asc' },
-      include: {
-        _count: {
-          select: {
-            payables: true,
-            receivables: true,
-          },
-        },
-      },
-    });
+    return this.categoriesRepository.findAllWithUsageCount(
+      organizationId,
+      includeInactive,
+      type
+    );
   }
 
-  /**
-   * Check for unique name+type constraint
-   */
   protected async checkUniqueConstraints(
     organizationId: string,
     dto: Partial<CreateCategoryDto | UpdateCategoryDto>,
     excludeId?: string
   ): Promise<void> {
-    if (!dto.name) return;
+    if (!dto.name) {
+      return;
+    }
 
-    // For create, we need the type from dto
-    // For update, we need to fetch current category to get type
     let type: CategoryType;
 
     if ('type' in dto && dto.type) {
       type = dto.type;
     } else if (excludeId) {
-      const current = await this.prisma.category.findUnique({
-        where: { id: excludeId },
-      });
-      if (!current) return;
+      const current = await this.categoriesRepository.findById(
+        excludeId,
+        organizationId
+      );
+      if (!current) {
+        return;
+      }
       type = current.type;
     } else {
       return;
     }
 
-    const where: any = {
+    const existing = await this.categoriesRepository.findByNameAndType(
       organizationId,
-      name: dto.name.toUpperCase(),
+      dto.name,
       type,
-    };
-
-    if (excludeId) {
-      where.NOT = { id: excludeId };
-    }
-
-    const existing = await this.prisma.category.findFirst({ where });
+      excludeId
+    );
 
     if (existing) {
       throw new ConflictException('Categoria já existe com este nome');
     }
   }
 
-  /**
-   * Check if category is in use
-   */
-  protected async checkIfInUse(id: string): Promise<boolean> {
-    const usageCount =
-      (await this.prisma.payable.count({ where: { categoryId: id } })) +
-      (await this.prisma.receivable.count({ where: { categoryId: id } }));
+  protected async checkIfInUse(
+    id: string,
+    organizationId: string
+  ): Promise<boolean> {
+    const [payablesCount, receivablesCount] = await Promise.all([
+      this.payablesRepository.countByCategory(id, organizationId),
+      this.receivablesRepository.countByCategory(id, organizationId),
+    ]);
 
-    return usageCount > 0;
+    return payablesCount + receivablesCount > 0;
   }
 
-  /**
-   * Categories ordered by name
-   */
-  protected getDefaultOrderBy() {
-    return { name: 'asc' };
-  }
-
-  /**
-   * Update category with type validation
-   */
   async update(
     id: string,
     organizationId: string,
     updateDto: UpdateCategoryDto
   ) {
-    // Check if trying to update type
     if (updateDto.type !== undefined) {
-      const isInUse = await this.checkIfInUse(id);
+      const isInUse = await this.checkIfInUse(id, organizationId);
       if (isInUse) {
         throw new ConflictException(
           'Não é possível alterar o tipo de uma categoria que está em uso'

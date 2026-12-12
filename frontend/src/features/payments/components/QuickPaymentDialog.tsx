@@ -249,16 +249,16 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                     `linear-gradient(135deg, ${alpha(
                       isReceivable
                         ? theme.palette.success.main
-                        : theme.palette.error.main,
+                        : theme.palette.primary.main,
                       0.05
                     )} 0%, ${alpha(
                       isReceivable
                         ? theme.palette.success.main
-                        : theme.palette.error.main,
+                        : theme.palette.primary.main,
                       0.02
                     )} 100%)`,
                   border: 1,
-                  borderColor: isReceivable ? 'success.main' : 'error.main',
+                  borderColor: isReceivable ? 'success.main' : 'primary.main',
                   borderRadius: 2,
                 }}
               >
@@ -282,7 +282,7 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                             : 'Única'
                         }
                         size="small"
-                        color={isReceivable ? 'success' : 'error'}
+                        color={isReceivable ? 'success' : 'primary'}
                         variant="outlined"
                       />
                     </Box>
@@ -353,7 +353,11 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                             >
                               Valor Total
                             </Typography>
-                            <Typography variant="body2" fontWeight={500}>
+                            <Typography
+                              variant="body2"
+                              fontWeight={500}
+                              sx={{ fontVariantNumeric: 'tabular-nums' }}
+                            >
                               {formatCurrency(installmentInfo.amount)}
                             </Typography>
                           </Box>
@@ -374,8 +378,9 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                               variant="body2"
                               fontWeight={700}
                               color={
-                                isReceivable ? 'success.main' : 'error.main'
+                                isReceivable ? 'success.main' : 'primary.main'
                               }
+                              sx={{ fontVariantNumeric: 'tabular-nums' }}
                             >
                               {formatCurrency(installmentInfo.pendingAmount)}
                             </Typography>
@@ -550,7 +555,7 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
               <Button
                 type="submit"
                 variant="contained"
-                color={isReceivable ? 'success' : 'error'}
+                color={isReceivable ? 'success' : 'primary'}
                 disabled={isSubmitting}
                 startIcon={isSubmitting ? <CircularProgress size={16} /> : null}
               >

@@ -1,22 +1,23 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
-  BadRequestException,
 } from '@nestjs/common';
-import { PayablesRepository } from '../repositories';
-import { AccountStatus } from '@prisma/client';
+import {
+  PayableInstallmentsRepository,
+  PayablesRepository,
+  TransactionManager,
+} from '../../../infrastructure/database';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 import { InstallmentsCalculator } from '../domain';
 import { PayableStatus } from '../domain/payable-status.enum';
 
-/**
- * Use Case: Excluir Parcela de Payable
- * Responsabilidade: Excluir parcela pendente e renumerar as restantes
- */
 @Injectable()
 export class DeletePayableInstallmentUseCase {
   constructor(
-    private readonly repository: PayablesRepository,
+    private readonly payablesRepository: PayablesRepository,
+    private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly calculator: InstallmentsCalculator
   ) {}
 
@@ -25,43 +26,23 @@ export class DeletePayableInstallmentUseCase {
     installmentId: string,
     organizationId: string
   ) {
-    const payable = await this.repository.findFirst(
-      { id: payableId, organizationId },
-      {
-        installments: {
-          include: {
-            allocations: true,
-          },
-        },
-      }
-    );
+    const payable =
+      await this.payablesRepository.findByIdWithInstallmentsAndAllocations(
+        payableId,
+        organizationId
+      );
 
     if (!payable) {
       throw new NotFoundException('Conta a pagar não encontrada');
     }
 
-    // Type assertion necessária porque Prisma não infere includes automaticamente
-    const payableWithInstallments = payable as typeof payable & {
-      installments: Array<{
-        id: string;
-        installmentNumber: number;
-        status: AccountStatus;
-        allocations: any[];
-      }>;
-    };
-
-    // Ordenar installments manualmente pois repository não suporta orderBy em include
-    payableWithInstallments.installments.sort(
-      (a, b) => a.installmentNumber - b.installmentNumber
-    );
-
-    if (payableWithInstallments.installments.length === 1) {
+    if (payable.installments.length === 1) {
       throw new BadRequestException(
         'Não é possível excluir a única parcela da conta. Exclua a conta inteira.'
       );
     }
 
-    const installmentToDelete = payableWithInstallments.installments.find(
+    const installmentToDelete = payable.installments.find(
       i => i.id === installmentId
     );
 
@@ -79,43 +60,32 @@ export class DeletePayableInstallmentUseCase {
       );
     }
 
-    await this.repository.transaction(async prisma => {
-      // 1. Deletar parcela
-      await prisma.payableInstallment.delete({
-        where: { id: installmentId },
-      });
+    await this.transactionManager.run(async tx => {
+      await this.payableInstallmentsRepository.delete(installmentId, tx);
 
-      // 2. Buscar parcelas restantes
-      const remainingInstallments = await prisma.payableInstallment.findMany({
-        where: { payableId },
-        orderBy: { installmentNumber: 'asc' },
-        select: {
-          id: true,
-          installmentNumber: true,
-          totalInstallments: true,
-          amount: true,
-          paidAmount: true,
-        },
-      });
+      const remainingInstallments =
+        await this.payableInstallmentsRepository.findByPayableId(
+          payableId,
+          { orderBy: 'installmentNumber' },
+          tx
+        );
 
-      // 3. Renumerar parcelas restantes
       for (let i = 0; i < remainingInstallments.length; i++) {
-        await prisma.payableInstallment.update({
-          where: { id: remainingInstallments[i].id },
-          data: {
+        await this.payableInstallmentsRepository.update(
+          remainingInstallments[i].id,
+          {
             installmentNumber: i + 1,
             totalInstallments: remainingInstallments.length,
           },
-        });
+          tx
+        );
       }
 
-      // 4. Recalcular valor total somando parcelas restantes (auto-corretivo)
       const newTotalAmount = remainingInstallments.reduce(
         (sum, inst) => sum + Number(inst.amount),
         0
       );
 
-      // 5. Recalcular status da conta baseado nas parcelas restantes
       const totalPaid = remainingInstallments.reduce(
         (sum, inst) => sum + Number(inst.paidAmount),
         0
@@ -125,31 +95,20 @@ export class DeletePayableInstallmentUseCase {
         totalPaid
       );
 
-      // 6. Atualizar payable com novo total e status
-      await prisma.payable.update({
-        where: { id: payableId },
-        data: {
+      await this.payablesRepository.update(
+        payableId,
+        {
           totalInstallments: remainingInstallments.length,
           amount: MoneyUtils.toDecimal(newTotalAmount),
           status: newStatus,
         },
-      });
+        tx
+      );
     });
 
-    return this.repository.findFirst(
-      { id: payableId, organizationId },
-      {
-        vendor: { select: { id: true, name: true } },
-        category: { select: { id: true, name: true, color: true } },
-        tags: {
-          include: {
-            tag: { select: { id: true, name: true, color: true } },
-          },
-        },
-        installments: {
-          orderBy: { installmentNumber: 'asc' },
-        },
-      }
+    return this.payablesRepository.findByIdWithRelations(
+      payableId,
+      organizationId
     );
   }
 }

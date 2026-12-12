@@ -1,15 +1,28 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
-import { Prisma, AccountStatus } from '@prisma/client';
-import { MoneyUtils } from '../../../shared/utils/money.utils';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { AccountStatus } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
+import {
+  PayableInstallmentsRepository,
+  PayablesRepository,
+  ReceivableInstallmentsRepository,
+  ReceivablesRepository,
+  TransactionContext,
+} from '../../../infrastructure/database';
 import { MONEY_COMPARISON_THRESHOLD } from '../../../shared/constants';
+import { MoneyUtils } from '../../../shared/utils/money.utils';
 
 /**
- * Serviço de domínio para gerenciar atualizações de saldo de parcelas
- * Centraliza lógica de cálculo de status e atualização de valores pagos/recebidos
+ * Serviço de domínio para gerenciar atualizações de saldo de parcelas e contas principais.
  */
 @Injectable()
 export class InstallmentBalanceManager {
+  constructor(
+    private readonly payablesRepository: PayablesRepository,
+    private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
+    private readonly receivablesRepository: ReceivablesRepository,
+    private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository
+  ) {}
+
   private roundCurrency(value: number): number {
     return Math.round(value * 100) / 100;
   }
@@ -26,10 +39,6 @@ export class InstallmentBalanceManager {
     }
   }
 
-  /**
-   * Calcula o status de uma parcela com base no valor pago/recebido
-   * Nota: Vencimento não é mais um status, será calculado separadamente via isOverdue()
-   */
   calculateInstallmentStatus(
     paidOrReceivedAmount: number,
     totalAmount: number
@@ -45,18 +54,16 @@ export class InstallmentBalanceManager {
     return AccountStatus.PENDING;
   }
 
-  /**
-   * Atualiza saldo de uma parcela de payable
-   */
   async updatePayableInstallmentBalance(
-    tx: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     installmentId: string,
     amountToAdd: number,
     options?: { allowOverpaymentAdjustment?: boolean }
   ): Promise<void> {
-    const installment = await tx.payableInstallment.findUnique({
-      where: { id: installmentId },
-    });
+    const installment = await this.payableInstallmentsRepository.findById(
+      installmentId,
+      tx
+    );
 
     if (!installment) {
       throw new BadRequestException('Parcela de conta a pagar não encontrada');
@@ -83,38 +90,34 @@ export class InstallmentBalanceManager {
       nextInstallmentAmount = this.roundCurrency(nextPaidAmount);
     }
 
-    const totalAmount = nextInstallmentAmount;
-
     const newStatus = this.calculateInstallmentStatus(
       nextPaidAmount,
-      totalAmount
+      nextInstallmentAmount
     );
 
-    await tx.payableInstallment.update({
-      where: { id: installmentId },
-      data: {
+    await this.payableInstallmentsRepository.update(
+      installmentId,
+      {
         amount: MoneyUtils.toDecimal(nextInstallmentAmount),
         paidAmount: MoneyUtils.toDecimal(nextPaidAmount),
         status: newStatus,
       },
-    });
+      tx
+    );
 
-    // Atualizar conta principal
     await this.updatePayableAccountStatus(tx, installment.payableId);
   }
 
-  /**
-   * Atualiza saldo de uma parcela de receivable
-   */
   async updateReceivableInstallmentBalance(
-    tx: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     installmentId: string,
     amountToAdd: number,
     options?: { allowOverpaymentAdjustment?: boolean }
   ): Promise<void> {
-    const installment = await tx.receivableInstallment.findUnique({
-      where: { id: installmentId },
-    });
+    const installment = await this.receivableInstallmentsRepository.findById(
+      installmentId,
+      tx
+    );
 
     if (!installment) {
       throw new BadRequestException(
@@ -143,36 +146,34 @@ export class InstallmentBalanceManager {
       nextInstallmentAmount = this.roundCurrency(nextReceivedAmount);
     }
 
-    const totalAmount = nextInstallmentAmount;
-
     const newStatus = this.calculateInstallmentStatus(
       nextReceivedAmount,
-      totalAmount
+      nextInstallmentAmount
     );
 
-    await tx.receivableInstallment.update({
-      where: { id: installmentId },
-      data: {
+    await this.receivableInstallmentsRepository.update(
+      installmentId,
+      {
         amount: MoneyUtils.toDecimal(nextInstallmentAmount),
         receivedAmount: MoneyUtils.toDecimal(nextReceivedAmount),
         status: newStatus,
       },
-    });
+      tx
+    );
 
-    // Atualizar conta principal
     await this.updateReceivableAccountStatus(tx, installment.receivableId);
   }
 
-  /**
-   * Atualiza o status da conta a pagar principal baseado nas parcelas
-   */
   private async updatePayableAccountStatus(
-    tx: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     payableId: string
   ): Promise<void> {
-    const installments = await tx.payableInstallment.findMany({
-      where: { payableId },
-    });
+    const installments =
+      await this.payableInstallmentsRepository.findByPayableId(
+        payableId,
+        undefined,
+        tx
+      );
 
     const allPaid = installments.every(i => i.status === AccountStatus.PAID);
     const anyPaid = installments.some(
@@ -198,26 +199,27 @@ export class InstallmentBalanceManager {
       new Decimal(0)
     );
 
-    await tx.payable.update({
-      where: { id: payableId },
-      data: {
+    await this.payablesRepository.update(
+      payableId,
+      {
         amount: totalAmount,
         paidAmount: totalPaid,
         status: newStatus,
       },
-    });
+      tx
+    );
   }
 
-  /**
-   * Atualiza o status da conta a receber principal baseado nas parcelas
-   */
   private async updateReceivableAccountStatus(
-    tx: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     receivableId: string
   ): Promise<void> {
-    const installments = await tx.receivableInstallment.findMany({
-      where: { receivableId },
-    });
+    const installments =
+      await this.receivableInstallmentsRepository.findByReceivableId(
+        receivableId,
+        undefined,
+        tx
+      );
 
     const allPaid = installments.every(i => i.status === AccountStatus.PAID);
     const anyPaid = installments.some(
@@ -243,29 +245,30 @@ export class InstallmentBalanceManager {
       new Decimal(0)
     );
 
-    await tx.receivable.update({
-      where: { id: receivableId },
-      data: {
+    await this.receivablesRepository.update(
+      receivableId,
+      {
         amount: totalAmount,
         receivedAmount: totalReceived,
         status: newStatus,
       },
-    });
+      tx
+    );
   }
 
-  /**
-   * Reverte o saldo de uma parcela de payable
-   */
   async reversePayableInstallmentBalance(
-    tx: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     installmentId: string,
     amountToSubtract: number
   ): Promise<void> {
-    const installment = await tx.payableInstallment.findUnique({
-      where: { id: installmentId },
-    });
+    const installment = await this.payableInstallmentsRepository.findById(
+      installmentId,
+      tx
+    );
 
-    if (!installment) return;
+    if (!installment) {
+      return;
+    }
 
     const newPaidAmount = Math.max(
       0,
@@ -275,30 +278,31 @@ export class InstallmentBalanceManager {
     const newStatus =
       newPaidAmount === 0 ? AccountStatus.PENDING : AccountStatus.PARTIAL;
 
-    await tx.payableInstallment.update({
-      where: { id: installmentId },
-      data: {
+    await this.payableInstallmentsRepository.update(
+      installmentId,
+      {
         paidAmount: MoneyUtils.toDecimal(newPaidAmount),
         status: newStatus,
       },
-    });
+      tx
+    );
 
     await this.updatePayableAccountStatus(tx, installment.payableId);
   }
 
-  /**
-   * Reverte o saldo de uma parcela de receivable
-   */
   async reverseReceivableInstallmentBalance(
-    tx: Prisma.TransactionClient,
+    tx: TransactionContext | undefined,
     installmentId: string,
     amountToSubtract: number
   ): Promise<void> {
-    const installment = await tx.receivableInstallment.findUnique({
-      where: { id: installmentId },
-    });
+    const installment = await this.receivableInstallmentsRepository.findById(
+      installmentId,
+      tx
+    );
 
-    if (!installment) return;
+    if (!installment) {
+      return;
+    }
 
     const newReceivedAmount = Math.max(
       0,
@@ -308,13 +312,14 @@ export class InstallmentBalanceManager {
     const newStatus =
       newReceivedAmount === 0 ? AccountStatus.PENDING : AccountStatus.PARTIAL;
 
-    await tx.receivableInstallment.update({
-      where: { id: installmentId },
-      data: {
+    await this.receivableInstallmentsRepository.update(
+      installmentId,
+      {
         receivedAmount: MoneyUtils.toDecimal(newReceivedAmount),
         status: newStatus,
       },
-    });
+      tx
+    );
 
     await this.updateReceivableAccountStatus(tx, installment.receivableId);
   }

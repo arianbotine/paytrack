@@ -1,71 +1,50 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { ReceivablesRepository } from '../repositories';
-import { PrismaService } from '../../../infrastructure/database/prisma.service';
+import {
+  PaymentAllocationsRepository,
+  PaymentsRepository,
+  ReceivablesRepository,
+} from '../../../infrastructure/database';
 
-/**
- * Use Case: Excluir Receivable
- * Responsabilidade: Orquestrar exclusão com validações
- */
 @Injectable()
 export class DeleteReceivableUseCase {
   constructor(
-    private readonly repository: ReceivablesRepository,
-    private readonly prisma: PrismaService
+    private readonly receivablesRepository: ReceivablesRepository,
+    private readonly paymentAllocationsRepository: PaymentAllocationsRepository,
+    private readonly paymentsRepository: PaymentsRepository
   ) {}
 
   async execute(id: string, organizationId: string): Promise<void> {
-    // Buscar receivable com parcelas e allocations
-    const receivable = (await this.repository.findFirst(
-      { id, organizationId },
-      {
-        installments: {
-          include: {
-            allocations: {
-              include: {
-                payment: true,
-              },
-            },
-          },
-        },
-      }
-    )) as any; // Prisma dynamic include
+    const receivable =
+      await this.receivablesRepository.findByIdWithInstallmentsAndAllocations(
+        id,
+        organizationId
+      );
 
     if (!receivable) {
       throw new NotFoundException('Conta a receber não encontrada');
     }
 
-    // Coletar IDs únicos dos payments relacionados antes da exclusão
     const relatedPaymentIds = new Set<string>();
-    receivable.installments.forEach((installment: any) => {
-      installment.allocations.forEach((allocation: any) => {
+    receivable.installments.forEach(installment => {
+      installment.allocations.forEach(allocation => {
         relatedPaymentIds.add(allocation.payment.id);
       });
     });
 
-    // Excluir (cascade deleta parcelas automaticamente)
-    await this.repository.delete({ id });
+    await this.receivablesRepository.delete(id);
 
-    // Limpar payments órfãos (que não têm mais allocations)
     if (relatedPaymentIds.size > 0) {
       await this.cleanupOrphanedPayments(Array.from(relatedPaymentIds));
     }
   }
 
-  /**
-   * Remove payments que não têm mais allocations após exclusão de conta
-   */
   private async cleanupOrphanedPayments(paymentIds: string[]) {
     for (const paymentId of paymentIds) {
-      // Verificar se o payment ainda tem allocations
-      const allocationCount = await this.prisma.paymentAllocation.count({
-        where: { paymentId },
-      });
+      const allocationCount =
+        await this.paymentAllocationsRepository.countByPaymentId(paymentId);
 
-      // Se não tem mais allocations, deletar o payment
       if (allocationCount === 0) {
-        await this.prisma.payment.delete({
-          where: { id: paymentId },
-        });
+        await this.paymentsRepository.delete(paymentId);
       }
     }
   }

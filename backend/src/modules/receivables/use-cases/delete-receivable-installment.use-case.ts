@@ -1,57 +1,46 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
-  BadRequestException,
 } from '@nestjs/common';
-import { ReceivablesRepository } from '../repositories';
+import {
+  ReceivableInstallmentsRepository,
+  ReceivablesRepository,
+  TransactionManager,
+} from '../../../infrastructure/database';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 import { ReceivableStatus } from '../domain/receivable-status.enum';
 
-/**
- * Use Case: Excluir Parcela de Receivable
- * Responsabilidade: Excluir parcela pendente e renumerar as restantes
- */
 @Injectable()
 export class DeleteReceivableInstallmentUseCase {
-  constructor(private readonly repository: ReceivablesRepository) {}
+  constructor(
+    private readonly receivablesRepository: ReceivablesRepository,
+    private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository,
+    private readonly transactionManager: TransactionManager
+  ) {}
 
   async execute(
     receivableId: string,
     installmentId: string,
     organizationId: string
   ) {
-    const receivable = await this.repository.findFirst(
-      { id: receivableId, organizationId },
-      {
-        installments: {
-          include: {
-            allocations: true,
-          },
-          orderBy: { installmentNumber: 'asc' },
-        },
-      }
-    );
+    const receivable =
+      await this.receivablesRepository.findByIdWithInstallmentsAndAllocations(
+        receivableId,
+        organizationId
+      );
 
     if (!receivable) {
       throw new NotFoundException('Conta a receber não encontrada');
     }
 
-    // Type assertion necessária porque Prisma não infere includes automaticamente
-    const receivableWithInstallments = receivable as typeof receivable & {
-      installments: Array<{
-        id: string;
-        status: ReceivableStatus;
-        allocations: any[];
-      }>;
-    };
-
-    if (receivableWithInstallments.installments.length === 1) {
+    if (receivable.installments.length === 1) {
       throw new BadRequestException(
         'Não é possível excluir a única parcela da conta. Exclua a conta inteira.'
       );
     }
 
-    const installmentToDelete = receivableWithInstallments.installments.find(
+    const installmentToDelete = receivable.installments.find(
       i => i.id === installmentId
     );
 
@@ -69,44 +58,34 @@ export class DeleteReceivableInstallmentUseCase {
       );
     }
 
-    await this.repository.transaction(async prisma => {
-      // 1. Deletar parcela
-      await prisma.receivableInstallment.delete({
-        where: { id: installmentId },
-      });
+    await this.transactionManager.run(async tx => {
+      await this.receivableInstallmentsRepository.delete(installmentId, tx);
 
-      // 2. Buscar parcelas restantes
-      const remainingInstallments = await prisma.receivableInstallment.findMany(
-        {
-          where: { receivableId },
-          orderBy: { installmentNumber: 'asc' },
-          include: {
-            allocations: true,
-          },
-        }
-      );
+      const remainingInstallments =
+        await this.receivableInstallmentsRepository.findByReceivableIdWithAllocations(
+          receivableId,
+          tx
+        );
 
-      // 3. Renumerar parcelas restantes
       for (let i = 0; i < remainingInstallments.length; i++) {
-        await prisma.receivableInstallment.update({
-          where: { id: remainingInstallments[i].id },
-          data: {
+        await this.receivableInstallmentsRepository.update(
+          remainingInstallments[i].id,
+          {
             installmentNumber: i + 1,
             totalInstallments: remainingInstallments.length,
           },
-        });
+          tx
+        );
       }
 
-      // 4. Recalcular valor total somando parcelas restantes (auto-corretivo)
       const newTotalAmount = remainingInstallments.reduce(
         (sum, inst) => sum + Number(inst.amount),
         0
       );
 
-      // 5. Recalcular status da conta baseado nas parcelas restantes
       const totalPaid = remainingInstallments.reduce((sum, inst) => {
         const installmentPaid = inst.allocations.reduce(
-          (allocSum: number, alloc: any) => allocSum + Number(alloc.amount),
+          (allocSum, alloc) => allocSum + Number(alloc.amount),
           0
         );
         return sum + installmentPaid;
@@ -121,31 +100,20 @@ export class DeleteReceivableInstallmentUseCase {
         newStatus = ReceivableStatus.PENDING;
       }
 
-      // 6. Atualizar receivable com novo total e status
-      await prisma.receivable.update({
-        where: { id: receivableId },
-        data: {
+      await this.receivablesRepository.update(
+        receivableId,
+        {
           totalInstallments: remainingInstallments.length,
           amount: MoneyUtils.toDecimal(newTotalAmount),
           status: newStatus,
         },
-      });
+        tx
+      );
     });
 
-    return this.repository.findFirst(
-      { id: receivableId, organizationId },
-      {
-        customer: { select: { id: true, name: true } },
-        category: { select: { id: true, name: true, color: true } },
-        tags: {
-          include: {
-            tag: { select: { id: true, name: true, color: true } },
-          },
-        },
-        installments: {
-          orderBy: { installmentNumber: 'asc' },
-        },
-      }
+    return this.receivablesRepository.findByIdWithRelations(
+      receivableId,
+      organizationId
     );
   }
 }

@@ -33,6 +33,7 @@ import type {
 } from '../types';
 import type { PaymentFormData } from '../../payments/types';
 import { getInstallmentSequenceLength } from '../../../shared/utils/installmentUtils';
+import { formatCurrency } from '../../../shared/utils/currencyUtils';
 
 type OverpaymentIssue = {
   installmentId: string;
@@ -463,7 +464,7 @@ export const ReceivablesPage: React.FC = () => {
         <ConfirmDialog
           open={deleteInstallmentDialogOpen}
           title="Excluir Parcela"
-          message={`Tem certeza que deseja excluir a parcela ${selectedInstallment?.installmentNumber}/${selectedInstallment?.totalInstallments} no valor de R$ ${selectedInstallment?.amount.toFixed(2)}? O valor total da conta será recalculado.`}
+          message={`Tem certeza que deseja excluir a parcela ${selectedInstallment?.installmentNumber}/${selectedInstallment?.totalInstallments} no valor de ${selectedInstallment ? formatCurrency(selectedInstallment.amount) : ''}? O valor total da conta será recalculado.`}
           confirmLabel="Excluir Parcela"
           onConfirm={confirmDeleteInstallment}
           onCancel={handleCloseDeleteInstallmentDialog}
