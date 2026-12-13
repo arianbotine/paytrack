@@ -144,104 +144,12 @@ export class DashboardRepository {
       `
     );
 
-    const payableIdsCompat = payableIds.map(row => ({
-      payableId: row.payableId,
-    }));
-    if (payableIdsCompat.length === 0) {
+    const ids = payableIds.map(row => row.payableId);
+    if (ids.length === 0) {
       return [];
     }
 
-    const ids = payableIdsCompat.map(p => p.payableId);
-
-    // Buscar os payables com dados completos
-    const payables = await this.prisma.payable.findMany({
-      where: {
-        id: { in: ids },
-        organizationId,
-      },
-      select: {
-        id: true,
-        amount: true,
-        paidAmount: true,
-        vendor: { select: { id: true, name: true } },
-        category: { select: { id: true, name: true, color: true } },
-        tags: {
-          select: {
-            tag: { select: { id: true, name: true, color: true } },
-          },
-        },
-        installments: {
-          orderBy: { dueDate: 'asc' },
-          take: 1,
-          select: {
-            id: true,
-            installmentNumber: true,
-            totalInstallments: true,
-            dueDate: true,
-            amount: true,
-            paidAmount: true,
-            tags: {
-              select: {
-                tag: { select: { id: true, name: true, color: true } },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    // Buscar próxima data não paga + valor + id do installment para cada payable usando raw query otimizada
-    const nextDueDatesRaw =
-      ids.length > 0
-        ? await this.prisma.$queryRaw<
-            Array<{
-              payable_id: string;
-              installment_id: string;
-              next_due_date: Date;
-              next_due_amount: unknown;
-            }>
-          >`
-          SELECT DISTINCT ON (payable_id)
-            payable_id,
-            id as installment_id,
-            due_date::date as next_due_date,
-            (amount - COALESCE(paid_amount, 0)) as next_due_amount
-          FROM payable_installments
-          WHERE payable_id IN (${Prisma.join(ids)})
-            AND status IN ('PENDING', 'PARTIAL')
-          ORDER BY payable_id, due_date ASC
-        `
-        : [];
-
-    // Criar map de IDs para (data, valor, installmentId)
-    const dueInfoMap = new Map<
-      string,
-      { dueDate: string; amount: string; installmentId: string }
-    >();
-    for (const row of nextDueDatesRaw) {
-      dueInfoMap.set(row.payable_id, {
-        dueDate: row.next_due_date.toISOString().split('T')[0],
-        amount: String(row.next_due_amount),
-        installmentId: row.installment_id,
-      });
-    }
-
-    // Retornar payables com nextUnpaidDueDate e nextUnpaidInstallmentId
-    const result = payables.map(payable => ({
-      ...payable,
-      nextUnpaidDueDate: dueInfoMap.get(payable.id)?.dueDate || null,
-      nextUnpaidAmount: dueInfoMap.get(payable.id)?.amount || null,
-      nextUnpaidInstallmentId:
-        dueInfoMap.get(payable.id)?.installmentId || null,
-    }));
-
-    // Ordenar por nextUnpaidDueDate (mais próximo primeiro)
-    return result.sort((a, b) => {
-      if (!a.nextUnpaidDueDate && !b.nextUnpaidDueDate) return 0;
-      if (!a.nextUnpaidDueDate) return 1;
-      if (!b.nextUnpaidDueDate) return -1;
-      return a.nextUnpaidDueDate.localeCompare(b.nextUnpaidDueDate);
-    });
+    return this.fetchPayablesWithNextDue(organizationId, ids);
   }
 
   /**
@@ -255,7 +163,6 @@ export class DashboardRepository {
   ) {
     const referenceDateStr = referenceDate.toISOString().split('T')[0];
 
-    // Primeiro buscar os receivables que têm installments vencidos (dueDate < hoje, date-only)
     const receivableIds = await this.prisma.$queryRaw<
       Array<{ receivableId: string }>
     >(
@@ -269,104 +176,12 @@ export class DashboardRepository {
       `
     );
 
-    const receivableIdsCompat = receivableIds.map(row => ({
-      receivableId: row.receivableId,
-    }));
-    if (receivableIdsCompat.length === 0) {
+    const ids = receivableIds.map(row => row.receivableId);
+    if (ids.length === 0) {
       return [];
     }
 
-    const ids = receivableIdsCompat.map(r => r.receivableId);
-
-    // Buscar os receivables com dados completos
-    const receivables = await this.prisma.receivable.findMany({
-      where: {
-        id: { in: ids },
-        organizationId,
-      },
-      select: {
-        id: true,
-        amount: true,
-        receivedAmount: true,
-        customer: { select: { id: true, name: true } },
-        category: { select: { id: true, name: true, color: true } },
-        tags: {
-          select: {
-            tag: { select: { id: true, name: true, color: true } },
-          },
-        },
-        installments: {
-          orderBy: { dueDate: 'asc' },
-          take: 1,
-          select: {
-            id: true,
-            installmentNumber: true,
-            totalInstallments: true,
-            dueDate: true,
-            amount: true,
-            receivedAmount: true,
-            tags: {
-              select: {
-                tag: { select: { id: true, name: true, color: true } },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    // Buscar próxima data não paga + valor + id do installment para cada receivable usando raw query otimizada
-    const nextDueDatesRaw =
-      ids.length > 0
-        ? await this.prisma.$queryRaw<
-            Array<{
-              receivable_id: string;
-              installment_id: string;
-              next_due_date: Date;
-              next_due_amount: unknown;
-            }>
-          >`
-          SELECT DISTINCT ON (receivable_id)
-            receivable_id,
-            id as installment_id,
-            due_date::date as next_due_date,
-            (amount - COALESCE(received_amount, 0)) as next_due_amount
-          FROM receivable_installments
-          WHERE receivable_id IN (${Prisma.join(ids)})
-            AND status IN ('PENDING', 'PARTIAL')
-          ORDER BY receivable_id, due_date ASC
-        `
-        : [];
-
-    // Criar map de IDs para (data, valor, installmentId)
-    const dueInfoMap = new Map<
-      string,
-      { dueDate: string; amount: string; installmentId: string }
-    >();
-    for (const row of nextDueDatesRaw) {
-      dueInfoMap.set(row.receivable_id, {
-        dueDate: row.next_due_date.toISOString().split('T')[0],
-        amount: String(row.next_due_amount),
-        installmentId: row.installment_id,
-      });
-    }
-
-    // Retornar receivables com nextUnpaidDueDate e nextUnpaidInstallmentId
-    const result = receivables.map(receivable => ({
-      ...receivable,
-      nextUnpaidDueDate: dueInfoMap.get(receivable.id)?.dueDate || null,
-      nextUnpaidAmount: dueInfoMap.get(receivable.id)?.amount || null,
-      nextUnpaidInstallmentId:
-        dueInfoMap.get(receivable.id)?.installmentId || null,
-    }));
-
-    // Ordenar por nextUnpaidDueDate (mais próximo primeiro)
-    return result.sort((a, b) => {
-      if (!a.nextUnpaidDueDate && !b.nextUnpaidDueDate) return 0;
-      if (!a.nextUnpaidDueDate) return 1;
-      if (!b.nextUnpaidDueDate) return -1;
-      return a.nextUnpaidDueDate.localeCompare(b.nextUnpaidDueDate);
-    });
+    return this.fetchReceivablesWithNextDue(organizationId, ids);
   }
 
   /**
@@ -378,7 +193,6 @@ export class DashboardRepository {
     endDate: Date,
     limit = 1000
   ) {
-    // Primeiro buscar os payables que têm installments próximos
     const payableIds = await this.prisma.payableInstallment.findMany({
       where: {
         organizationId,
@@ -395,13 +209,51 @@ export class DashboardRepository {
       take: limit,
     });
 
-    if (payableIds.length === 0) {
+    const ids = payableIds.map(p => p.payableId);
+    if (ids.length === 0) {
       return [];
     }
 
-    const ids = payableIds.map(p => p.payableId);
+    return this.fetchPayablesWithNextDue(organizationId, ids);
+  }
 
-    // Buscar os payables com dados completos
+  /**
+   * Busca receivables próximos (com installments pending/partial) no período
+   */
+  async getUpcomingReceivableInstallments(
+    organizationId: string,
+    startDate: Date,
+    endDate: Date,
+    limit = 1000
+  ) {
+    const receivableIds = await this.prisma.receivableInstallment.findMany({
+      where: {
+        organizationId,
+        status: {
+          in: [AccountStatus.PENDING, AccountStatus.PARTIAL],
+        },
+        dueDate: {
+          gte: startDate,
+          lte: endDate,
+        },
+      },
+      select: { receivableId: true },
+      distinct: ['receivableId'],
+      take: limit,
+    });
+
+    const ids = receivableIds.map(r => r.receivableId);
+    if (ids.length === 0) {
+      return [];
+    }
+
+    return this.fetchReceivablesWithNextDue(organizationId, ids);
+  }
+
+  private async fetchPayablesWithNextDue(
+    organizationId: string,
+    ids: string[]
+  ) {
     const payables = await this.prisma.payable.findMany({
       where: {
         id: { in: ids },
@@ -438,93 +290,32 @@ export class DashboardRepository {
       },
     });
 
-    // Buscar próxima data não paga + valor + id do installment para cada payable usando raw query otimizada
-    const nextDueDatesRaw =
-      ids.length > 0
-        ? await this.prisma.$queryRaw<
-            Array<{
-              payable_id: string;
-              installment_id: string;
-              next_due_date: Date;
-              next_due_amount: unknown;
-            }>
-          >`
-          SELECT DISTINCT ON (payable_id)
-            payable_id,
-            id as installment_id,
-            due_date::date as next_due_date,
-            (amount - COALESCE(paid_amount, 0)) as next_due_amount
-          FROM payable_installments
-          WHERE payable_id IN (${Prisma.join(ids)})
-            AND status IN ('PENDING', 'PARTIAL')
-          ORDER BY payable_id, due_date ASC
-        `
-        : [];
+    const nextDueDatesRaw = await this.prisma.$queryRaw<
+      Array<{
+        account_id: string;
+        installment_id: string;
+        next_due_date: Date;
+        next_due_amount: unknown;
+      }>
+    >`
+      SELECT DISTINCT ON (payable_id)
+        payable_id as account_id,
+        id as installment_id,
+        due_date::date as next_due_date,
+        (amount - COALESCE(paid_amount, 0)) as next_due_amount
+      FROM payable_installments
+      WHERE payable_id IN (${Prisma.join(ids)})
+        AND status IN ('PENDING', 'PARTIAL')
+      ORDER BY payable_id, due_date ASC
+    `;
 
-    // Criar map de IDs para (data, valor, installmentId)
-    const dueInfoMap = new Map<
-      string,
-      { dueDate: string; amount: string; installmentId: string }
-    >();
-    for (const row of nextDueDatesRaw) {
-      dueInfoMap.set(row.payable_id, {
-        dueDate: row.next_due_date.toISOString().split('T')[0],
-        amount: String(row.next_due_amount),
-        installmentId: row.installment_id,
-      });
-    }
-
-    // Retornar payables com nextUnpaidDueDate e nextUnpaidInstallmentId
-    const result = payables.map(payable => ({
-      ...payable,
-      nextUnpaidDueDate: dueInfoMap.get(payable.id)?.dueDate || null,
-      nextUnpaidAmount: dueInfoMap.get(payable.id)?.amount || null,
-      nextUnpaidInstallmentId:
-        dueInfoMap.get(payable.id)?.installmentId || null,
-    }));
-
-    // Ordenar por nextUnpaidDueDate (mais próximo primeiro)
-    return result.sort((a, b) => {
-      if (!a.nextUnpaidDueDate && !b.nextUnpaidDueDate) return 0;
-      if (!a.nextUnpaidDueDate) return 1;
-      if (!b.nextUnpaidDueDate) return -1;
-      return a.nextUnpaidDueDate.localeCompare(b.nextUnpaidDueDate);
-    });
+    return this.attachNextDueAndSort(payables, nextDueDatesRaw);
   }
 
-  /**
-   * Busca receivables próximos (com installments pending/partial) no período
-   */
-  async getUpcomingReceivableInstallments(
+  private async fetchReceivablesWithNextDue(
     organizationId: string,
-    startDate: Date,
-    endDate: Date,
-    limit = 1000
+    ids: string[]
   ) {
-    // Primeiro buscar os receivables que têm installments próximos
-    const receivableIds = await this.prisma.receivableInstallment.findMany({
-      where: {
-        organizationId,
-        status: {
-          in: [AccountStatus.PENDING, AccountStatus.PARTIAL],
-        },
-        dueDate: {
-          gte: startDate,
-          lte: endDate,
-        },
-      },
-      select: { receivableId: true },
-      distinct: ['receivableId'],
-      take: limit,
-    });
-
-    if (receivableIds.length === 0) {
-      return [];
-    }
-
-    const ids = receivableIds.map(r => r.receivableId);
-
-    // Buscar os receivables com dados completos
     const receivables = await this.prisma.receivable.findMany({
       where: {
         id: { in: ids },
@@ -561,52 +352,57 @@ export class DashboardRepository {
       },
     });
 
-    // Buscar próxima data não paga + valor + id do installment para cada receivable usando raw query otimizada
-    const nextDueDatesRaw =
-      ids.length > 0
-        ? await this.prisma.$queryRaw<
-            Array<{
-              receivable_id: string;
-              installment_id: string;
-              next_due_date: Date;
-              next_due_amount: unknown;
-            }>
-          >`
-          SELECT DISTINCT ON (receivable_id)
-            receivable_id,
-            id as installment_id,
-            due_date::date as next_due_date,
-            (amount - COALESCE(received_amount, 0)) as next_due_amount
-          FROM receivable_installments
-          WHERE receivable_id IN (${Prisma.join(ids)})
-            AND status IN ('PENDING', 'PARTIAL')
-          ORDER BY receivable_id, due_date ASC
-        `
-        : [];
+    const nextDueDatesRaw = await this.prisma.$queryRaw<
+      Array<{
+        account_id: string;
+        installment_id: string;
+        next_due_date: Date;
+        next_due_amount: unknown;
+      }>
+    >`
+      SELECT DISTINCT ON (receivable_id)
+        receivable_id as account_id,
+        id as installment_id,
+        due_date::date as next_due_date,
+        (amount - COALESCE(received_amount, 0)) as next_due_amount
+      FROM receivable_installments
+      WHERE receivable_id IN (${Prisma.join(ids)})
+        AND status IN ('PENDING', 'PARTIAL')
+      ORDER BY receivable_id, due_date ASC
+    `;
 
-    // Criar map de IDs para (data, valor, installmentId)
+    return this.attachNextDueAndSort(receivables, nextDueDatesRaw);
+  }
+
+  private attachNextDueAndSort<T extends { id: string }>(
+    accounts: T[],
+    nextDueDatesRaw: Array<{
+      account_id: string;
+      installment_id: string;
+      next_due_date: Date;
+      next_due_amount: unknown;
+    }>
+  ) {
     const dueInfoMap = new Map<
       string,
       { dueDate: string; amount: string; installmentId: string }
     >();
     for (const row of nextDueDatesRaw) {
-      dueInfoMap.set(row.receivable_id, {
+      dueInfoMap.set(row.account_id, {
         dueDate: row.next_due_date.toISOString().split('T')[0],
         amount: String(row.next_due_amount),
         installmentId: row.installment_id,
       });
     }
 
-    // Retornar receivables com nextUnpaidDueDate e nextUnpaidInstallmentId
-    const result = receivables.map(receivable => ({
-      ...receivable,
-      nextUnpaidDueDate: dueInfoMap.get(receivable.id)?.dueDate || null,
-      nextUnpaidAmount: dueInfoMap.get(receivable.id)?.amount || null,
+    const result = accounts.map(account => ({
+      ...account,
+      nextUnpaidDueDate: dueInfoMap.get(account.id)?.dueDate || null,
+      nextUnpaidAmount: dueInfoMap.get(account.id)?.amount || null,
       nextUnpaidInstallmentId:
-        dueInfoMap.get(receivable.id)?.installmentId || null,
+        dueInfoMap.get(account.id)?.installmentId || null,
     }));
 
-    // Ordenar por nextUnpaidDueDate (mais próximo primeiro)
     return result.sort((a, b) => {
       if (!a.nextUnpaidDueDate && !b.nextUnpaidDueDate) return 0;
       if (!a.nextUnpaidDueDate) return 1;

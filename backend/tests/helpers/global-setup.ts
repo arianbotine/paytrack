@@ -25,6 +25,10 @@ const BACKEND_ROOT = resolve(__dirname, '../..');
 const POSTGRES_IMAGE = 'postgres:16-alpine';
 const MAINTENANCE_DATABASE = 'postgres';
 
+function resolvePrismaCliPath(): string {
+  return require.resolve('prisma/build/index.js', { paths: [BACKEND_ROOT] });
+}
+
 function ensurePrismaClientGenerated(): void {
   const generatedClientEntry = resolve(
     BACKEND_ROOT,
@@ -35,7 +39,7 @@ function ensurePrismaClientGenerated(): void {
     return;
   }
 
-  execFileSync('npx', ['prisma', 'generate'], {
+  execFileSync(process.execPath, [resolvePrismaCliPath(), 'generate'], {
     cwd: BACKEND_ROOT,
     stdio: 'inherit',
     env: {
@@ -47,17 +51,21 @@ function ensurePrismaClientGenerated(): void {
 
 function runPrismaMigrateDeploy(templateDatabaseUrl: string): void {
   try {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
-      cwd: BACKEND_ROOT,
-      stdio: 'pipe',
-      encoding: 'utf-8',
-      env: {
-        ...process.env,
-        NODE_ENV: 'test',
-        DATABASE_URL: templateDatabaseUrl,
-        DIRECT_DATABASE_URL: templateDatabaseUrl,
-      },
-    });
+    execFileSync(
+      process.execPath,
+      [resolvePrismaCliPath(), 'migrate', 'deploy'],
+      {
+        cwd: BACKEND_ROOT,
+        stdio: 'pipe',
+        encoding: 'utf-8',
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          DATABASE_URL: templateDatabaseUrl,
+          DIRECT_DATABASE_URL: templateDatabaseUrl,
+        },
+      }
+    );
   } catch (error) {
     const execError = error as {
       stdout?: string;

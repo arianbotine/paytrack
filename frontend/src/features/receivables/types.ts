@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { getTodayLocalInput } from '../../shared/utils/dateUtils';
+import { createPaymentOnAccountSchema } from '../../shared/schemas/accountSchemas';
 
 // ============================================================
 // Types & Interfaces
@@ -67,68 +68,7 @@ export interface ReceivablesResponse {
 // Validation Schema
 // ============================================================
 
-// Schema de pagamento opcional durante criação
-const paymentOnAccountSchema = z
-  .object({
-    installmentNumbers: z.array(z.number().int().positive()).optional(),
-    paymentDate: z
-      .string()
-      .optional()
-      .transform(val => (val === '' ? undefined : val)),
-    paymentMethod: z
-      .enum([
-        'CASH',
-        'CREDIT_CARD',
-        'DEBIT_CARD',
-        'BANK_TRANSFER',
-        'PIX',
-        'BOLETO',
-        'CHECK',
-        'ACCOUNT_DEBIT',
-        'ACCOUNT_CREDIT',
-        'OTHER',
-        '',
-      ])
-      .optional()
-      .transform(val => (val === '' ? undefined : val)),
-    reference: z.string().optional(),
-    notes: z.string().optional(),
-  })
-  .refine(
-    data => {
-      // Se nenhuma parcela selecionada, retornar true (válido)
-      if (!data.installmentNumbers || data.installmentNumbers.length === 0) {
-        return true;
-      }
-      // Se parcelas selecionadas, validar campos obrigatórios
-      return !!data.paymentDate && !!data.paymentMethod;
-    },
-    {
-      message:
-        'Data e método de recebimento são obrigatórios quando parcelas são selecionadas',
-      path: ['paymentMethod'],
-    }
-  )
-  .refine(
-    data => {
-      // Validar que a data de recebimento não seja futura
-      if (!data.paymentDate) return true;
-      const selected = new Date(data.paymentDate);
-      const now = new Date();
-      return selected <= now;
-    },
-    {
-      message: 'Data do recebimento não pode ser futura',
-      path: ['paymentDate'],
-    }
-  )
-  .transform(data => {
-    // Se não há parcelas selecionadas, retornar undefined para limpar o campo
-    if (!data.installmentNumbers || data.installmentNumbers.length === 0) {
-      return undefined;
-    }
-    return data;
-  });
+const paymentOnAccountSchema = createPaymentOnAccountSchema('recebimento');
 
 export const receivableSchema = z.object({
   amount: z.coerce.number().positive('Valor deve ser positivo'),

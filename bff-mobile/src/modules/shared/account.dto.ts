@@ -1,0 +1,223 @@
+import {
+  IsOptional,
+  IsString,
+  IsNumber,
+  IsEnum,
+  IsDateString,
+  IsArray,
+  IsInt,
+  Min,
+  Max,
+  Matches,
+} from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+export enum AccountStatus {
+  PENDING = 'PENDING',
+  PARTIAL = 'PARTIAL',
+  PAID = 'PAID',
+}
+
+export enum PaymentMethod {
+  CASH = 'CASH',
+  CREDIT_CARD = 'CREDIT_CARD',
+  DEBIT_CARD = 'DEBIT_CARD',
+  BANK_TRANSFER = 'BANK_TRANSFER',
+  PIX = 'PIX',
+  BOLETO = 'BOLETO',
+  CHECK = 'CHECK',
+  ACCOUNT_DEBIT = 'ACCOUNT_DEBIT',
+  ACCOUNT_CREDIT = 'ACCOUNT_CREDIT',
+  OTHER = 'OTHER',
+}
+
+export class BaseAccountFilterDto {
+  @ApiPropertyOptional({
+    enum: AccountStatus,
+    isArray: true,
+    example: ['PENDING', 'PARTIAL'],
+    description: 'Filtrar por status. Pode ser informado múltiplas vezes.',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsEnum(AccountStatus, { each: true })
+  @Transform(({ value }) => (Array.isArray(value) ? value : [value]))
+  status?: AccountStatus[];
+
+  @ApiPropertyOptional({
+    example: 'b2c3d4e5-f6a7-8901-bcde-f12345678901',
+    description: 'Filtrar por UUID da categoria',
+  })
+  @IsOptional()
+  @IsString()
+  categoryId?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-03-01',
+    description: 'Data de vencimento inicial (ISO 8601, ex: 2026-03-01)',
+  })
+  @IsOptional()
+  @IsDateString()
+  dueDateFrom?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-03-31',
+    description: 'Data de vencimento final (ISO 8601, ex: 2026-03-31)',
+  })
+  @IsOptional()
+  @IsDateString()
+  dueDateTo?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-04',
+    description: 'Mês do próximo vencimento (YYYY-MM)',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}$/, { message: 'Formato inválido. Use YYYY-MM' })
+  nextDueMonth?: string;
+
+  @ApiPropertyOptional({
+    example: 0,
+    description: 'Número de registros a pular (paginação)',
+    minimum: 0,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  skip?: number;
+
+  @ApiPropertyOptional({
+    example: 15,
+    description: 'Número de registros a retornar (máx. 50)',
+    minimum: 1,
+    maximum: 50,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  @Max(50)
+  take?: number;
+}
+
+export class BaseQuickSettlementDto {
+  @ApiProperty({
+    example: 1500.0,
+    description: 'Valor liquidado nesta operação (em reais)',
+    minimum: 0.01,
+  })
+  @IsNumber()
+  @Min(0.01)
+  @Type(() => Number)
+  amount!: number;
+
+  @ApiProperty({
+    enum: PaymentMethod,
+    example: PaymentMethod.PIX,
+    description: 'Forma de pagamento/recebimento utilizada',
+  })
+  @IsEnum(PaymentMethod)
+  paymentMethod!: PaymentMethod;
+
+  @ApiPropertyOptional({
+    example: '2026-03-18',
+    description: 'Data da operação (ISO 8601). Se omitido, usa a data de hoje.',
+  })
+  @IsOptional()
+  @IsDateString()
+  paymentDate?: string;
+
+  @ApiPropertyOptional({
+    example: 'PIX-2026031800001',
+    description: 'Código ou identificador da transação (comprovante, NF, etc.)',
+  })
+  @IsOptional()
+  @IsString()
+  reference?: string;
+
+  @ApiPropertyOptional({
+    example: 'Observação livre sobre a operação',
+    description: 'Observação livre sobre o pagamento ou recebimento',
+  })
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class UpdateInstallmentBffDto {
+  @ApiPropertyOptional({
+    example: 250.5,
+    description:
+      'Novo valor da parcela. Só pode ser alterado se não houver baixas registradas.',
+    minimum: 0.01,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  @Type(() => Number)
+  amount?: number;
+
+  @ApiPropertyOptional({ example: 'Observação sobre a parcela' })
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class BaseCreateAccountBffDto {
+  @ApiProperty({
+    example: 1500.0,
+    description: 'Valor total da conta',
+    minimum: 0.01,
+  })
+  @IsNumber()
+  @Min(0.01)
+  @Type(() => Number)
+  amount!: number;
+
+  @ApiProperty({
+    example: '2026-05-10',
+    description: 'Data do primeiro vencimento (YYYY-MM-DD)',
+  })
+  @IsDateString()
+  firstDueDate!: string;
+
+  @ApiPropertyOptional({
+    example: 3,
+    description: 'Número de parcelas (1-120)',
+    minimum: 1,
+    maximum: 120,
+    default: 1,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  @Type(() => Number)
+  installmentCount?: number;
+
+  @ApiPropertyOptional({
+    example: 'b2c3d4e5-f6a7-8901-bcde-f12345678901',
+    description: 'UUID da categoria',
+  })
+  @IsOptional()
+  @IsString()
+  categoryId?: string;
+
+  @ApiPropertyOptional({ example: 'Observações sobre a conta' })
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @ApiPropertyOptional({
+    example: ['uuid-tag-1', 'uuid-tag-2'],
+    description: 'IDs das tags a associar',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tagIds?: string[];
+}

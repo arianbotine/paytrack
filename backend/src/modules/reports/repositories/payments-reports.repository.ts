@@ -54,65 +54,13 @@ export class PaymentsReportsRepository {
     groupBy: string,
     filters?: PaymentsReportFilterDto
   ): Promise<TimeSeriesData[]> {
-    // Validar e normalizar groupBy
     const validGroupBy = ['day', 'week', 'month'].includes(groupBy)
       ? groupBy
       : 'month';
 
-    // Build dynamic WHERE conditions using Prisma.sql
-    const categoryFilter =
-      filters?.categoryIds && filters.categoryIds.length > 0
-        ? Prisma.sql`AND (
-            pay.category_id IN (${Prisma.join(filters.categoryIds)})
-            OR rec.category_id IN (${Prisma.join(filters.categoryIds)})
-          )`
-        : Prisma.empty;
-
-    const vendorFilter =
-      filters?.vendorIds && filters.vendorIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa_inner
-            JOIN payable_installments pi ON pa_inner.payable_installment_id = pi.id
-            JOIN payables pay_inner ON pi.payable_id = pay_inner.id
-            WHERE pa_inner.payment_id = p.id
-            AND pay_inner.vendor_id IN (${Prisma.join(filters.vendorIds)})
-          )`
-        : Prisma.empty;
-
-    const customerFilter =
-      filters?.customerIds && filters.customerIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa_inner
-            JOIN receivable_installments ri ON pa_inner.receivable_installment_id = ri.id
-            JOIN receivables rec_inner ON ri.receivable_id = rec_inner.id
-            WHERE pa_inner.payment_id = p.id
-            AND rec_inner.customer_id IN (${Prisma.join(filters.customerIds)})
-          )`
-        : Prisma.empty;
-
-    const tagFilter =
-      filters?.tagIds && filters.tagIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa_inner
-            LEFT JOIN payable_installments pi ON pa_inner.payable_installment_id = pi.id
-            LEFT JOIN payables pay_inner ON pi.payable_id = pay_inner.id
-            LEFT JOIN receivable_installments ri ON pa_inner.receivable_installment_id = ri.id
-            LEFT JOIN receivables rec_inner ON ri.receivable_id = rec_inner.id
-            WHERE pa_inner.payment_id = p.id
-            AND (
-              EXISTS (
-                SELECT 1 FROM payable_tags pt
-                WHERE pt.payable_id = pay_inner.id
-                AND pt.tag_id IN (${Prisma.join(filters.tagIds)})
-              )
-              OR EXISTS (
-                SELECT 1 FROM receivable_tags rt
-                WHERE rt.receivable_id = rec_inner.id
-                AND rt.tag_id IN (${Prisma.join(filters.tagIds)})
-              )
-            )
-          )`
-        : Prisma.empty;
+    const categoryFilter = this.buildAccountCategoryFilter(filters);
+    const { vendorFilter, customerFilter, tagFilter } =
+      this.buildAllocationFilters(filters);
 
     const result = await this.prisma.$queryRaw<TimeSeriesData[]>`
       SELECT
@@ -151,57 +99,13 @@ export class PaymentsReportsRepository {
     take: number,
     filters?: PaymentsReportFilterDto
   ): Promise<{ data: BreakdownData[]; total: number }> {
-    // Build dynamic WHERE conditions (same as getPaymentsTimeSeries)
     const categoryFilter =
       filters?.categoryIds && filters.categoryIds.length > 0
         ? Prisma.sql`AND c.id IN (${Prisma.join(filters.categoryIds)})`
         : Prisma.empty;
 
-    const vendorFilter =
-      filters?.vendorIds && filters.vendorIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa_inner
-            JOIN payable_installments pi ON pa_inner.payable_installment_id = pi.id
-            JOIN payables pay_inner ON pi.payable_id = pay_inner.id
-            WHERE pa_inner.payment_id = p.id
-            AND pay_inner.vendor_id IN (${Prisma.join(filters.vendorIds)})
-          )`
-        : Prisma.empty;
-
-    const customerFilter =
-      filters?.customerIds && filters.customerIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa_inner
-            JOIN receivable_installments ri ON pa_inner.receivable_installment_id = ri.id
-            JOIN receivables rec_inner ON ri.receivable_id = rec_inner.id
-            WHERE pa_inner.payment_id = p.id
-            AND rec_inner.customer_id IN (${Prisma.join(filters.customerIds)})
-          )`
-        : Prisma.empty;
-
-    const tagFilter =
-      filters?.tagIds && filters.tagIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa_inner
-            LEFT JOIN payable_installments pi ON pa_inner.payable_installment_id = pi.id
-            LEFT JOIN payables pay_inner ON pi.payable_id = pay_inner.id
-            LEFT JOIN receivable_installments ri ON pa_inner.receivable_installment_id = ri.id
-            LEFT JOIN receivables rec_inner ON ri.receivable_id = rec_inner.id
-            WHERE pa_inner.payment_id = p.id
-            AND (
-              EXISTS (
-                SELECT 1 FROM payable_tags pt
-                WHERE pt.payable_id = pay_inner.id
-                AND pt.tag_id IN (${Prisma.join(filters.tagIds)})
-              )
-              OR EXISTS (
-                SELECT 1 FROM receivable_tags rt
-                WHERE rt.receivable_id = rec_inner.id
-                AND rt.tag_id IN (${Prisma.join(filters.tagIds)})
-              )
-            )
-          )`
-        : Prisma.empty;
+    const { vendorFilter, customerFilter, tagFilter } =
+      this.buildAllocationFilters(filters);
 
     const data = await this.prisma.$queryRaw<BreakdownData[]>`
       WITH category_data AS (
@@ -276,28 +180,8 @@ export class PaymentsReportsRepository {
     take: number,
     filters?: PaymentsReportFilterDto
   ): Promise<{ data: BreakdownData[]; total: number }> {
-    // Build dynamic WHERE conditions (same as getPaymentsTimeSeries but applied to payments table)
-    const vendorFilter =
-      filters?.vendorIds && filters.vendorIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa
-            JOIN payable_installments pi ON pa.payable_installment_id = pi.id
-            JOIN payables pay ON pi.payable_id = pay.id
-            WHERE pa.payment_id = p.id
-            AND pay.vendor_id IN (${Prisma.join(filters.vendorIds)})
-          )`
-        : Prisma.empty;
-
-    const customerFilter =
-      filters?.customerIds && filters.customerIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa
-            JOIN receivable_installments ri ON pa.receivable_installment_id = ri.id
-            JOIN receivables rec ON ri.receivable_id = rec.id
-            WHERE pa.payment_id = p.id
-            AND rec.customer_id IN (${Prisma.join(filters.customerIds)})
-          )`
-        : Prisma.empty;
+    const { vendorFilter, customerFilter, tagFilter } =
+      this.buildAllocationFilters(filters);
 
     const categoryFilter =
       filters?.categoryIds && filters.categoryIds.length > 0
@@ -309,30 +193,6 @@ export class PaymentsReportsRepository {
             LEFT JOIN receivables rec ON ri.receivable_id = rec.id
             WHERE pa.payment_id = p.id
             AND (pay.category_id IN (${Prisma.join(filters.categoryIds)}) OR rec.category_id IN (${Prisma.join(filters.categoryIds)}))
-          )`
-        : Prisma.empty;
-
-    const tagFilter =
-      filters?.tagIds && filters.tagIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa
-            LEFT JOIN payable_installments pi ON pa.payable_installment_id = pi.id
-            LEFT JOIN payables pay ON pi.payable_id = pay.id
-            LEFT JOIN receivable_installments ri ON pa.receivable_installment_id = ri.id
-            LEFT JOIN receivables rec ON ri.receivable_id = rec.id
-            WHERE pa.payment_id = p.id
-            AND (
-              EXISTS (
-                SELECT 1 FROM payable_tags pt
-                WHERE pt.payable_id = pay.id
-                AND pt.tag_id IN (${Prisma.join(filters.tagIds)})
-              )
-              OR EXISTS (
-                SELECT 1 FROM receivable_tags rt
-                WHERE rt.receivable_id = rec.id
-                AND rt.tag_id IN (${Prisma.join(filters.tagIds)})
-              )
-            )
           )`
         : Prisma.empty;
 
@@ -390,59 +250,9 @@ export class PaymentsReportsRepository {
     take: number,
     filters?: PaymentsReportFilterDto
   ): Promise<{ data: PaymentDetailData[]; total: number }> {
-    const categoryFilter =
-      filters?.categoryIds && filters.categoryIds.length > 0
-        ? Prisma.sql`AND (
-            pay.category_id IN (${Prisma.join(filters.categoryIds)})
-            OR rec.category_id IN (${Prisma.join(filters.categoryIds)})
-          )`
-        : Prisma.empty;
-
-    const vendorFilter =
-      filters?.vendorIds && filters.vendorIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa_inner
-            JOIN payable_installments pi ON pa_inner.payable_installment_id = pi.id
-            JOIN payables pay_inner ON pi.payable_id = pay_inner.id
-            WHERE pa_inner.payment_id = p.id
-            AND pay_inner.vendor_id IN (${Prisma.join(filters.vendorIds)})
-          )`
-        : Prisma.empty;
-
-    const customerFilter =
-      filters?.customerIds && filters.customerIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa_inner
-            JOIN receivable_installments ri ON pa_inner.receivable_installment_id = ri.id
-            JOIN receivables rec_inner ON ri.receivable_id = rec_inner.id
-            WHERE pa_inner.payment_id = p.id
-            AND rec_inner.customer_id IN (${Prisma.join(filters.customerIds)})
-          )`
-        : Prisma.empty;
-
-    const tagFilter =
-      filters?.tagIds && filters.tagIds.length > 0
-        ? Prisma.sql`AND EXISTS (
-            SELECT 1 FROM payment_allocations pa_inner
-            LEFT JOIN payable_installments pi ON pa_inner.payable_installment_id = pi.id
-            LEFT JOIN payables pay_inner ON pi.payable_id = pay_inner.id
-            LEFT JOIN receivable_installments ri ON pa_inner.receivable_installment_id = ri.id
-            LEFT JOIN receivables rec_inner ON ri.receivable_id = rec_inner.id
-            WHERE pa_inner.payment_id = p.id
-            AND (
-              EXISTS (
-                SELECT 1 FROM payable_tags pt
-                WHERE pt.payable_id = pay_inner.id
-                AND pt.tag_id IN (${Prisma.join(filters.tagIds)})
-              )
-              OR EXISTS (
-                SELECT 1 FROM receivable_tags rt
-                WHERE rt.receivable_id = rec_inner.id
-                AND rt.tag_id IN (${Prisma.join(filters.tagIds)})
-              )
-            )
-          )`
-        : Prisma.empty;
+    const categoryFilter = this.buildAccountCategoryFilter(filters);
+    const { vendorFilter, customerFilter, tagFilter } =
+      this.buildAllocationFilters(filters);
 
     const data = await this.prisma.$queryRaw<PaymentDetailData[]>`
       SELECT
@@ -499,5 +309,72 @@ export class PaymentsReportsRepository {
     const total = data.length > 0 ? Number(data[0].total_count) : 0;
 
     return { data, total };
+  }
+
+  private buildAccountCategoryFilter(
+    filters?: PaymentsReportFilterDto
+  ): Prisma.Sql {
+    if (!filters?.categoryIds || filters.categoryIds.length === 0) {
+      return Prisma.empty;
+    }
+
+    return Prisma.sql`AND (
+      pay.category_id IN (${Prisma.join(filters.categoryIds)})
+      OR rec.category_id IN (${Prisma.join(filters.categoryIds)})
+    )`;
+  }
+
+  private buildAllocationFilters(filters?: PaymentsReportFilterDto): {
+    vendorFilter: Prisma.Sql;
+    customerFilter: Prisma.Sql;
+    tagFilter: Prisma.Sql;
+  } {
+    const vendorFilter =
+      filters?.vendorIds && filters.vendorIds.length > 0
+        ? Prisma.sql`AND EXISTS (
+            SELECT 1 FROM payment_allocations pa_inner
+            JOIN payable_installments pi ON pa_inner.payable_installment_id = pi.id
+            JOIN payables pay_inner ON pi.payable_id = pay_inner.id
+            WHERE pa_inner.payment_id = p.id
+            AND pay_inner.vendor_id IN (${Prisma.join(filters.vendorIds)})
+          )`
+        : Prisma.empty;
+
+    const customerFilter =
+      filters?.customerIds && filters.customerIds.length > 0
+        ? Prisma.sql`AND EXISTS (
+            SELECT 1 FROM payment_allocations pa_inner
+            JOIN receivable_installments ri ON pa_inner.receivable_installment_id = ri.id
+            JOIN receivables rec_inner ON ri.receivable_id = rec_inner.id
+            WHERE pa_inner.payment_id = p.id
+            AND rec_inner.customer_id IN (${Prisma.join(filters.customerIds)})
+          )`
+        : Prisma.empty;
+
+    const tagFilter =
+      filters?.tagIds && filters.tagIds.length > 0
+        ? Prisma.sql`AND EXISTS (
+            SELECT 1 FROM payment_allocations pa_inner
+            LEFT JOIN payable_installments pi ON pa_inner.payable_installment_id = pi.id
+            LEFT JOIN payables pay_inner ON pi.payable_id = pay_inner.id
+            LEFT JOIN receivable_installments ri ON pa_inner.receivable_installment_id = ri.id
+            LEFT JOIN receivables rec_inner ON ri.receivable_id = rec_inner.id
+            WHERE pa_inner.payment_id = p.id
+            AND (
+              EXISTS (
+                SELECT 1 FROM payable_tags pt
+                WHERE pt.payable_id = pay_inner.id
+                AND pt.tag_id IN (${Prisma.join(filters.tagIds)})
+              )
+              OR EXISTS (
+                SELECT 1 FROM receivable_tags rt
+                WHERE rt.receivable_id = rec_inner.id
+                AND rt.tag_id IN (${Prisma.join(filters.tagIds)})
+              )
+            )
+          )`
+        : Prisma.empty;
+
+    return { vendorFilter, customerFilter, tagFilter };
   }
 }

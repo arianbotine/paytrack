@@ -39,46 +39,7 @@ export class AuthService {
       throw new UnauthorizedException('Credenciais inválidas');
     }
 
-    await this.usersRepository.updateLastLogin(user.id);
-
-    const activeOrgs = user.organizations.filter(
-      uo => uo.organization.isActive
-    );
-    const availableOrganizations = await this.getAvailableOrganizations(user);
-
-    let currentOrganization = undefined;
-    let organizationId = undefined;
-    let role = undefined;
-
-    if (activeOrgs.length === 1) {
-      const selectedOrg = activeOrgs[0];
-      currentOrganization = {
-        id: selectedOrg.organization.id,
-        name: selectedOrg.organization.name,
-        role: selectedOrg.role,
-      };
-      organizationId = selectedOrg.organization.id;
-      role = selectedOrg.role;
-    }
-
-    const tokens = await this.generateTokens(
-      user,
-      organizationId,
-      role,
-      user.isSystemAdmin
-    );
-
-    return {
-      ...tokens,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        isSystemAdmin: user.isSystemAdmin,
-        currentOrganization,
-        availableOrganizations,
-      },
-    };
+    return this.buildAuthSessionResponse(user);
   }
 
   async selectOrganization(
@@ -238,6 +199,12 @@ export class AuthService {
       throw new UnauthorizedException('Usuário não encontrado ou inativo');
     }
 
+    return this.buildAuthSessionResponse(user);
+  }
+
+  private async buildAuthSessionResponse(
+    user: UserWithActiveOrganizations
+  ): Promise<AuthResponseDto> {
     await this.usersRepository.updateLastLogin(user.id);
 
     const activeOrgs = user.organizations.filter(
