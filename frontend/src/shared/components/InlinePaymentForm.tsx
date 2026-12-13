@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import {
   Accordion,
   AccordionSummary,
@@ -22,7 +22,12 @@ import {
   Payment as PaymentIcon,
   CheckCircle as CheckCircleIcon,
 } from '@mui/icons-material';
-import { Controller, Control, UseFormWatch } from 'react-hook-form';
+import {
+  Controller,
+  Control,
+  FieldValues,
+  UseFormWatch,
+} from 'react-hook-form';
 import { PAYMENT_METHODS } from '../../features/payments/types';
 import { formatCurrency } from '../utils/currencyUtils';
 import { getNowLocalDatetimeInput } from '../utils/dateUtils';
@@ -33,23 +38,25 @@ interface InstallmentPreview {
   amount: number;
 }
 
-interface InlinePaymentFormProps {
-  control: Control<any>;
-  watch: UseFormWatch<any>;
+interface InlinePaymentFormProps<TFieldValues extends FieldValues = any> {
+  control: Control<TFieldValues>;
+  watch: UseFormWatch<TFieldValues>;
   errors: any;
   installmentPreview: InstallmentPreview[];
   accountType: 'payable' | 'receivable';
   onValidationChange?: (isValid: boolean) => void;
 }
 
-export const InlinePaymentForm: React.FC<InlinePaymentFormProps> = ({
-  control,
-  watch,
+export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
+  control: rawControl,
+  watch: rawWatch,
   errors,
   installmentPreview,
   accountType,
   onValidationChange,
-}) => {
+}: InlinePaymentFormProps<TFieldValues>) => {
+  const control = rawControl as Control<any>;
+  const watch = rawWatch as UseFormWatch<any>;
   // Estado para controlar se o accordion está expandido
   const [expanded, setExpanded] = useState(false);
 

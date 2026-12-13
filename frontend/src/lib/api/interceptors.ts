@@ -283,8 +283,7 @@ export function setupServerWakeupInterceptor(instance: AxiosInstance) {
       }
 
       const startTime = originalRequest?._requestStartTime as
-        | number
-        | undefined;
+        number | undefined;
       const elapsed = startTime ? Date.now() - startTime : 0;
       const isColdError = isColdServerError(error);
       const isSlowRequest = elapsed > SLOW_REQUEST_THRESHOLD;

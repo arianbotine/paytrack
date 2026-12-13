@@ -8,7 +8,7 @@ export class LoginDto {
   })
   @IsEmail({}, { message: 'Email inválido' })
   @IsNotEmpty({ message: 'Email é obrigatório' })
-  email: string;
+  email!: string;
 
   @ApiProperty({
     example: 'admin123',
@@ -16,7 +16,7 @@ export class LoginDto {
   })
   @IsString()
   @IsNotEmpty({ message: 'Senha é obrigatória' })
-  password: string;
+  password!: string;
 }
 
 export class RefreshTokenDto {
@@ -26,7 +26,7 @@ export class RefreshTokenDto {
   })
   @IsString()
   @IsNotEmpty({ message: 'Refresh token é obrigatório' })
-  refreshToken: string;
+  refreshToken!: string;
 }
 
 export class SelectOrganizationDto {
@@ -36,5 +36,5 @@ export class SelectOrganizationDto {
   })
   @IsUUID('4', { message: 'ID da organização inválido' })
   @IsNotEmpty({ message: 'ID da organização é obrigatório' })
-  organizationId: string;
+  organizationId!: string;
 }

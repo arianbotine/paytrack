@@ -5,13 +5,26 @@ import { resolve } from 'node:path';
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: {
-      '@': resolve(__dirname, './src'),
-      '@components': resolve(__dirname, './src/shared/components'),
-      '@hooks': resolve(__dirname, './src/shared/hooks'),
-      '@lib': resolve(__dirname, './src/lib'),
-      '@features': resolve(__dirname, './src/features'),
-    },
+    alias: [
+      {
+        find: /^@mui\/icons-material\/(?!esm\/)(.+)$/,
+        replacement: '@mui/icons-material/esm/$1',
+      },
+      { find: '@', replacement: resolve(import.meta.dirname, './src') },
+      {
+        find: '@components',
+        replacement: resolve(import.meta.dirname, './src/shared/components'),
+      },
+      {
+        find: '@hooks',
+        replacement: resolve(import.meta.dirname, './src/shared/hooks'),
+      },
+      { find: '@lib', replacement: resolve(import.meta.dirname, './src/lib') },
+      {
+        find: '@features',
+        replacement: resolve(import.meta.dirname, './src/features'),
+      },
+    ],
   },
   server: {
     port: 5173,
@@ -19,36 +32,51 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 1000,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          // Core React vendor chunk
-          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          // MUI core (material + emotion)
-          'vendor-mui-core': [
-            '@mui/material',
-            '@emotion/react',
-            '@emotion/styled',
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-mui-icons',
+              test: /[\\/]node_modules[\\/]@mui[\\/]icons-material[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-mui-x',
+              test: /[\\/]node_modules[\\/]@mui[\\/]x-date-pickers[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-mui-core',
+              test: /[\\/]node_modules[\\/](@mui[\\/]material|@emotion[\\/](react|styled))[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router-dom)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-data',
+              test: /[\\/]node_modules[\\/](@tanstack[\\/]react-query|react-hook-form|@hookform[\\/]resolvers|zod|zustand|axios)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-charts',
+              test: /[\\/]node_modules[\\/]recharts[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-animation',
+              test: /[\\/]node_modules[\\/]framer-motion[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-date',
+              test: /[\\/]node_modules[\\/](date-fns|dayjs)[\\/]/,
+              priority: 20,
+            },
           ],
-          // MUI icons (large — isolated for better tree-shaking)
-          'vendor-mui-icons': ['@mui/icons-material'],
-          // MUI X components
-          'vendor-mui-x': ['@mui/x-date-pickers'],
-          // Data & forms chunk
-          'vendor-data': [
-            '@tanstack/react-query',
-            'react-hook-form',
-            '@hookform/resolvers',
-            'zod',
-            'zustand',
-            'axios',
-          ],
-          // Charts chunk
-          'vendor-charts': ['recharts'],
-          // Animation chunk
-          'vendor-animation': ['framer-motion'],
-          // Date utilities
-          'vendor-date': ['date-fns', 'dayjs'],
         },
       },
     },

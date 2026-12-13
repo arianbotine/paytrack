@@ -122,7 +122,7 @@ export class QuickPayDto {
   @IsNumber()
   @Min(0.01)
   @Type(() => Number)
-  amount: number;
+  amount!: number;
 
   @ApiProperty({
     enum: PaymentMethod,
@@ -130,7 +130,7 @@ export class QuickPayDto {
     description: 'Forma de pagamento utilizada',
   })
   @IsEnum(PaymentMethod)
-  paymentMethod: PaymentMethod;
+  paymentMethod!: PaymentMethod;
 
   @ApiPropertyOptional({
     example: '2026-03-18',

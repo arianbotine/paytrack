@@ -53,9 +53,7 @@ interface BatchAccountFormFieldsProps {
   amountInputMode: 'total' | 'perInstallment';
   amountInputValue: number | null;
   latestCategoryAccount:
-    | { amount: number; tagIds: string[] }
-    | null
-    | undefined;
+    { amount: number; tagIds: string[] } | null | undefined;
   isFetchingLatestCategoryAccount: boolean;
   hasLatestCategoryAccountError: boolean;
   isLatestAmountCopied: boolean;

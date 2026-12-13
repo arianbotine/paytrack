@@ -21,13 +21,12 @@
     "noFallthroughCasesInSwitch": true,
 
     /* Paths */
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
-      "@components/*": ["src/shared/components/*"],
-      "@hooks/*": ["src/shared/hooks/*"],
-      "@lib/*": ["src/lib/*"],
-      "@features/*": ["src/features/*"]
+      "@/*": ["./src/*"],
+      "@components/*": ["./src/shared/components/*"],
+      "@hooks/*": ["./src/shared/hooks/*"],
+      "@lib/*": ["./src/lib/*"],
+      "@features/*": ["./src/features/*"]
     }
   },
   "include": ["src"]

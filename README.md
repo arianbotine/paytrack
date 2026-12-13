@@ -21,7 +21,7 @@ Sistema completo para gestão de contas a pagar e receber com arquitetura multi-
 
 ### Pré-requisitos
 
-- **Node.js 18+** e **npm**
+- **Node.js 26+** (`.nvmrc` em `26.15.0`) e **npm 11+** (`mobile/` permanece em `>=22.0.0`)
 - **Docker** e **Docker Compose** (apenas para o banco de dados)
 
 ### Configuração Inicial
@@ -197,7 +197,7 @@ O PayTrack inclui um **aplicativo mobile** (React Native + Expo) e um **BFF** (B
 
 ### Pré-requisitos Mobile
 
-- **Node.js 18+**
+- **Node.js 26+** para o BFF (`mobile/` permanece em `>=22.0.0`)
 - **Expo CLI**: `npm install -g expo-cli` (opcional)
 - **Expo Go** no celular ou emulador Android/iOS
 
