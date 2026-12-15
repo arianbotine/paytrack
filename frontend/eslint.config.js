@@ -8,7 +8,15 @@ import prettierConfig from 'eslint-config-prettier';
 import prettierPlugin from 'eslint-plugin-prettier';
 
 export default defineConfig(
-  { ignores: ['dist'] },
+  {
+    ignores: [
+      'dist',
+      'playwright-report',
+      'test-results',
+      'e2e/.auth',
+      'e2e/.runtime-state',
+    ],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],
@@ -43,6 +51,20 @@ export default defineConfig(
           useTabs: false,
         },
       ],
+    },
+  },
+  {
+    files: ['playwright.config.ts', 'e2e/**/*.ts'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        ...globals.node,
+      },
+    },
+    rules: {
+      'react-hooks/rules-of-hooks': 'off',
+      'react-refresh/only-export-components': 'off',
+      'no-empty-pattern': 'off',
     },
   },
   prettierConfig

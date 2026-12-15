@@ -950,7 +950,10 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                         checked={isInstallment}
                         onChange={e => {
                           setIsInstallment(e.target.checked);
-                          setValue('installmentCount', e.target.checked ? 2 : 1);
+                          setValue(
+                            'installmentCount',
+                            e.target.checked ? 2 : 1
+                          );
                         }}
                         disabled={isEditing}
                       />

@@ -29,7 +29,13 @@ export function ConfirmDialog({
   isLoading = false,
 }: Readonly<ConfirmDialogProps>) {
   return (
-    <Dialog open={open} onClose={onCancel} maxWidth="xs" fullWidth>
+    <Dialog
+      open={open}
+      onClose={onCancel}
+      maxWidth="xs"
+      fullWidth
+      data-testid="confirm-dialog"
+    >
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
         <DialogContentText>{message}</DialogContentText>
@@ -43,6 +49,7 @@ export function ConfirmDialog({
           color="error"
           variant="contained"
           disabled={isLoading}
+          data-testid="confirm-dialog-confirm"
         >
           {confirmLabel}
         </Button>

@@ -29,8 +29,8 @@ import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interc
     }),
     ThrottlerModule.forRoot([
       {
-        ttl: 60000, // 60 seconds
-        limit: 100, // 100 requests per minute (global default)
+        ttl: 60000,
+        limit: process.env.NODE_ENV === 'test' ? 10000 : 100,
       },
     ]),
     DatabaseModule,

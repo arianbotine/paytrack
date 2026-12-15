@@ -98,6 +98,7 @@ export function OrganizationSwitcher({ onClose }: OrganizationSwitcherProps) {
         onClose={onClose}
         maxWidth="sm"
         fullWidth
+        data-testid="organization-switcher-dialog"
         PaperProps={{
           sx: { borderRadius: 2 },
         }}

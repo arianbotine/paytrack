@@ -80,6 +80,7 @@ export function ServerWakeupDialog() {
       open={serverWaking}
       maxWidth="sm"
       fullWidth
+      data-testid="server-wakeup-dialog"
       PaperProps={{
         sx: {
           borderRadius: 3,

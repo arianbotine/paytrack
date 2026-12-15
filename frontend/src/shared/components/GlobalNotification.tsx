@@ -16,6 +16,7 @@ export function GlobalNotification() {
         severity={notification.type}
         variant="filled"
         sx={{ width: '100%' }}
+        data-testid="global-notification"
       >
         {notification.message}
       </Alert>
