@@ -27,6 +27,7 @@ import {
   Control,
   FieldValues,
   UseFormWatch,
+  useController,
 } from 'react-hook-form';
 import { PAYMENT_METHODS } from '../../features/payments/types';
 import { formatCurrency } from '../utils/currencyUtils';
@@ -57,10 +58,14 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
 }: InlinePaymentFormProps<TFieldValues>) => {
   const control = rawControl as Control<any>;
   const watch = rawWatch as UseFormWatch<any>;
-  // Estado para controlar se o accordion está expandido
   const [expanded, setExpanded] = useState(false);
 
-  // Watch para cálculo do valor total
+  const { field: installmentNumbersField } = useController({
+    name: 'payment.installmentNumbers',
+    control,
+    defaultValue: [],
+  });
+
   const installmentNumbers = watch('payment.installmentNumbers');
   const selectedInstallmentNumbers = useMemo(
     () => installmentNumbers || [],
@@ -135,10 +140,24 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
     }
   }, [expanded, selectedInstallmentNumbers, onValidationChange]);
 
+  const handleAccordionChange = (
+    _: React.SyntheticEvent,
+    isExpanded: boolean
+  ) => {
+    setExpanded(isExpanded);
+    if (
+      isExpanded &&
+      installmentPreview.length === 1 &&
+      selectedInstallmentNumbers.length === 0
+    ) {
+      installmentNumbersField.onChange([installmentPreview[0].number]);
+    }
+  };
+
   return (
     <Accordion
       expanded={expanded}
-      onChange={(_, isExpanded) => setExpanded(isExpanded)}
+      onChange={handleAccordionChange}
       elevation={0}
       sx={{
         border: 1,
@@ -153,20 +172,21 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
       <AccordionSummary
         expandIcon={<ExpandMoreIcon />}
         sx={{
+          px: { xs: 1.5, sm: 2 },
           '&:hover': {
             bgcolor: 'action.hover',
           },
         }}
       >
-        <Stack direction="row" spacing={2} alignItems="center">
+        <Stack direction="row" spacing={{ xs: 1, sm: 2 }} alignItems="center">
           <PaymentIcon color="primary" />
           <Typography fontWeight={600}>{currentLabels.title}</Typography>
           <Chip label="Opcional" size="small" variant="outlined" />
         </Stack>
       </AccordionSummary>
 
-      <AccordionDetails sx={{ p: 3 }}>
-        <Stack spacing={3}>
+      <AccordionDetails sx={{ p: { xs: 1.5, sm: 3 } }}>
+        <Stack spacing={{ xs: 2, sm: 3 }}>
           {/* Alerta se expandido mas nenhuma parcela selecionada */}
           {expanded && selectedInstallmentNumbers.length === 0 && (
             <Alert severity="warning">

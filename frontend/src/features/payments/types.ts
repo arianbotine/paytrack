@@ -39,6 +39,7 @@ export interface PaymentHistoryItem {
   amount: number;
   paymentDate: string;
   paymentMethod: string;
+  reference?: string;
   notes?: string;
   allocations: Array<{
     id: string;

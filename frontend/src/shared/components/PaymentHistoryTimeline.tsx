@@ -11,10 +11,9 @@ import {
   AccordionSummary,
   AccordionDetails,
   Button,
-  Divider,
   Alert,
   Paper,
-  Tooltip,
+  Grid,
 } from '@mui/material';
 import {
   ExpandMore as ExpandMoreIcon,
@@ -23,6 +22,7 @@ import {
   CalendarToday as CalendarIcon,
   Notes as NotesIcon,
   Receipt as ReceiptIcon,
+  ReceiptLong as ReferenceIcon,
   TrendingUp as TrendingUpIcon,
   Person as PersonIcon,
 } from '@mui/icons-material';
@@ -41,6 +41,7 @@ interface PaymentHistoryTimelineProps {
   isLoading?: boolean;
   onAddPayment?: () => void;
   entityName?: string;
+  collapsible?: boolean;
 }
 
 const paymentMethodLabels: Record<string, string> = {
@@ -49,6 +50,7 @@ const paymentMethodLabels: Record<string, string> = {
   CREDIT_CARD: 'Cartão de Crédito',
   BANK_TRANSFER: 'Transferência',
   PIX: 'PIX',
+  BOLETO: 'Boleto',
   BANK_SLIP: 'Boleto',
   CHECK: 'Cheque',
   ACCOUNT_DEBIT: 'Débito em Conta',
@@ -65,6 +67,7 @@ const paymentMethodColors: Record<
   CASH: 'warning',
   DEBIT_CARD: 'info',
   CREDIT_CARD: 'secondary',
+  BOLETO: 'default',
   BANK_SLIP: 'default',
   CHECK: 'default',
   ACCOUNT_DEBIT: 'primary',
@@ -95,11 +98,13 @@ export const PaymentHistoryTimeline = ({
   isLoading = false,
   onAddPayment,
   entityName,
+  collapsible = true,
 }: PaymentHistoryTimelineProps) => {
   const [expanded, setExpanded] = useState(true);
 
-  const pendingAmount = totalAmount - paidAmount;
-  const progressPercentage = (paidAmount / totalAmount) * 100;
+  const pendingAmount = Math.max(0, totalAmount - paidAmount);
+  const progressPercentage =
+    totalAmount > 0 ? (paidAmount / totalAmount) * 100 : 0;
   const isPaid = paidAmount >= totalAmount;
   const hasPayments = payments.length > 0;
 
@@ -120,6 +125,402 @@ export const PaymentHistoryTimeline = ({
         : 'Parcialmente Recebido';
     return accountType === 'payable' ? 'Não Pago' : 'Não Recebido';
   };
+
+  const timelineContent = isLoading ? (
+    <Box sx={{ width: '100%', py: 2 }}>
+      <LinearProgress />
+    </Box>
+  ) : (
+    <Stack spacing={{ xs: 2, sm: 2.5 }}>
+      <Card variant="outlined" sx={{ bgcolor: 'background.default' }}>
+        <CardContent
+          sx={{
+            p: { xs: 1.5, sm: 2 },
+            '&:last-child': { pb: { xs: 1.5, sm: 2 } },
+          }}
+        >
+          <Stack spacing={1.5}>
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+              spacing={1}
+            >
+              <Chip
+                label={getStatusText()}
+                color={getChipColor(isPaid, paidAmount)}
+                size="small"
+              />
+              <Typography
+                variant="subtitle1"
+                fontWeight={700}
+                color={getStatusColor()}
+                sx={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                {progressPercentage.toFixed(1)}%
+              </Typography>
+            </Stack>
+
+            <LinearProgress
+              variant="determinate"
+              value={Math.min(progressPercentage, 100)}
+              sx={{
+                height: 8,
+                borderRadius: 1,
+                bgcolor: 'action.hover',
+                '& .MuiLinearProgress-bar': {
+                  bgcolor: getProgressBarColor(isPaid, paidAmount),
+                },
+              }}
+            />
+
+            <Grid container spacing={1.5}>
+              <Grid item xs={12} sm={4}>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  display="block"
+                >
+                  Total
+                </Typography>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight={700}
+                  sx={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {formatCurrency(totalAmount)}
+                </Typography>
+              </Grid>
+              <Grid item xs={6} sm={4}>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  display="block"
+                >
+                  {accountType === 'payable' ? 'Pago' : 'Recebido'}
+                </Typography>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight={700}
+                  color="success.main"
+                  sx={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {formatCurrency(paidAmount)}
+                </Typography>
+              </Grid>
+              <Grid item xs={6} sm={4}>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  display="block"
+                >
+                  Pendente
+                </Typography>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight={700}
+                  color="warning.main"
+                  sx={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {formatCurrency(pendingAmount)}
+                </Typography>
+              </Grid>
+            </Grid>
+          </Stack>
+        </CardContent>
+      </Card>
+
+      {onAddPayment && !isPaid && (
+        <Button
+          variant="contained"
+          startIcon={<AddIcon />}
+          onClick={onAddPayment}
+          fullWidth
+          sx={{ minHeight: 44, py: 1.25 }}
+        >
+          Adicionar {accountType === 'payable' ? 'Pagamento' : 'Recebimento'}
+        </Button>
+      )}
+
+      {hasPayments ? (
+        <Stack spacing={1.5}>
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="center"
+          >
+            <Typography variant="subtitle2" color="text.secondary">
+              Histórico de{' '}
+              {accountType === 'payable' ? 'Pagamentos' : 'Recebimentos'}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {payments.length}{' '}
+              {payments.length === 1 ? 'registro' : 'registros'}
+            </Typography>
+          </Stack>
+
+          <Stack spacing={1.5} sx={{ pl: { xs: 2.5, sm: 3 } }}>
+            {payments.map((item, index) => {
+              const runningBalance = payments
+                .slice(0, index + 1)
+                .reduce((sum, p) => sum + p.amount, 0);
+              const isLast = index === payments.length - 1;
+
+              return (
+                <Card
+                  key={item.id}
+                  elevation={0}
+                  sx={{
+                    position: 'relative',
+                    border: 1,
+                    borderColor: 'divider',
+                    borderRadius: 2,
+                    overflow: 'visible',
+                    '&::before': {
+                      content: '""',
+                      position: 'absolute',
+                      left: { xs: -19, sm: -22 },
+                      top: 20,
+                      width: 12,
+                      height: 12,
+                      borderRadius: '50%',
+                      bgcolor: 'primary.main',
+                      border: '2px solid',
+                      borderColor: 'background.paper',
+                      zIndex: 2,
+                    },
+                    '&::after': isLast
+                      ? {}
+                      : {
+                          content: '""',
+                          position: 'absolute',
+                          left: { xs: -14, sm: -17 },
+                          top: 32,
+                          width: 2,
+                          height: 'calc(100% + 12px)',
+                          bgcolor: 'divider',
+                          zIndex: 1,
+                        },
+                  }}
+                >
+                  <CardContent
+                    sx={{
+                      p: { xs: 1.5, sm: 2 },
+                      '&:last-child': { pb: { xs: 1.5, sm: 2 } },
+                    }}
+                  >
+                    <Stack spacing={1.5}>
+                      <Stack
+                        direction="row"
+                        justifyContent="space-between"
+                        alignItems="center"
+                        spacing={1}
+                        flexWrap="wrap"
+                        useFlexGap
+                      >
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          {item.allocations.length > 0 &&
+                            item.allocations[0].installmentNumber && (
+                              <Chip
+                                icon={<ReceiptIcon sx={{ fontSize: 15 }} />}
+                                label={`Parcela ${item.allocations[0].installmentNumber}`}
+                                size="small"
+                                variant="outlined"
+                                color="primary"
+                                sx={{
+                                  fontWeight: 600,
+                                  fontSize: '0.75rem',
+                                  height: 24,
+                                }}
+                              />
+                            )}
+                          <Chip
+                            label={
+                              paymentMethodLabels[item.paymentMethod] ||
+                              item.paymentMethod
+                            }
+                            size="small"
+                            color={
+                              paymentMethodColors[item.paymentMethod] ||
+                              'default'
+                            }
+                          />
+                        </Stack>
+                        {entityName && collapsible && (
+                          <Stack
+                            direction="row"
+                            spacing={0.5}
+                            alignItems="center"
+                          >
+                            <PersonIcon
+                              sx={{
+                                fontSize: 15,
+                                color:
+                                  accountType === 'payable'
+                                    ? 'error.main'
+                                    : 'success.main',
+                              }}
+                            />
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                            >
+                              {entityName}
+                            </Typography>
+                          </Stack>
+                        )}
+                      </Stack>
+
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 1,
+                          p: { xs: 1.25, sm: 1.5 },
+                          bgcolor: 'background.default',
+                          borderRadius: 1.5,
+                          border: 1,
+                          borderColor: 'divider',
+                        }}
+                      >
+                        <Stack spacing={0.25} minWidth={0}>
+                          <Stack
+                            direction="row"
+                            spacing={0.75}
+                            alignItems="center"
+                          >
+                            <CalendarIcon
+                              sx={{ fontSize: 16, color: 'primary.main' }}
+                            />
+                            <Typography variant="body2" fontWeight={600}>
+                              {formatLocalDatetime(item.paymentDate)}
+                            </Typography>
+                          </Stack>
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ pl: 3 }}
+                          >
+                            {formatRelativeDatetime(item.paymentDate)}
+                          </Typography>
+                        </Stack>
+
+                        <Stack alignItems="flex-end" spacing={0.25}>
+                          <Typography
+                            variant="h6"
+                            fontWeight={700}
+                            color="success.main"
+                            sx={{ fontVariantNumeric: 'tabular-nums' }}
+                          >
+                            {formatCurrency(item.amount)}
+                          </Typography>
+                          <Stack
+                            direction="row"
+                            spacing={0.5}
+                            alignItems="center"
+                          >
+                            <TrendingUpIcon
+                              sx={{ fontSize: 14, color: 'text.secondary' }}
+                            />
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ fontVariantNumeric: 'tabular-nums' }}
+                            >
+                              Acum: {formatCurrency(runningBalance)}
+                            </Typography>
+                          </Stack>
+                        </Stack>
+                      </Box>
+
+                      {item.reference && (
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          alignItems="flex-start"
+                        >
+                          <ReferenceIcon
+                            sx={{
+                              fontSize: 16,
+                              color: 'primary.main',
+                              mt: 0.25,
+                            }}
+                          />
+                          <Typography
+                            variant="body2"
+                            color="text.secondary"
+                            sx={{ wordBreak: 'break-word' }}
+                          >
+                            Ref.: {item.reference}
+                          </Typography>
+                        </Stack>
+                      )}
+
+                      {item.notes && (
+                        <Paper
+                          elevation={0}
+                          sx={{
+                            p: { xs: 1.25, sm: 1.5 },
+                            bgcolor: 'warning.lighter',
+                            border: 1,
+                            borderColor: 'divider',
+                            borderRadius: 1.5,
+                          }}
+                        >
+                          <Stack
+                            direction="row"
+                            spacing={1}
+                            alignItems="flex-start"
+                          >
+                            <NotesIcon
+                              sx={{
+                                fontSize: 18,
+                                color: 'warning.main',
+                                mt: 0.25,
+                              }}
+                            />
+                            <Box sx={{ flex: 1, minWidth: 0 }}>
+                              <Typography
+                                variant="caption"
+                                fontWeight={600}
+                                color="warning.dark"
+                                display="block"
+                              >
+                                Observações
+                              </Typography>
+                              <Typography
+                                variant="body2"
+                                color="text.secondary"
+                                sx={{ mt: 0.25, wordBreak: 'break-word' }}
+                              >
+                                {item.notes}
+                              </Typography>
+                            </Box>
+                          </Stack>
+                        </Paper>
+                      )}
+                    </Stack>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </Stack>
+        </Stack>
+      ) : (
+        <Alert severity="info" icon={<PaymentIcon />}>
+          Nenhum {accountType === 'payable' ? 'pagamento' : 'recebimento'}{' '}
+          registrado ainda.
+          {onAddPayment && ' Clique no botão acima para adicionar o primeiro.'}
+        </Alert>
+      )}
+    </Stack>
+  );
+
+  if (!collapsible) {
+    return timelineContent;
+  }
 
   return (
     <Accordion
@@ -164,360 +565,8 @@ export const PaymentHistoryTimeline = ({
         </Stack>
       </AccordionSummary>
 
-      <AccordionDetails sx={{ p: 3 }}>
-        {isLoading ? (
-          <Box sx={{ width: '100%', py: 2 }}>
-            <LinearProgress />
-          </Box>
-        ) : (
-          <Stack spacing={3}>
-            {/* Progress Card */}
-            <Card variant="outlined" sx={{ bgcolor: 'background.default' }}>
-              <CardContent>
-                <Stack spacing={2}>
-                  <Stack
-                    direction="row"
-                    justifyContent="space-between"
-                    alignItems="center"
-                  >
-                    <Typography variant="body2" color="text.secondary">
-                      Progresso
-                    </Typography>
-                    <Typography
-                      variant="h6"
-                      fontWeight={600}
-                      color={getStatusColor()}
-                    >
-                      {progressPercentage.toFixed(1)}%
-                    </Typography>
-                  </Stack>
-
-                  <LinearProgress
-                    variant="determinate"
-                    value={Math.min(progressPercentage, 100)}
-                    sx={{
-                      height: 8,
-                      borderRadius: 1,
-                      bgcolor: 'action.hover',
-                      '& .MuiLinearProgress-bar': {
-                        bgcolor: getProgressBarColor(isPaid, paidAmount),
-                      },
-                    }}
-                  />
-
-                  <Stack direction="row" spacing={3}>
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        Total
-                      </Typography>
-                      <Typography variant="body1" fontWeight={600}>
-                        {formatCurrency(totalAmount)}
-                      </Typography>
-                    </Box>
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        {accountType === 'payable' ? 'Pago' : 'Recebido'}
-                      </Typography>
-                      <Typography
-                        variant="body1"
-                        fontWeight={600}
-                        color="success.main"
-                      >
-                        {formatCurrency(paidAmount)}
-                      </Typography>
-                    </Box>
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        Pendente
-                      </Typography>
-                      <Typography
-                        variant="body1"
-                        fontWeight={600}
-                        color="warning.main"
-                      >
-                        {formatCurrency(pendingAmount)}
-                      </Typography>
-                    </Box>
-                  </Stack>
-                </Stack>
-              </CardContent>
-            </Card>
-
-            {/* Add Payment Button */}
-            {onAddPayment && !isPaid && (
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={onAddPayment}
-                fullWidth
-                sx={{ py: 1.5 }}
-              >
-                Adicionar{' '}
-                {accountType === 'payable' ? 'Pagamento' : 'Recebimento'}
-              </Button>
-            )}
-
-            {/* Payment Timeline */}
-            {hasPayments ? (
-              <Stack spacing={2} divider={<Divider />}>
-                <Typography
-                  variant="subtitle2"
-                  color="text.secondary"
-                  sx={{ pt: 1 }}
-                >
-                  Timeline de{' '}
-                  {accountType === 'payable' ? 'Pagamentos' : 'Recebimentos'}
-                </Typography>
-
-                {payments.map((item, index) => {
-                  const runningBalance = payments
-                    .slice(0, index + 1)
-                    .reduce((sum, p) => sum + p.amount, 0);
-                  const isLast = index === payments.length - 1;
-
-                  return (
-                    <Card
-                      key={item.id}
-                      elevation={0}
-                      sx={{
-                        position: 'relative',
-                        border: '2px solid',
-                        borderColor: 'divider',
-                        borderRadius: 2,
-                        overflow: 'visible',
-                        transition: 'all 0.3s ease',
-                        '&:hover': {
-                          boxShadow: 4,
-                          borderColor: 'primary.main',
-                          transform: 'translateY(-2px)',
-                        },
-                        '&::before': {
-                          content: '""',
-                          position: 'absolute',
-                          left: -20,
-                          top: 24,
-                          width: 12,
-                          height: 12,
-                          borderRadius: '50%',
-                          bgcolor: 'primary.main',
-                          border: '3px solid',
-                          borderColor: 'background.paper',
-                          zIndex: 2,
-                        },
-                        '&::after': isLast
-                          ? {}
-                          : {
-                              content: '""',
-                              position: 'absolute',
-                              left: -14.5,
-                              top: 36,
-                              width: 2,
-                              height: 'calc(100% + 16px)',
-                              bgcolor: 'divider',
-                              zIndex: 1,
-                            },
-                      }}
-                    >
-                      <CardContent sx={{ p: 3 }}>
-                        <Stack spacing={2.5}>
-                          {/* Informação de Parcela - Design discreto */}
-                          {item.allocations.length > 0 &&
-                            item.allocations[0].installmentNumber && (
-                              <Stack
-                                direction="row"
-                                spacing={1}
-                                alignItems="center"
-                                sx={{ mb: 0.5 }}
-                              >
-                                <ReceiptIcon
-                                  sx={{
-                                    fontSize: 16,
-                                    color: 'primary.main',
-                                    opacity: 0.7,
-                                  }}
-                                />
-                                <Chip
-                                  label={`Parcela ${item.allocations[0].installmentNumber}`}
-                                  size="small"
-                                  variant="outlined"
-                                  color="primary"
-                                  sx={{
-                                    fontWeight: 600,
-                                    fontSize: '0.75rem',
-                                    height: 24,
-                                    borderRadius: 1,
-                                  }}
-                                />
-                              </Stack>
-                            )}
-
-                          {/* Informação do Credor/Devedor */}
-                          {entityName && (
-                            <Stack
-                              direction="row"
-                              spacing={1}
-                              alignItems="center"
-                              sx={{ mb: 0.5 }}
-                            >
-                              <PersonIcon
-                                sx={{
-                                  fontSize: 16,
-                                  color:
-                                    accountType === 'payable'
-                                      ? 'error.main'
-                                      : 'success.main',
-                                  opacity: 0.7,
-                                }}
-                              />
-                              <Typography
-                                variant="body2"
-                                color="text.secondary"
-                                fontWeight={500}
-                              >
-                                {accountType === 'payable'
-                                  ? 'Credor'
-                                  : 'Devedor'}
-                                : {entityName}
-                              </Typography>
-                            </Stack>
-                          )}
-
-                          {/* Informações do Pagamento */}
-                          <Stack
-                            direction="row"
-                            justifyContent="space-between"
-                            alignItems="center"
-                            sx={{
-                              p: 2,
-                              bgcolor: 'background.default',
-                              borderRadius: 1.5,
-                              border: '1px solid',
-                              borderColor: 'divider',
-                            }}
-                          >
-                            <Stack spacing={1}>
-                              <Stack
-                                direction="row"
-                                spacing={1}
-                                alignItems="center"
-                              >
-                                <CalendarIcon
-                                  sx={{ fontSize: 18, color: 'primary.main' }}
-                                />
-                                <Tooltip
-                                  title={formatLocalDatetime(item.paymentDate)}
-                                >
-                                  <Typography variant="body2" fontWeight={600}>
-                                    {formatRelativeDatetime(item.paymentDate)}
-                                  </Typography>
-                                </Tooltip>
-                              </Stack>
-                              <Chip
-                                label={
-                                  paymentMethodLabels[item.paymentMethod] ||
-                                  item.paymentMethod
-                                }
-                                size="small"
-                                color={
-                                  paymentMethodColors[item.paymentMethod] ||
-                                  'default'
-                                }
-                                sx={{ width: 'fit-content' }}
-                              />
-                            </Stack>
-
-                            <Stack alignItems="flex-end" spacing={0.5}>
-                              <Typography
-                                variant="h5"
-                                fontWeight={700}
-                                color="success.main"
-                                sx={{
-                                  textShadow:
-                                    '0 2px 4px rgba(76, 175, 80, 0.2)',
-                                }}
-                              >
-                                {formatCurrency(item.amount)}
-                              </Typography>
-                              <Stack
-                                direction="row"
-                                spacing={0.5}
-                                alignItems="center"
-                              >
-                                <TrendingUpIcon
-                                  sx={{ fontSize: 14, color: 'text.secondary' }}
-                                />
-                                <Typography
-                                  variant="caption"
-                                  color="text.secondary"
-                                >
-                                  Acum: {formatCurrency(runningBalance)}
-                                </Typography>
-                              </Stack>
-                            </Stack>
-                          </Stack>
-
-                          {/* Notas Adicionais */}
-                          {item.notes && (
-                            <Paper
-                              elevation={0}
-                              sx={{
-                                p: 2,
-                                bgcolor: 'warning.50',
-                                border: '1px solid',
-                                borderColor: 'warning.200',
-                                borderRadius: 1.5,
-                                borderLeft: '4px solid',
-                                borderLeftColor: 'warning.main',
-                              }}
-                            >
-                              <Stack
-                                direction="row"
-                                spacing={1.5}
-                                alignItems="flex-start"
-                              >
-                                <NotesIcon
-                                  sx={{
-                                    fontSize: 20,
-                                    color: 'warning.main',
-                                    mt: 0.25,
-                                  }}
-                                />
-                                <Box sx={{ flex: 1 }}>
-                                  <Typography
-                                    variant="caption"
-                                    fontWeight={600}
-                                    color="warning.dark"
-                                    display="block"
-                                  >
-                                    Observações
-                                  </Typography>
-                                  <Typography
-                                    variant="body2"
-                                    color="text.secondary"
-                                    sx={{ mt: 0.5 }}
-                                  >
-                                    {item.notes}
-                                  </Typography>
-                                </Box>
-                              </Stack>
-                            </Paper>
-                          )}
-                        </Stack>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-              </Stack>
-            ) : (
-              <Alert severity="info" icon={<PaymentIcon />}>
-                Nenhum {accountType === 'payable' ? 'pagamento' : 'recebimento'}{' '}
-                registrado ainda.
-                {onAddPayment &&
-                  ' Clique no botão acima para adicionar o primeiro.'}
-              </Alert>
-            )}
-          </Stack>
-        )}
+      <AccordionDetails sx={{ p: { xs: 1.5, sm: 3 } }}>
+        {timelineContent}
       </AccordionDetails>
     </Accordion>
   );

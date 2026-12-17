@@ -376,6 +376,18 @@ export const ReceivablesPage: React.FC = () => {
     [updateInstallmentMutation, editingReceivable, selectedInstallment]
   );
 
+  const nextOpenReceivableInstallment = selectedReceivable?.installments?.find(
+    installment =>
+      installment.status !== 'PAID' &&
+      installment.amount - installment.receivedAmount > 0
+  );
+
+  const handleAddPaymentFromHistory = useCallback(() => {
+    if (!nextOpenReceivableInstallment) return;
+    setPaymentHistoryDialogOpen(false);
+    handlePayment(nextOpenReceivableInstallment);
+  }, [nextOpenReceivableInstallment, handlePayment]);
+
   const receivableInstallmentCount = receivableToAppendInstallments
     ? getInstallmentSequenceLength(
         receivableToAppendInstallments.installments,
@@ -506,6 +518,11 @@ export const ReceivablesPage: React.FC = () => {
           }
           payments={payments}
           isLoading={isLoadingPayments}
+          onAddPayment={
+            nextOpenReceivableInstallment
+              ? handleAddPaymentFromHistory
+              : undefined
+          }
         />
 
         <QuickPaymentDialog

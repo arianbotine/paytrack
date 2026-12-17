@@ -37,6 +37,7 @@ import {
   Add as AddIcon,
   ContentCopy,
   Check as CheckIcon,
+  Close as CloseIcon,
 } from '@mui/icons-material';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -580,14 +581,60 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
               animate: { opacity: 1, scale: 1, y: 0 },
               exit: { opacity: 0, scale: 0.95, y: 20 },
               transition: { duration: 0.2 },
+              sx: fullScreen
+                ? { height: '100dvh', maxHeight: '100dvh' }
+                : undefined,
             } as Record<string, unknown>
           }
         >
-          <form onSubmit={handleSubmit(handleFormSubmit)}>
-            <DialogTitle>
-              {isEditing ? copy.editTitle : copy.createTitle}
+          <form
+            onSubmit={handleSubmit(handleFormSubmit)}
+            style={
+              fullScreen
+                ? {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    height: '100%',
+                    minHeight: 0,
+                  }
+                : undefined
+            }
+          >
+            <DialogTitle
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 1,
+                ...(fullScreen
+                  ? {
+                      borderBottom: 1,
+                      borderColor: 'divider',
+                      px: 2,
+                      py: 1.5,
+                    }
+                  : {}),
+              }}
+            >
+              <Typography variant="h6" component="span" fontWeight={600} noWrap>
+                {isEditing ? copy.editTitle : copy.createTitle}
+              </Typography>
+              <IconButton
+                onClick={handleClose}
+                aria-label="Fechar"
+                edge="end"
+                sx={{ minWidth: 44, minHeight: 44 }}
+              >
+                <CloseIcon />
+              </IconButton>
             </DialogTitle>
-            <DialogContent>
+            <DialogContent
+              sx={
+                fullScreen
+                  ? { flex: 1, overflowY: 'auto', px: 2, py: 2 }
+                  : undefined
+              }
+            >
               {account && account.settledAmount > 0 && (
                 <Alert severity="warning" sx={{ mb: 2 }}>
                   Esta conta possui {copy.settlementPlural} no valor de{' '}
@@ -632,6 +679,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                             {...params}
                             inputRef={field.ref}
                             label={copy.counterpartyLabel}
+                            placeholder={`Digite para buscar um ${copy.counterpartyLower}...`}
                             error={!!errors.counterpartyId}
                             helperText={errors.counterpartyId?.message}
                           />
@@ -739,80 +787,148 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                     }}
                     disabled={isEditing && hasRecordedSettlements}
                     error={!!errors.amount}
-                    helperText={currencyFieldHelperText}
+                    helperText={
+                      errors.amount?.message || currencyFieldHelperText
+                    }
                     InputProps={{
-                      endAdornment: (!isEditing ||
-                        (isInstallment && !hasRecordedSettlements)) && (
-                        <InputAdornment position="end">
-                          <Stack
-                            direction="row"
-                            alignItems="center"
-                            spacing={0.25}
-                          >
-                            {isInstallment && (
-                              <Tooltip
-                                title={`Alternar para valor ${userInputMode === 'total' ? 'por parcela' : 'total'}`}
-                                arrow
-                              >
-                                <IconButton
-                                  size="small"
-                                  onClick={() => {
-                                    setUserInputMode(
-                                      userInputMode === 'total'
-                                        ? 'perInstallment'
-                                        : 'total'
-                                    );
-                                  }}
-                                  sx={{
-                                    color: 'primary.main',
-                                    '&:hover': {
-                                      backgroundColor: 'primary.lighter',
-                                    },
-                                  }}
+                      endAdornment: !fullScreen &&
+                        (!isEditing ||
+                          (isInstallment && !hasRecordedSettlements)) && (
+                          <InputAdornment position="end">
+                            <Stack
+                              direction="row"
+                              alignItems="center"
+                              spacing={0.25}
+                            >
+                              {isInstallment && (
+                                <Tooltip
+                                  title={`Alternar para valor ${userInputMode === 'total' ? 'por parcela' : 'total'}`}
+                                  arrow
                                 >
-                                  <SwapHoriz />
-                                </IconButton>
-                              </Tooltip>
-                            )}
-                            {!isEditing && (
-                              <Tooltip title={getCopyAmountTooltip()} arrow>
-                                <span>
                                   <IconButton
                                     size="small"
-                                    onClick={copyLatestAmount}
-                                    disabled={
-                                      !counterpartyId ||
-                                      !selectedCategoryId ||
-                                      isFetchingLatestTags ||
-                                      hasLatestTagsError ||
-                                      latestCategoryAccount?.amount == null
-                                    }
-                                    aria-label={`Copiar valor da última conta deste ${copy.counterpartyLower} e categoria`}
+                                    onClick={() => {
+                                      setUserInputMode(
+                                        userInputMode === 'total'
+                                          ? 'perInstallment'
+                                          : 'total'
+                                      );
+                                    }}
                                     sx={{
-                                      color:
-                                        copiedAmountSourceKey ===
-                                        currentTagSourceKey
-                                          ? 'success.main'
-                                          : 'primary.main',
+                                      color: 'primary.main',
+                                      '&:hover': {
+                                        backgroundColor: 'primary.lighter',
+                                      },
                                     }}
                                   >
-                                    {isFetchingLatestTags ? (
-                                      <CircularProgress size={18} />
-                                    ) : copiedAmountSourceKey ===
-                                      currentTagSourceKey ? (
-                                      <CheckIcon />
-                                    ) : (
-                                      <ContentCopy />
-                                    )}
+                                    <SwapHoriz />
                                   </IconButton>
-                                </span>
-                              </Tooltip>
-                            )}
-                          </Stack>
-                        </InputAdornment>
-                      ),
+                                </Tooltip>
+                              )}
+                              {!isEditing && (
+                                <Tooltip title={getCopyAmountTooltip()} arrow>
+                                  <span>
+                                    <IconButton
+                                      size="small"
+                                      onClick={copyLatestAmount}
+                                      disabled={
+                                        !counterpartyId ||
+                                        !selectedCategoryId ||
+                                        isFetchingLatestTags ||
+                                        hasLatestTagsError ||
+                                        latestCategoryAccount?.amount == null
+                                      }
+                                      aria-label={`Copiar valor da última conta deste ${copy.counterpartyLower} e categoria`}
+                                      sx={{
+                                        color:
+                                          copiedAmountSourceKey ===
+                                          currentTagSourceKey
+                                            ? 'success.main'
+                                            : 'primary.main',
+                                      }}
+                                    >
+                                      {isFetchingLatestTags ? (
+                                        <CircularProgress size={18} />
+                                      ) : copiedAmountSourceKey ===
+                                        currentTagSourceKey ? (
+                                        <CheckIcon />
+                                      ) : (
+                                        <ContentCopy />
+                                      )}
+                                    </IconButton>
+                                  </span>
+                                </Tooltip>
+                              )}
+                            </Stack>
+                          </InputAdornment>
+                        ),
                     }}
                   />
+                  {fullScreen &&
+                    (!isEditing ||
+                      (isInstallment && !hasRecordedSettlements)) && (
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        flexWrap="wrap"
+                        useFlexGap
+                        sx={{ mt: 1 }}
+                      >
+                        {isInstallment && (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<SwapHoriz />}
+                            onClick={() => {
+                              setUserInputMode(
+                                userInputMode === 'total'
+                                  ? 'perInstallment'
+                                  : 'total'
+                              );
+                            }}
+                            sx={{ minHeight: 44 }}
+                          >
+                            {userInputMode === 'total'
+                              ? 'Informar por parcela'
+                              : 'Informar valor total'}
+                          </Button>
+                        )}
+                        {!isEditing && (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color={
+                              copiedAmountSourceKey === currentTagSourceKey
+                                ? 'success'
+                                : 'primary'
+                            }
+                            onClick={copyLatestAmount}
+                            disabled={
+                              !counterpartyId ||
+                              !selectedCategoryId ||
+                              isFetchingLatestTags ||
+                              hasLatestTagsError ||
+                              latestCategoryAccount?.amount == null
+                            }
+                            startIcon={
+                              isFetchingLatestTags ? (
+                                <CircularProgress size={16} />
+                              ) : copiedAmountSourceKey ===
+                                currentTagSourceKey ? (
+                                <CheckIcon />
+                              ) : (
+                                <ContentCopy />
+                              )
+                            }
+                            sx={{ minHeight: 44 }}
+                          >
+                            {copiedAmountSourceKey === currentTagSourceKey
+                              ? 'Valor copiado'
+                              : 'Copiar último valor'}
+                          </Button>
+                        )}
+                      </Stack>
+                    )}
                 </Grid>
 
                 <Grid item xs={12} tablet={4} md={6}>
@@ -877,24 +993,82 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                         />
                       )}
                     />
-                    <Tooltip title="Criar nova tag" arrow>
-                      <IconButton
+                    {!fullScreen && (
+                      <>
+                        <Tooltip title="Criar nova tag" arrow>
+                          <IconButton
+                            onClick={() => setQuickTagOpen(true)}
+                            sx={{
+                              color: 'primary.main',
+                              backgroundColor: 'primary.lighter',
+                              '&:hover': {
+                                backgroundColor: 'primary.light',
+                              },
+                            }}
+                          >
+                            <AddIcon />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title={getCopyTagsTooltip()} arrow>
+                          <span style={{ display: 'inline-flex' }}>
+                            <IconButton
+                              onClick={copyLatestTags}
+                              disabled={
+                                !counterpartyId ||
+                                !selectedCategoryId ||
+                                isFetchingLatestTags ||
+                                hasLatestTagsError ||
+                                latestCategoryAccount === null ||
+                                latestCategoryAccount === undefined ||
+                                latestTagIds.length === 0
+                              }
+                              aria-label={`Copiar tags da última conta deste ${copy.counterpartyLower} e categoria`}
+                              sx={{
+                                color:
+                                  copiedTagSourceKey === currentTagSourceKey
+                                    ? 'success.main'
+                                    : 'primary.main',
+                              }}
+                            >
+                              {isFetchingLatestTags ? (
+                                <CircularProgress size={20} />
+                              ) : copiedTagSourceKey === currentTagSourceKey ? (
+                                <CheckIcon />
+                              ) : (
+                                <ContentCopy />
+                              )}
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      </>
+                    )}
+                  </Box>
+                  {fullScreen && (
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      flexWrap="wrap"
+                      useFlexGap
+                      sx={{ mt: 1 }}
+                    >
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<AddIcon />}
                         onClick={() => setQuickTagOpen(true)}
-                        sx={{
-                          mt: 0.5,
-                          color: 'primary.main',
-                          backgroundColor: 'primary.lighter',
-                          '&:hover': {
-                            backgroundColor: 'primary.light',
-                          },
-                        }}
+                        sx={{ minHeight: 44 }}
                       >
-                        <AddIcon />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title={getCopyTagsTooltip()} arrow>
-                      <span>
-                        <IconButton
+                        Nova tag
+                      </Button>
+                      {!isEditing && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color={
+                            copiedTagSourceKey === currentTagSourceKey
+                              ? 'success'
+                              : 'primary'
+                          }
                           onClick={copyLatestTags}
                           disabled={
                             !counterpartyId ||
@@ -905,26 +1079,24 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                             latestCategoryAccount === undefined ||
                             latestTagIds.length === 0
                           }
-                          aria-label={`Copiar tags da última conta deste ${copy.counterpartyLower} e categoria`}
-                          sx={{
-                            mt: 0.5,
-                            color:
-                              copiedTagSourceKey === currentTagSourceKey
-                                ? 'success.main'
-                                : 'primary.main',
-                          }}
+                          startIcon={
+                            isFetchingLatestTags ? (
+                              <CircularProgress size={16} />
+                            ) : copiedTagSourceKey === currentTagSourceKey ? (
+                              <CheckIcon />
+                            ) : (
+                              <ContentCopy />
+                            )
+                          }
+                          sx={{ minHeight: 44 }}
                         >
-                          {isFetchingLatestTags ? (
-                            <CircularProgress size={20} />
-                          ) : copiedTagSourceKey === currentTagSourceKey ? (
-                            <CheckIcon />
-                          ) : (
-                            <ContentCopy />
-                          )}
-                        </IconButton>
-                      </span>
-                    </Tooltip>
-                  </Box>
+                          {copiedTagSourceKey === currentTagSourceKey
+                            ? 'Tags copiadas'
+                            : 'Copiar tags'}
+                        </Button>
+                      )}
+                    </Stack>
+                  )}
                 </Grid>
 
                 <Grid item xs={12}>
@@ -1097,10 +1269,13 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
 
                             <Box
                               sx={{
-                                maxHeight:
-                                  (installmentCount || 1) <= 6 ? 'auto' : 340,
-                                overflow: 'auto',
-                                pr: 0.5,
+                                maxHeight: {
+                                  xs: 'none',
+                                  md:
+                                    (installmentCount || 1) <= 6 ? 'auto' : 340,
+                                },
+                                overflow: { xs: 'visible', md: 'auto' },
+                                pr: { xs: 0, md: 0.5 },
                                 '&::-webkit-scrollbar': {
                                   width: '8px',
                                 },
@@ -1229,7 +1404,24 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                 )}
               </Grid>
             </DialogContent>
-            <DialogActions sx={{ px: 3, pb: 2 }}>
+            <DialogActions
+              sx={
+                fullScreen
+                  ? {
+                      borderTop: 1,
+                      borderColor: 'divider',
+                      px: 2,
+                      pt: 1.5,
+                      pb: 'max(16px, env(safe-area-inset-bottom))',
+                      gap: 1,
+                      '& .MuiButton-root': {
+                        minHeight: 44,
+                        flex: 1,
+                      },
+                    }
+                  : { px: 3, pb: 2 }
+              }
+            >
               <Button onClick={handleClose} disabled={isSubmitting}>
                 Cancelar
               </Button>

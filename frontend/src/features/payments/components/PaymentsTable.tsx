@@ -15,6 +15,9 @@ import {
   Typography,
   Collapse,
   Stack,
+  Skeleton,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import {
   Delete as DeleteIcon,
@@ -36,6 +39,7 @@ import {
 import type { Payment } from '../types';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
 import { getMethodLabel } from '../types';
+import { MobilePaymentCard } from './MobilePaymentCard';
 
 interface PaymentsTableProps {
   payments: Payment[];
@@ -307,6 +311,8 @@ export const PaymentsTable: React.FC<PaymentsTableProps> = ({
   onEdit,
   onDelete,
 }) => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -358,6 +364,64 @@ export const PaymentsTable: React.FC<PaymentsTableProps> = ({
     );
   };
 
+  const renderSentinel = () => (
+    <Box
+      ref={sentinelRef}
+      sx={{ py: 2, display: 'flex', justifyContent: 'center' }}
+    >
+      {isFetchingNextPage && <CircularProgress size={28} />}
+      {!isLoading && !hasNextPage && payments.length > 0 && (
+        <Typography variant="caption" color="text.secondary">
+          Todos os registros foram carregados
+        </Typography>
+      )}
+    </Box>
+  );
+
+  if (isMobile) {
+    if (isLoading) {
+      return (
+        <Stack spacing={1.5}>
+          {[0, 1, 2, 3].map(item => (
+            <Paper key={item} variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+              <Skeleton variant="text" width="60%" height={24} />
+              <Skeleton variant="text" width="40%" height={28} sx={{ mt: 1 }} />
+              <Skeleton variant="text" width="80%" height={18} sx={{ mt: 1 }} />
+            </Paper>
+          ))}
+        </Stack>
+      );
+    }
+
+    if (payments.length === 0) {
+      return (
+        <Paper sx={{ borderRadius: 2, p: 2 }}>
+          <EmptyState
+            variant="empty"
+            title="Nenhum pagamento"
+            description="Registre seu primeiro pagamento ou recebimento"
+          />
+        </Paper>
+      );
+    }
+
+    return (
+      <Box>
+        <Stack spacing={1.5}>
+          {payments.map(payment => (
+            <MobilePaymentCard
+              key={payment.id}
+              payment={payment}
+              onEdit={onEdit}
+              onDelete={onDelete}
+            />
+          ))}
+        </Stack>
+        {renderSentinel()}
+      </Box>
+    );
+  }
+
   return (
     <Paper sx={{ borderRadius: 2, overflow: 'hidden' }}>
       <TableContainer>
@@ -376,17 +440,7 @@ export const PaymentsTable: React.FC<PaymentsTableProps> = ({
           <TableBody>{renderTableBody()}</TableBody>
         </Table>
       </TableContainer>
-      <Box
-        ref={sentinelRef}
-        sx={{ py: 2, display: 'flex', justifyContent: 'center' }}
-      >
-        {isFetchingNextPage && <CircularProgress size={28} />}
-        {!isLoading && !hasNextPage && payments.length > 0 && (
-          <Typography variant="caption" color="text.secondary">
-            Todos os registros foram carregados
-          </Typography>
-        )}
-      </Box>
+      {renderSentinel()}
     </Paper>
   );
 };

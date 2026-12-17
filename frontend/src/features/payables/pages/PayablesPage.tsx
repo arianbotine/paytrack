@@ -429,6 +429,18 @@ export const PayablesPage: React.FC = () => {
     [deleteInstallmentItemMutation, selectedPayable, selectedInstallment]
   );
 
+  const nextOpenPayableInstallment = selectedPayable?.installments?.find(
+    installment =>
+      installment.status !== 'PAID' &&
+      installment.amount - installment.paidAmount > 0
+  );
+
+  const handleAddPaymentFromHistory = useCallback(() => {
+    if (!nextOpenPayableInstallment) return;
+    setPaymentHistoryDialogOpen(false);
+    handlePayment(nextOpenPayableInstallment);
+  }, [nextOpenPayableInstallment, handlePayment]);
+
   const payableInstallmentCount = payableToAppendInstallments
     ? getInstallmentSequenceLength(
         payableToAppendInstallments.installments,
@@ -558,6 +570,9 @@ export const PayablesPage: React.FC = () => {
           }
           payments={payments}
           isLoading={isLoadingPayments}
+          onAddPayment={
+            nextOpenPayableInstallment ? handleAddPaymentFromHistory : undefined
+          }
         />
 
         <QuickPaymentDialog

@@ -23,19 +23,16 @@ import {
   Stack,
   alpha,
   CircularProgress,
-  InputAdornment,
-  OutlinedInput,
-  Tooltip,
+  FormHelperText,
+  IconButton,
 } from '@mui/material';
 import {
   RequestQuote as ReceivableIcon,
   AccountBalance as PayableIcon,
-  ErrorOutline as AutoFilledMethodIcon,
   Event as EventIcon,
-  Person as PersonIcon,
-  Business as BusinessIcon,
   AttachMoney as MoneyIcon,
   LocalOffer as TagIcon,
+  Close as CloseIcon,
 } from '@mui/icons-material';
 import { CurrencyField } from '../../../shared/components';
 import { useForm, Controller } from 'react-hook-form';
@@ -63,6 +60,19 @@ interface QuickPaymentDialogProps {
   onSubmit: (data: PaymentFormData) => void;
   onClose: () => void;
 }
+
+const QUICK_PAYMENT_METHOD_VALUES = [
+  'PIX',
+  'CREDIT_CARD',
+  'DEBIT_CARD',
+  'CASH',
+] as const;
+
+const QUICK_PAYMENT_METHODS = QUICK_PAYMENT_METHOD_VALUES.map(value =>
+  PAYMENT_METHODS.find(method => method.value === value)
+).filter((method): method is (typeof PAYMENT_METHODS)[number] =>
+  Boolean(method)
+);
 
 export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
   open,
@@ -123,10 +133,10 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
   const amount = watch('amount');
 
   useEffect(() => {
-    if (open && amountRef.current) {
+    if (open && !fullScreen && amountRef.current) {
       setTimeout(() => amountRef.current?.focus(), 100);
     }
-  }, [open]);
+  }, [open, fullScreen]);
 
   const installmentInfo = useMemo(() => {
     if (!installment) return null;
@@ -223,28 +233,76 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
               animate: { opacity: 1, scale: 1, y: 0 },
               exit: { opacity: 0, scale: 0.95, y: 20 },
               transition: { duration: 0.2 },
+              sx: fullScreen
+                ? { height: '100dvh', maxHeight: '100dvh' }
+                : undefined,
             } as any
           }
         >
-          <form onSubmit={handleSubmit(onSubmit)}>
-            <DialogTitle>
-              <Stack direction="row" spacing={1} alignItems="center">
+          <form
+            onSubmit={handleSubmit(onSubmit)}
+            style={
+              fullScreen
+                ? {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    height: '100%',
+                    minHeight: 0,
+                  }
+                : undefined
+            }
+          >
+            <DialogTitle
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 1,
+                ...(fullScreen
+                  ? {
+                      borderBottom: 1,
+                      borderColor: 'divider',
+                      px: 2,
+                      py: 1.5,
+                    }
+                  : {}),
+              }}
+            >
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                minWidth={0}
+              >
                 {isReceivable ? (
                   <ReceivableIcon color="success" />
                 ) : (
                   <PayableIcon color="error" />
                 )}
-                <Typography variant="h6" component="span">
+                <Typography variant="h6" component="span" noWrap>
                   Registrar {isReceivable ? 'Recebimento' : 'Pagamento'}
                 </Typography>
               </Stack>
+              <IconButton
+                onClick={handleClose}
+                aria-label="Fechar"
+                edge="end"
+                sx={{ minWidth: 44, minHeight: 44 }}
+              >
+                <CloseIcon />
+              </IconButton>
             </DialogTitle>
 
-            <DialogContent>
-              {/* Card com informações da parcela */}
+            <DialogContent
+              sx={
+                fullScreen
+                  ? { flex: 1, overflowY: 'auto', px: 2, py: 2 }
+                  : undefined
+              }
+            >
               <Card
                 sx={{
-                  mb: 3,
+                  mb: { xs: 2, sm: 3 },
                   background: theme =>
                     `linear-gradient(135deg, ${alpha(
                       isReceivable
@@ -262,16 +320,24 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                   borderRadius: 2,
                 }}
               >
-                <CardContent>
-                  <Stack spacing={2}>
-                    {/* Header da parcela */}
+                <CardContent
+                  sx={{
+                    p: { xs: 1.5, sm: 2 },
+                    '&:last-child': { pb: { xs: 1.5, sm: 2 } },
+                  }}
+                >
+                  <Stack spacing={1.5}>
                     <Box
                       display="flex"
                       justifyContent="space-between"
-                      alignItems="flex-start"
+                      alignItems="center"
+                      gap={1}
                     >
-                      <Box flex={1}>
-                        <Typography variant="h6" gutterBottom>
+                      <Box flex={1} minWidth={0}>
+                        <Typography variant="caption" color="text.secondary">
+                          {isReceivable ? 'Devedor' : 'Credor'}
+                        </Typography>
+                        <Typography variant="subtitle1" fontWeight={600} noWrap>
                           {installmentInfo.entityName}
                         </Typography>
                       </Box>
@@ -289,40 +355,28 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
 
                     <Divider />
 
-                    {/* Informações detalhadas */}
-                    <Grid container spacing={2}>
-                      <Grid item xs={12} sm={6}>
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          {isReceivable ? (
-                            <PersonIcon fontSize="small" color="action" />
-                          ) : (
-                            <BusinessIcon fontSize="small" color="action" />
-                          )}
-                          <Box>
-                            <Typography
-                              variant="caption"
-                              color="text.secondary"
-                            >
-                              {isReceivable ? 'Devedor' : 'Credor'}
-                            </Typography>
-                            <Typography variant="body2" fontWeight={500}>
-                              {installmentInfo.entityName}
-                            </Typography>
-                          </Box>
-                        </Stack>
-                      </Grid>
-
-                      <Grid item xs={12} sm={6}>
-                        <Stack direction="row" spacing={1} alignItems="center">
+                    <Grid container spacing={1.5}>
+                      <Grid item xs={6}>
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          alignItems="center"
+                        >
                           <EventIcon fontSize="small" color="action" />
-                          <Box>
+                          <Box minWidth={0}>
                             <Typography
                               variant="caption"
                               color="text.secondary"
+                              display="block"
                             >
                               Vencimento
                             </Typography>
-                            <Box display="flex" alignItems="center" gap={1}>
+                            <Box
+                              display="flex"
+                              alignItems="center"
+                              gap={0.5}
+                              flexWrap="wrap"
+                            >
                               <Typography
                                 variant="body2"
                                 fontWeight={500}
@@ -343,13 +397,18 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                         </Stack>
                       </Grid>
 
-                      <Grid item xs={12} sm={6}>
-                        <Stack direction="row" spacing={1} alignItems="center">
+                      <Grid item xs={6}>
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          alignItems="center"
+                        >
                           <MoneyIcon fontSize="small" color="action" />
-                          <Box>
+                          <Box minWidth={0}>
                             <Typography
                               variant="caption"
                               color="text.secondary"
+                              display="block"
                             >
                               Valor Total
                             </Typography>
@@ -364,13 +423,18 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                         </Stack>
                       </Grid>
 
-                      <Grid item xs={12} sm={6}>
-                        <Stack direction="row" spacing={1} alignItems="center">
+                      <Grid item xs={6}>
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          alignItems="center"
+                        >
                           <TagIcon fontSize="small" color="action" />
-                          <Box>
+                          <Box minWidth={0}>
                             <Typography
                               variant="caption"
                               color="text.secondary"
+                              display="block"
                             >
                               Valor Pendente
                             </Typography>
@@ -461,55 +525,69 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                     name="method"
                     control={control}
                     render={({ field }) => (
-                      <FormControl fullWidth required error={!!errors.method}>
-                        <InputLabel>Forma de Pagamento</InputLabel>
-                        <Select
-                          {...field}
-                          label="Forma de Pagamento"
-                          sx={
-                            autoFilledMethod
-                              ? {
-                                  '& .MuiSelect-iconOutlined': {
-                                    right: 38,
-                                  },
-                                }
-                              : undefined
-                          }
-                          input={
-                            <OutlinedInput
-                              label="Forma de Pagamento"
-                              endAdornment={
-                                autoFilledMethod ? (
-                                  <InputAdornment position="end">
-                                    <Tooltip
-                                      title="Método preenchido com base no último pagamento desta conta. Você pode alterá-lo."
-                                      arrow
-                                    >
-                                      <AutoFilledMethodIcon
-                                        fontSize="small"
-                                        color="action"
-                                        aria-label="Método preenchido automaticamente"
-                                        sx={{ cursor: 'help' }}
-                                      />
-                                    </Tooltip>
-                                  </InputAdornment>
-                                ) : undefined
-                              }
-                            />
-                          }
-                          onChange={event => {
-                            methodManuallyChanged.current = true;
-                            setAutoFilledMethod(false);
-                            field.onChange(event);
-                          }}
+                      <Box>
+                        <FormControl fullWidth required error={!!errors.method}>
+                          <InputLabel>Forma de Pagamento</InputLabel>
+                          <Select
+                            {...field}
+                            label="Forma de Pagamento"
+                            onChange={event => {
+                              methodManuallyChanged.current = true;
+                              setAutoFilledMethod(false);
+                              field.onChange(event);
+                            }}
+                          >
+                            {PAYMENT_METHODS.map(method => (
+                              <MenuItem key={method.value} value={method.value}>
+                                {method.label}
+                              </MenuItem>
+                            ))}
+                          </Select>
+                          {errors.method ? (
+                            <FormHelperText>
+                              {errors.method.message}
+                            </FormHelperText>
+                          ) : autoFilledMethod ? (
+                            <FormHelperText>
+                              Preenchido com o método do último pagamento desta
+                              conta. Você pode alterá-lo.
+                            </FormHelperText>
+                          ) : null}
+                        </FormControl>
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          flexWrap="wrap"
+                          useFlexGap
+                          sx={{ mt: 1 }}
                         >
-                          {PAYMENT_METHODS.map(method => (
-                            <MenuItem key={method.value} value={method.value}>
-                              {method.label}
-                            </MenuItem>
-                          ))}
-                        </Select>
-                      </FormControl>
+                          {QUICK_PAYMENT_METHODS.map(method => {
+                            const selected = field.value === method.value;
+                            return (
+                              <Chip
+                                key={method.value}
+                                label={method.label}
+                                size="small"
+                                clickable
+                                color={
+                                  selected
+                                    ? isReceivable
+                                      ? 'success'
+                                      : 'primary'
+                                    : 'default'
+                                }
+                                variant={selected ? 'filled' : 'outlined'}
+                                onClick={() => {
+                                  methodManuallyChanged.current = true;
+                                  setAutoFilledMethod(false);
+                                  field.onChange(method.value);
+                                }}
+                                sx={{ minHeight: 34 }}
+                              />
+                            );
+                          })}
+                        </Stack>
+                      </Box>
                     )}
                   />
                 </Grid>
@@ -548,7 +626,24 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
               </Grid>
             </DialogContent>
 
-            <DialogActions sx={{ px: 3, pb: 2 }}>
+            <DialogActions
+              sx={
+                fullScreen
+                  ? {
+                      borderTop: 1,
+                      borderColor: 'divider',
+                      px: 2,
+                      pt: 1.5,
+                      pb: 'max(16px, env(safe-area-inset-bottom))',
+                      gap: 1,
+                      '& .MuiButton-root': {
+                        minHeight: 44,
+                        flex: 1,
+                      },
+                    }
+                  : { px: 3, pb: 2 }
+              }
+            >
               <Button onClick={handleClose} disabled={isSubmitting}>
                 Cancelar
               </Button>

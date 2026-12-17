@@ -7,14 +7,12 @@ import {
   Box,
   Typography,
   Stack,
-  Chip,
   useMediaQuery,
   useTheme,
   IconButton,
 } from '@mui/material';
 import { Close as CloseIcon } from '@mui/icons-material';
 import { PaymentHistoryTimeline } from './PaymentHistoryTimeline';
-import { formatCurrency } from '../utils/currencyUtils';
 import type { PaymentHistoryItem } from '../../features/payments/types';
 
 interface PaymentHistoryDialogProps {
@@ -25,11 +23,12 @@ interface PaymentHistoryDialogProps {
     id: string;
     amount: number;
     paidAmount: number;
-    entityName: string; // vendor or debtor name
+    entityName: string;
     status: string;
   } | null;
   payments: PaymentHistoryItem[];
   isLoading?: boolean;
+  onAddPayment?: () => void;
 }
 
 export const PaymentHistoryDialog = ({
@@ -39,26 +38,12 @@ export const PaymentHistoryDialog = ({
   accountData,
   payments,
   isLoading = false,
+  onAddPayment,
 }: PaymentHistoryDialogProps) => {
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('md'));
 
   if (!accountData) return null;
-
-  const isPaid = accountData.paidAmount >= accountData.amount;
-  const pendingAmount = accountData.amount - accountData.paidAmount;
-
-  const getStatusColor = () => {
-    if (isPaid) return 'success';
-    if (accountData.paidAmount > 0) return 'warning';
-    return 'default';
-  };
-
-  const getStatusLabel = () => {
-    if (isPaid) return accountType === 'payable' ? 'Pago' : 'Recebido';
-    if (accountData.paidAmount > 0) return 'Parcial';
-    return 'Pendente';
-  };
 
   return (
     <Dialog
@@ -68,115 +53,94 @@ export const PaymentHistoryDialog = ({
       fullWidth
       fullScreen={fullScreen}
       PaperProps={{
-        sx: {
-          borderRadius: fullScreen ? 0 : 2,
-        },
+        sx: fullScreen
+          ? {
+              borderRadius: 0,
+              height: '100dvh',
+              maxHeight: '100dvh',
+            }
+          : {
+              borderRadius: 2,
+            },
       }}
     >
-      <DialogTitle>
+      <DialogTitle
+        sx={
+          fullScreen
+            ? {
+                borderBottom: 1,
+                borderColor: 'divider',
+                px: 2,
+                py: 1.5,
+              }
+            : undefined
+        }
+      >
         <Stack
           direction="row"
           justifyContent="space-between"
-          alignItems="flex-start"
-          spacing={2}
+          alignItems="center"
+          spacing={1}
         >
-          <Box sx={{ flexGrow: 1 }}>
-            <Typography variant="h6" fontWeight={600}>
+          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+            <Typography variant="h6" fontWeight={600} noWrap>
               {accountType === 'payable' ? 'Pagamentos' : 'Recebimentos'}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            <Typography variant="body2" color="text.secondary" noWrap>
               {accountData.entityName}
             </Typography>
           </Box>
           <IconButton
             onClick={onClose}
-            size="small"
-            sx={{ mt: -0.5, mr: -0.5 }}
+            aria-label="Fechar"
+            edge="end"
+            sx={{ minWidth: 44, minHeight: 44 }}
           >
             <CloseIcon />
           </IconButton>
         </Stack>
       </DialogTitle>
 
-      <DialogContent dividers>
-        <Stack spacing={3}>
-          {/* Account Summary Card */}
-          <Box
-            sx={{
-              p: 2,
-              bgcolor: 'background.default',
-              borderRadius: 2,
-              border: 1,
-              borderColor: 'divider',
-            }}
-          >
-            <Stack spacing={2}>
-              <Stack
-                direction="row"
-                justifyContent="space-between"
-                alignItems="center"
-              >
-                <Typography variant="subtitle2" color="text.secondary">
-                  Status
-                </Typography>
-                <Chip
-                  label={getStatusLabel()}
-                  color={getStatusColor()}
-                  size="small"
-                />
-              </Stack>
-
-              <Stack direction="row" spacing={3}>
-                <Box>
-                  <Typography variant="caption" color="text.secondary">
-                    Valor Total
-                  </Typography>
-                  <Typography variant="h6" fontWeight={600}>
-                    {formatCurrency(accountData.amount)}
-                  </Typography>
-                </Box>
-                <Box>
-                  <Typography variant="caption" color="text.secondary">
-                    {accountType === 'payable' ? 'Pago' : 'Recebido'}
-                  </Typography>
-                  <Typography
-                    variant="h6"
-                    fontWeight={600}
-                    color="success.main"
-                  >
-                    {formatCurrency(accountData.paidAmount)}
-                  </Typography>
-                </Box>
-                <Box>
-                  <Typography variant="caption" color="text.secondary">
-                    Pendente
-                  </Typography>
-                  <Typography
-                    variant="h6"
-                    fontWeight={600}
-                    color="warning.main"
-                  >
-                    {formatCurrency(pendingAmount)}
-                  </Typography>
-                </Box>
-              </Stack>
-            </Stack>
-          </Box>
-
-          {/* Payment Timeline */}
-          <PaymentHistoryTimeline
-            accountType={accountType}
-            totalAmount={accountData.amount}
-            paidAmount={accountData.paidAmount}
-            payments={payments}
-            isLoading={isLoading}
-            entityName={accountData.entityName}
-          />
-        </Stack>
+      <DialogContent
+        dividers={!fullScreen}
+        sx={{
+          px: { xs: 1.5, sm: 3 },
+          py: { xs: 1.5, sm: 2.5 },
+          ...(fullScreen ? { flex: 1, overflowY: 'auto' } : {}),
+        }}
+      >
+        <PaymentHistoryTimeline
+          accountType={accountType}
+          totalAmount={accountData.amount}
+          paidAmount={accountData.paidAmount}
+          payments={payments}
+          isLoading={isLoading}
+          onAddPayment={onAddPayment}
+          entityName={accountData.entityName}
+          collapsible={false}
+        />
       </DialogContent>
 
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={onClose}>Fechar</Button>
+      <DialogActions
+        sx={
+          fullScreen
+            ? {
+                borderTop: 1,
+                borderColor: 'divider',
+                px: 2,
+                pt: 1.5,
+                pb: 'max(16px, env(safe-area-inset-bottom))',
+                '& .MuiButton-root': {
+                  minHeight: 44,
+                  width: '100%',
+                },
+              }
+            : { px: 3, pb: 2 }
+        }
+      >
+        <Button onClick={onClose} variant={fullScreen ? 'outlined' : 'text'}>
+          Fechar
+        </Button>
       </DialogActions>
     </Dialog>
   );

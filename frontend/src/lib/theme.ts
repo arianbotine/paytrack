@@ -6,6 +6,12 @@ declare module '@mui/material/styles' {
   interface BreakpointOverrides {
     tablet: true;
   }
+  interface PaletteColor {
+    lighter?: string;
+  }
+  interface SimplePaletteColorOptions {
+    lighter?: string;
+  }
 }
 
 // Modern color palette inspired by Tailwind/Stripe
@@ -48,27 +54,47 @@ const colors = {
   },
 };
 
-// Get design tokens based on mode
-const getDesignTokens = (mode: PaletteMode) => ({
-  palette: {
-    mode,
-    ...colors,
-    background: {
-      default: mode === 'light' ? '#f8fafc' : '#0f172a',
-      paper: mode === 'light' ? '#ffffff' : '#1e293b',
+const getDesignTokens = (mode: PaletteMode) => {
+  const lighterOpacity = mode === 'light' ? 0.08 : 0.16;
+
+  return {
+    palette: {
+      mode,
+      ...colors,
+      primary: {
+        ...colors.primary,
+        lighter: alpha(colors.primary.main, lighterOpacity),
+      },
+      success: {
+        ...colors.success,
+        lighter: alpha(colors.success.main, lighterOpacity),
+      },
+      warning: {
+        ...colors.warning,
+        lighter: alpha(colors.warning.main, lighterOpacity),
+      },
+      error: {
+        ...colors.error,
+        lighter: alpha(colors.error.main, lighterOpacity),
+      },
+      background: {
+        default: mode === 'light' ? '#f8fafc' : '#0f172a',
+        paper: mode === 'light' ? '#ffffff' : '#1e293b',
+      },
+      text: {
+        primary: mode === 'light' ? '#0f172a' : '#f1f5f9',
+        secondary: mode === 'light' ? '#475569' : '#94a3b8',
+      },
+      divider: mode === 'light' ? '#e2e8f0' : '#334155',
+      action: {
+        hover:
+          mode === 'light' ? alpha('#2563eb', 0.04) : alpha('#3b82f6', 0.08),
+        selected:
+          mode === 'light' ? alpha('#2563eb', 0.08) : alpha('#3b82f6', 0.16),
+      },
     },
-    text: {
-      primary: mode === 'light' ? '#0f172a' : '#f1f5f9',
-      secondary: mode === 'light' ? '#475569' : '#94a3b8',
-    },
-    divider: mode === 'light' ? '#e2e8f0' : '#334155',
-    action: {
-      hover: mode === 'light' ? alpha('#2563eb', 0.04) : alpha('#3b82f6', 0.08),
-      selected:
-        mode === 'light' ? alpha('#2563eb', 0.08) : alpha('#3b82f6', 0.16),
-    },
-  },
-});
+  };
+};
 
 // Get typography configuration
 const getTypography = () => ({
@@ -152,8 +178,19 @@ const getTransitions = () => ({
   },
 });
 
-// Get form components configuration
+const mobileInputFontSize = {
+  '@media (max-width: 599.95px)': {
+    fontSize: '1rem',
+  },
+};
+
 const getFormComponents = (mode: PaletteMode) => ({
+  MuiInputBase: {
+    styleOverrides: {
+      root: mobileInputFontSize,
+      input: mobileInputFontSize,
+    },
+  },
   MuiTextField: {
     defaultProps: {
       size: 'small' as const,
@@ -178,6 +215,7 @@ const getFormComponents = (mode: PaletteMode) => ({
       root: {
         borderRadius: 8,
       },
+      input: mobileInputFontSize,
       notchedOutline: {
         borderColor: mode === 'light' ? '#e2e8f0' : '#334155',
         transition: 'border-color 0.2s ease-in-out',
@@ -189,17 +227,20 @@ const getFormComponents = (mode: PaletteMode) => ({
       root: {
         borderRadius: 8,
       },
+      select: mobileInputFontSize,
     },
   },
 });
 
-// Get dialog components configuration
 const getDialogComponents = () => ({
   MuiDialog: {
     styleOverrides: {
       paper: {
         borderRadius: 16,
         boxShadow: '0 25px 50px -12px rgb(0 0 0 / 0.25)',
+      },
+      paperFullScreen: {
+        borderRadius: 0,
       },
     },
   },

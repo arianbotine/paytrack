@@ -20,6 +20,9 @@ import {
   useMediaQuery,
   useTheme,
   Button,
+  Paper,
+  BottomNavigation,
+  BottomNavigationAction,
 } from '@mui/material';
 import {
   Menu as MenuIcon,
@@ -42,6 +45,7 @@ import {
   Business as BusinessIcon,
   Lock as LockIcon,
   Settings as SettingsIcon,
+  MoreHoriz as MoreIcon,
 } from '@mui/icons-material';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useUIStore } from '@/lib/stores/uiStore';
@@ -82,6 +86,40 @@ const menuItems = [
   },
 ];
 
+const mobilePrimaryPaths = new Set([
+  '/dashboard',
+  '/payables',
+  '/receivables',
+  '/payments',
+]);
+
+const routeTitles: Record<string, string> = {
+  '/dashboard': 'Dashboard',
+  '/reports': 'Relatórios',
+  '/payables': 'Contas a Pagar',
+  '/receivables': 'Contas a Receber',
+  '/payments': 'Pagamentos',
+  '/batch-import': 'Cadastro em Lote',
+  '/customers': 'Devedores',
+  '/vendors': 'Credores',
+  '/categories': 'Categorias',
+  '/tags': 'Tags',
+  '/users': 'Usuários',
+  '/organization-settings': 'Configurações',
+  '/admin': 'Painel Admin',
+  '/change-password': 'Alterar Senha',
+};
+
+const resolveRouteTitle = (pathname: string): string => {
+  if (routeTitles[pathname]) {
+    return routeTitles[pathname];
+  }
+  const matchedPrefix = Object.keys(routeTitles).find(route =>
+    pathname.startsWith(`${route}/`)
+  );
+  return matchedPrefix ? routeTitles[matchedPrefix] : 'PayTrack';
+};
+
 export function MainLayout() {
   const theme = useTheme();
   const navigate = useNavigate();
@@ -89,16 +127,12 @@ export function MainLayout() {
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
   const { user, logout } = useAuthStore();
-  const {
-    sidebarOpen,
-    toggleSidebar,
-    setSidebarOpen,
-    themeMode,
-    toggleThemeMode,
-  } = useUIStore();
+  const { sidebarOpen, toggleSidebar, themeMode, toggleThemeMode } =
+    useUIStore();
 
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [orgSwitcherOpen, setOrgSwitcherOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const handleProfileMenu = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -146,8 +180,16 @@ export function MainLayout() {
   const handleNavigation = (path: string) => {
     navigate(path);
     if (isMobile) {
-      setSidebarOpen(false);
+      setMobileDrawerOpen(false);
     }
+  };
+
+  const handleToggleDrawer = () => {
+    if (isMobile) {
+      setMobileDrawerOpen(prev => !prev);
+      return;
+    }
+    toggleSidebar();
   };
 
   const filteredMenuItems = menuItems.filter(item => {
@@ -156,6 +198,26 @@ export function MainLayout() {
     }
     return true;
   });
+
+  const currentRouteTitle = resolveRouteTitle(location.pathname);
+
+  const bottomNavValue = (() => {
+    if (isMobile && mobileDrawerOpen) {
+      return 'more';
+    }
+    if (mobilePrimaryPaths.has(location.pathname)) {
+      return location.pathname;
+    }
+    return 'more';
+  })();
+
+  const handleBottomNavChange = (_: React.SyntheticEvent, newValue: string) => {
+    if (newValue === 'more') {
+      setMobileDrawerOpen(prev => !prev);
+      return;
+    }
+    handleNavigation(newValue);
+  };
 
   const drawer = (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -272,13 +334,28 @@ export function MainLayout() {
             color="inherit"
             aria-label="open drawer"
             edge="start"
-            onClick={toggleSidebar}
-            sx={{ mr: 2 }}
+            onClick={handleToggleDrawer}
+            sx={{ mr: { xs: 1, md: 2 } }}
           >
             <MenuIcon />
           </IconButton>
 
-          <Box sx={{ flexGrow: 1 }} />
+          <Typography
+            variant="h6"
+            noWrap
+            component="div"
+            sx={{
+              display: { xs: 'block', md: 'none' },
+              flexGrow: 1,
+              minWidth: 0,
+              fontSize: '1.05rem',
+              fontWeight: 600,
+            }}
+          >
+            {currentRouteTitle}
+          </Typography>
+
+          <Box sx={{ flexGrow: 1, display: { xs: 'none', md: 'block' } }} />
 
           <NotificationCenter />
 
@@ -286,14 +363,18 @@ export function MainLayout() {
             <IconButton
               onClick={toggleThemeMode}
               color="inherit"
-              sx={{ mr: 1 }}
+              sx={{ mr: { xs: 0.5, md: 1 } }}
             >
               {themeMode === 'dark' ? <LightModeIcon /> : <DarkModeIcon />}
             </IconButton>
           </Tooltip>
 
           <Tooltip title="Perfil">
-            <IconButton onClick={handleProfileMenu} size="small" sx={{ ml: 2 }}>
+            <IconButton
+              onClick={handleProfileMenu}
+              size="small"
+              sx={{ ml: { xs: 0.5, md: 2 } }}
+            >
               <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main' }}>
                 {user?.name?.charAt(0).toUpperCase()}
               </Avatar>
@@ -365,11 +446,10 @@ export function MainLayout() {
           flexShrink: { md: 0 },
         }}
       >
-        {/* Mobile drawer */}
         <Drawer
           variant="temporary"
-          open={isMobile && sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
+          open={isMobile && mobileDrawerOpen}
+          onClose={() => setMobileDrawerOpen(false)}
           ModalProps={{ keepMounted: true }}
           sx={{
             display: { xs: 'block', md: 'none' },
@@ -406,18 +486,90 @@ export function MainLayout() {
           flexGrow: 1,
           minWidth: 0,
           p: { xs: 1.5, sm: 2, md: 3 },
+          pb: { xs: 'calc(72px + env(safe-area-inset-bottom))', md: 3 },
           width: { md: sidebarOpen ? `calc(100% - ${drawerWidth}px)` : '100%' },
           transition: theme.transitions.create(['margin', 'width'], {
             easing: theme.transitions.easing.sharp,
             duration: theme.transitions.duration.leavingScreen,
           }),
-          mt: '64px',
-          minHeight: 'calc(100vh - 64px)',
+          mt: { xs: '56px', sm: '64px' },
+          minHeight: {
+            xs: 'calc(100vh - 56px)',
+            sm: 'calc(100vh - 64px)',
+          },
           bgcolor: 'background.default',
         }}
       >
         <Outlet />
       </Box>
+
+      <Paper
+        component="nav"
+        aria-label="Navegação principal mobile"
+        elevation={3}
+        sx={{
+          display: { xs: 'block', md: 'none' },
+          position: 'fixed',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          zIndex: theme.zIndex.appBar,
+          borderTop: 1,
+          borderColor: 'divider',
+          borderRadius: 0,
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          bgcolor: 'background.paper',
+        }}
+      >
+        <BottomNavigation
+          showLabels
+          value={bottomNavValue}
+          onChange={handleBottomNavChange}
+          sx={{
+            height: 60,
+            bgcolor: 'transparent',
+            '& .MuiBottomNavigationAction-root': {
+              minWidth: 0,
+              px: 0.5,
+              py: 0.75,
+            },
+            '& .MuiBottomNavigationAction-label': {
+              fontSize: '0.7rem',
+              mt: 0.25,
+              '&.Mui-selected': {
+                fontSize: '0.7rem',
+                fontWeight: 600,
+              },
+            },
+          }}
+        >
+          <BottomNavigationAction
+            label="Dashboard"
+            value="/dashboard"
+            icon={<DashboardIcon fontSize="small" />}
+          />
+          <BottomNavigationAction
+            label="Pagar"
+            value="/payables"
+            icon={<PayablesIcon fontSize="small" />}
+          />
+          <BottomNavigationAction
+            label="Receber"
+            value="/receivables"
+            icon={<ReceivablesIcon fontSize="small" />}
+          />
+          <BottomNavigationAction
+            label="Pagamentos"
+            value="/payments"
+            icon={<PaymentsIcon fontSize="small" />}
+          />
+          <BottomNavigationAction
+            label="Mais"
+            value="more"
+            icon={<MoreIcon fontSize="small" />}
+          />
+        </BottomNavigation>
+      </Paper>
 
       {orgSwitcherOpen && (
         <OrganizationSwitcher onClose={handleCloseOrgSwitcher} />

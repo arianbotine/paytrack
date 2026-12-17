@@ -125,12 +125,13 @@ up: setup db-up db-sync
 	@echo "Aplicações iniciadas. Use 'make logs' para acompanhar logs."
 	@echo ""
 	@echo "🌐 Links de acesso:"
-	@echo "  📡 API Backend:    http://localhost:$(BACKEND_PORT)"
-	@echo "  📄 API Docs:       http://localhost:$(BACKEND_PORT)/api/docs"
 	@echo "  🖥️  Frontend:       http://localhost:$(FRONTEND_PORT)"
-	@echo "  📱 BFF Mobile:     http://localhost:$(BFF_PORT)/bff"
+	@echo "  📡 API Health:     http://localhost:$(BACKEND_PORT)/api/health"
+	@echo "  📄 API Docs:       http://localhost:$(BACKEND_PORT)/api/docs"
+	@echo "  📱 BFF Health:     http://localhost:$(BFF_PORT)/bff/health"
 	@echo "  📚 BFF Swagger:    http://localhost:$(BFF_PORT)/bff/docs"
-	@echo "  🗄️  Prisma Studio:  http://localhost:$(PRISMA_STUDIO_PORT)"
+	@echo ""
+	@echo "🗄️  Prisma Studio: execute 'make studio' para abrir na porta $(PRISMA_STUDIO_PORT)."
 
 # Parar aplicações e banco
 down:

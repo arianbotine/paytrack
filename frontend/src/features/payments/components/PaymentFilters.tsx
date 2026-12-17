@@ -122,14 +122,26 @@ export const PaymentFilters: React.FC<PaymentFiltersProps> = ({
             onChange={(_e, newType) => onTypeChange(newType)}
             size="small"
             fullWidth
+            sx={{
+              '& .MuiToggleButton-root': {
+                px: { xs: 1, sm: 2 },
+                fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                minHeight: 40,
+                whiteSpace: 'nowrap',
+              },
+            }}
           >
             <ToggleButton value="">Todos</ToggleButton>
             <ToggleButton value="payable">
-              <PayableIcon sx={{ mr: 1 }} />
+              <PayableIcon
+                sx={{ mr: 1, display: { xs: 'none', sm: 'inline-flex' } }}
+              />
               Pagamentos
             </ToggleButton>
             <ToggleButton value="receivable">
-              <ReceivableIcon sx={{ mr: 1 }} />
+              <ReceivableIcon
+                sx={{ mr: 1, display: { xs: 'none', sm: 'inline-flex' } }}
+              />
               Recebimentos
             </ToggleButton>
           </ToggleButtonGroup>

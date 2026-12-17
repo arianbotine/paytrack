@@ -17,7 +17,7 @@ import {
   IconButton,
   Tooltip,
 } from '@mui/material';
-import { Add as AddIcon } from '@mui/icons-material';
+import { Add as AddIcon, Close as CloseIcon } from '@mui/icons-material';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -118,16 +118,67 @@ export const InstallmentEditDialog: React.FC<InstallmentEditDialogProps> = ({
         maxWidth={maxWidth}
         fullWidth
         fullScreen={fullScreen}
+        PaperProps={{
+          sx: fullScreen
+            ? { height: '100dvh', maxHeight: '100dvh' }
+            : undefined,
+        }}
       >
-        <DialogTitle>
-          Editar Parcela {installment.installmentNumber}/
-          {installment.totalInstallments}
-          <Typography variant="body2" color="text.secondary">
-            {subtitle}
-          </Typography>
-        </DialogTitle>
-        <form onSubmit={handleSubmit(onSubmit)}>
-          <DialogContent dividers>
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          style={
+            fullScreen
+              ? {
+                  display: 'flex',
+                  flexDirection: 'column',
+                  height: '100%',
+                  minHeight: 0,
+                }
+              : undefined
+          }
+        >
+          <DialogTitle
+            sx={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: 1,
+              ...(fullScreen
+                ? {
+                    borderBottom: 1,
+                    borderColor: 'divider',
+                    px: 2,
+                    py: 1.5,
+                  }
+                : {}),
+            }}
+          >
+            <Box minWidth={0}>
+              <Typography variant="h6" component="span" fontWeight={600}>
+                Editar Parcela {installment.installmentNumber}/
+                {installment.totalInstallments}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" noWrap>
+                {subtitle}
+              </Typography>
+            </Box>
+            <IconButton
+              onClick={onClose}
+              aria-label="Fechar"
+              edge="end"
+              sx={{ minWidth: 44, minHeight: 44 }}
+            >
+              <CloseIcon />
+            </IconButton>
+          </DialogTitle>
+          <DialogContent
+            dividers={!fullScreen}
+            sx={
+              fullScreen
+                ? { flex: 1, overflowY: 'auto', px: 2, py: 2 }
+                : undefined
+            }
+          >
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               {!canEditAmountAndDate && (
                 <Alert severity="warning" sx={{ mb: 2 }}>
@@ -270,7 +321,24 @@ export const InstallmentEditDialog: React.FC<InstallmentEditDialogProps> = ({
               </Grid>
             </Box>
           </DialogContent>
-          <DialogActions>
+          <DialogActions
+            sx={
+              fullScreen
+                ? {
+                    borderTop: 1,
+                    borderColor: 'divider',
+                    px: 2,
+                    pt: 1.5,
+                    pb: 'max(16px, env(safe-area-inset-bottom))',
+                    gap: 1,
+                    '& .MuiButton-root': {
+                      minHeight: 44,
+                      flex: 1,
+                    },
+                  }
+                : undefined
+            }
+          >
             <Button onClick={onClose} disabled={isSubmitting}>
               Cancelar
             </Button>
