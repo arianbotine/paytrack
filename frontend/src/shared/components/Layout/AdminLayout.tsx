@@ -24,6 +24,7 @@ import MenuIcon from '@mui/icons-material/Menu';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import BusinessIcon from '@mui/icons-material/Business';
 import PeopleIcon from '@mui/icons-material/People';
+import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import ToggleOnIcon from '@mui/icons-material/ToggleOn';
 import ExitToAppIcon from '@mui/icons-material/ExitToApp';
 import HomeIcon from '@mui/icons-material/Home';
@@ -39,6 +40,11 @@ const adminMenuItems = [
     text: 'Organizações',
     icon: <BusinessIcon />,
     path: '/admin/organizations',
+  },
+  {
+    text: 'Códigos de Acesso',
+    icon: <VpnKeyOutlinedIcon />,
+    path: '/admin/invite-codes',
   },
   {
     text: 'Configurações',

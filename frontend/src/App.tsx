@@ -16,6 +16,11 @@ const LoginPage = lazy(() =>
     default: m.LoginPage,
   }))
 );
+const RegisterPage = lazy(() =>
+  import('./features/auth/pages/RegisterPage').then(m => ({
+    default: m.RegisterPage,
+  }))
+);
 const GoogleCallbackPage = lazy(() =>
   import('./features/auth/pages/GoogleCallbackPage').then(m => ({
     default: m.GoogleCallbackPage,
@@ -49,6 +54,11 @@ const AdminOrganizationsPage = lazy(() =>
 const AdminUsersPage = lazy(() =>
   import('./features/admin/pages/AdminUsersPage').then(m => ({
     default: m.AdminUsersPage,
+  }))
+);
+const AdminInviteCodesPage = lazy(() =>
+  import('./features/admin/pages/AdminInviteCodesPage').then(m => ({
+    default: m.AdminInviteCodesPage,
   }))
 );
 const AdminSystemSettingsPage = lazy(() =>
@@ -167,6 +177,7 @@ function App() {
       <Suspense fallback={<LoadingOverlay open />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
           <Route
             path="/auth/google/callback"
             element={<GoogleCallbackPage />}
@@ -185,6 +196,7 @@ function App() {
           >
             <Route index element={<AdminDashboardPage />} />
             <Route path="organizations" element={<AdminOrganizationsPage />} />
+            <Route path="invite-codes" element={<AdminInviteCodesPage />} />
             <Route
               path="system-settings"
               element={<AdminSystemSettingsPage />}

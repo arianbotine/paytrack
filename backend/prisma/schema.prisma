@@ -77,6 +77,7 @@ model Organization {
   receivableInstallments ReceivableInstallment[]
   payments              Payment[]
   auditLogs             AuditLog[]
+  inviteCodes           OrganizationInviteCode[]
 
   @@map("organizations")
 }
@@ -93,8 +94,10 @@ model User {
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   // Relations
-  organizations UserOrganization[]
-  auditLogs     AuditLog[]
+  organizations      UserOrganization[]
+  auditLogs          AuditLog[]
+  createdInviteCodes OrganizationInviteCode[] @relation("InviteCodeCreatedBy")
+  usedInviteCodes    OrganizationInviteCode[] @relation("InviteCodeUsedBy")
 
   @@map("users")
 }
@@ -125,6 +128,27 @@ model UserOrganization {
   @@index([organizationId])
   @@index([organizationId, isActive])
   @@map("user_organizations")
+}
+
+model OrganizationInviteCode {
+  id             String    @id @default(uuid())
+  organizationId String    @map("organization_id")
+  code           String    @unique @db.VarChar(6)
+  role           UserRole
+  expiresAt      DateTime  @map("expires_at")
+  createdById    String?   @map("created_by_id")
+  usedAt         DateTime? @map("used_at")
+  usedById       String?   @map("used_by_id")
+  revokedAt      DateTime? @map("revoked_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation("InviteCodeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  usedBy       User?        @relation("InviteCodeUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, expiresAt])
+  @@map("organization_invite_codes")
 }
 
 // Devedor (mantém nome "Customer" no banco por compatibilidade)

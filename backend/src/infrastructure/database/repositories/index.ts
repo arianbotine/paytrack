@@ -2,6 +2,7 @@ export * from './base-tenant.repository';
 export * from './organizations.repository';
 export * from './users.repository';
 export * from './user-organizations.repository';
+export * from './organization-invite-codes.repository';
 export * from './system-settings.repository';
 export * from './customers.repository';
 export * from './vendors.repository';

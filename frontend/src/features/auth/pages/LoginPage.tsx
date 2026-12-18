@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -16,6 +16,7 @@ import {
   CircularProgress,
   Divider,
   Avatar,
+  Link,
 } from '@mui/material';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
@@ -379,6 +380,20 @@ export function LoginPage() {
           >
             {googleLoading ? 'Redirecionando...' : 'Entrar com Google'}
           </Button>
+
+          <Box sx={{ textAlign: 'center', mt: 2.5 }}>
+            <Typography variant="body2" color="text.secondary">
+              Não tem conta?{' '}
+              <Link
+                component={RouterLink}
+                to="/register"
+                underline="hover"
+                fontWeight="medium"
+              >
+                Criar conta
+              </Link>
+            </Typography>
+          </Box>
         </CardContent>
       </Card>
     </Box>

@@ -4,6 +4,7 @@ import { TransactionManager } from './transaction.manager';
 import {
   CategoriesRepository,
   CustomersRepository,
+  OrganizationInviteCodesRepository,
   OrganizationsRepository,
   PayableInstallmentItemsRepository,
   PayableInstallmentsRepository,
@@ -21,6 +22,7 @@ import {
 
 const ENTITY_REPOSITORIES = [
   OrganizationsRepository,
+  OrganizationInviteCodesRepository,
   UsersRepository,
   UserOrganizationsRepository,
   SystemSettingsRepository,

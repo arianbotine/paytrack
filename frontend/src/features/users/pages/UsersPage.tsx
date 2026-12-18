@@ -27,10 +27,13 @@ import {
   Switch,
   FormControlLabel,
   CircularProgress,
+  Tabs,
+  Tab,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import PersonIcon from '@mui/icons-material/Person';
+import VpnKeyOutlined from '@mui/icons-material/VpnKeyOutlined';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -41,6 +44,13 @@ import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { useUIStore } from '../../../lib/stores/uiStore';
 import { useAuthStore } from '../../../lib/stores/authStore';
 import { formatLocalDate } from '../../../shared/utils/dateUtils';
+import { inviteCodesApi } from '../../invite-codes/inviteCodesApi';
+import {
+  formatInviteCode,
+  type InviteCodeItem,
+} from '../../invite-codes/inviteCodeUtils';
+import { GenerateInviteCodeDialog } from '../../invite-codes/components/GenerateInviteCodeDialog';
+import { InviteCodesTable } from '../../invite-codes/components/InviteCodesTable';
 
 const userSchema = z
   .object({
@@ -97,10 +107,13 @@ export const UsersPage: React.FC = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [activeTab, setActiveTab] = useState<'users' | 'invite-codes'>('users');
+  const [generateCodeOpen, setGenerateCodeOpen] = useState(false);
+  const [codeToRevoke, setCodeToRevoke] = useState<InviteCodeItem | null>(null);
 
+  const isOwner = currentUser?.currentOrganization?.role === 'OWNER';
   const canManageUsers =
-    currentUser?.currentOrganization?.role === 'OWNER' ||
-    currentUser?.currentOrganization?.role === 'ADMIN';
+    isOwner || currentUser?.currentOrganization?.role === 'ADMIN';
 
   const {
     control,
@@ -127,6 +140,30 @@ export const UsersPage: React.FC = () => {
     queryFn: async () => {
       const response = await api.get('/users');
       return response.data;
+    },
+  });
+
+  const { data: inviteCodes = [], isLoading: isLoadingInviteCodes } = useQuery({
+    queryKey: ['org-invite-codes'],
+    queryFn: () => inviteCodesApi.listOrgCodes(),
+    enabled: isOwner,
+  });
+
+  const revokeInviteCodeMutation = useMutation({
+    mutationFn: (id: string) => inviteCodesApi.revokeOrgCode(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['org-invite-codes'] });
+      showNotification('Código de acesso revogado com sucesso!', 'success');
+      setCodeToRevoke(null);
+    },
+    onError: (error: unknown) => {
+      const errorResponse = error as {
+        response?: { data?: { message?: string } };
+      };
+      const message =
+        errorResponse.response?.data?.message ||
+        'Erro ao revogar código de acesso';
+      showNotification(message, 'error');
     },
   });
 
@@ -399,24 +436,54 @@ export const UsersPage: React.FC = () => {
         title="Usuários"
         subtitle="Gerencie os usuários da organização"
         action={{ label: 'Novo Usuário', onClick: () => handleOpenDialog() }}
+        secondaryAction={
+          isOwner
+            ? {
+                label: 'Gerar código',
+                icon: <VpnKeyOutlined />,
+                onClick: () => setGenerateCodeOpen(true),
+              }
+            : undefined
+        }
       />
 
-      <TableContainer component={Paper}>
-        <Table>
-          <TableHead>
-            <TableRow>
-              <TableCell>Nome</TableCell>
-              <TableCell>E-mail</TableCell>
-              <TableCell>Perfil</TableCell>
-              <TableCell>Status</TableCell>
-              <TableCell>Último Acesso</TableCell>
-              <TableCell>Criado em</TableCell>
-              <TableCell align="right">Ações</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>{renderTableBody()}</TableBody>
-        </Table>
-      </TableContainer>
+      {isOwner && (
+        <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2.5 }}>
+          <Tabs
+            value={activeTab}
+            onChange={(_e, next) => setActiveTab(next)}
+            aria-label="Abas de gestão de usuários"
+          >
+            <Tab label="Usuários" value="users" />
+            <Tab label="Códigos de acesso" value="invite-codes" />
+          </Tabs>
+        </Box>
+      )}
+
+      {!isOwner || activeTab === 'users' ? (
+        <TableContainer component={Paper}>
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableCell>Nome</TableCell>
+                <TableCell>E-mail</TableCell>
+                <TableCell>Perfil</TableCell>
+                <TableCell>Status</TableCell>
+                <TableCell>Último Acesso</TableCell>
+                <TableCell>Criado em</TableCell>
+                <TableCell align="right">Ações</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>{renderTableBody()}</TableBody>
+          </Table>
+        </TableContainer>
+      ) : (
+        <InviteCodesTable
+          codes={inviteCodes}
+          isLoading={isLoadingInviteCodes}
+          onRequestRevoke={item => setCodeToRevoke(item)}
+        />
+      )}
 
       {/* Create/Edit Dialog */}
       <Dialog
@@ -617,6 +684,31 @@ export const UsersPage: React.FC = () => {
         }}
         isLoading={deleteMutation.isPending}
       />
+
+      {isOwner && (
+        <>
+          <GenerateInviteCodeDialog
+            open={generateCodeOpen}
+            onClose={() => setGenerateCodeOpen(false)}
+            mode="organization"
+            organizationName={currentUser?.currentOrganization?.name}
+          />
+
+          <ConfirmDialog
+            open={Boolean(codeToRevoke)}
+            title="Revogar Código de Acesso"
+            message={`Tem certeza que deseja revogar o código "${codeToRevoke ? formatInviteCode(codeToRevoke.code) : ''}"? Ele não poderá mais ser utilizado.`}
+            confirmLabel="Revogar"
+            onConfirm={() => {
+              if (codeToRevoke) {
+                revokeInviteCodeMutation.mutate(codeToRevoke.id);
+              }
+            }}
+            onCancel={() => setCodeToRevoke(null)}
+            isLoading={revokeInviteCodeMutation.isPending}
+          />
+        </>
+      )}
     </Box>
   );
 };

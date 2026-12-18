@@ -22,6 +22,8 @@ import { AuthService } from './auth.service';
 import { SocialAuthService } from './social-auth.service';
 import {
   LoginDto,
+  RegisterDto,
+  RedeemInviteCodeDto,
   AuthResponseDto,
   SelectOrganizationDto,
   GoogleTokenDto,
@@ -74,6 +76,36 @@ export class AuthController {
     return { user: result.user, accessToken: result.accessToken };
   }
 
+  @Public()
+  @SkipOrganizationCheck()
+  @Post('register')
+  @Throttle({
+    default: {
+      limit: process.env.NODE_ENV === 'test' ? 1000 : 5,
+      ttl: 60000,
+    },
+  })
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Cadastro próprio de usuário na aplicação web' })
+  @ApiResponse({
+    status: 201,
+    description: 'Conta criada e autenticada com sucesso',
+    type: AuthResponseDto,
+  })
+  @ApiResponse({ status: 409, description: 'Este e-mail já está em uso' })
+  @ApiResponse({
+    status: 429,
+    description: 'Muitas tentativas. Tente novamente mais tarde.',
+  })
+  async register(
+    @Body() registerDto: RegisterDto,
+    @Res({ passthrough: true }) res: Response
+  ) {
+    const result = await this.authService.register(registerDto);
+    setRefreshTokenCookie(res, result.refreshToken);
+    return { user: result.user, accessToken: result.accessToken };
+  }
+
   @Post('select-organization')
   @ApiBearerAuth()
   @SkipOrganizationCheck()
@@ -91,6 +123,46 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response
   ) {
     const result = await this.authService.selectOrganization(userId, dto);
+    setRefreshTokenCookie(res, result.refreshToken);
+    return { user: result.user, accessToken: result.accessToken };
+  }
+
+  @Post('redeem-invite-code')
+  @ApiBearerAuth()
+  @SkipOrganizationCheck()
+  @Throttle({
+    default: {
+      limit: process.env.NODE_ENV === 'test' ? 1000 : 10,
+      ttl: 60000,
+    },
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Resgatar código de acesso e ingressar na organização',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Código resgatado e organização selecionada com sucesso',
+    type: AuthResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Código de acesso inválido, expirado ou já utilizado',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Você já faz parte desta organização',
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Muitas tentativas. Tente novamente mais tarde.',
+  })
+  async redeemInviteCode(
+    @CurrentUser('sub') userId: string,
+    @Body() dto: RedeemInviteCodeDto,
+    @Res({ passthrough: true }) res: Response
+  ) {
+    const result = await this.authService.redeemInviteCode(userId, dto);
     setRefreshTokenCookie(res, result.refreshToken);
     return { user: result.user, accessToken: result.accessToken };
   }
@@ -190,7 +262,10 @@ export class AuthController {
       throw new UnauthorizedException('Sessão OAuth inválida ou expirada');
     }
 
-    const result = await this.authService.loginWithGoogle(session.user.email);
+    const result = await this.authService.loginWithGoogle(
+      session.user.email,
+      session.user.name
+    );
     setRefreshTokenCookie(res, result.refreshToken);
     return { user: result.user, accessToken: result.accessToken };
   }

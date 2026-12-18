@@ -25,11 +25,13 @@ import {
 import Add from '@mui/icons-material/Add';
 import Edit from '@mui/icons-material/Edit';
 import Visibility from '@mui/icons-material/Visibility';
+import VpnKeyOutlined from '@mui/icons-material/VpnKeyOutlined';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { GenerateInviteCodeDialog } from '@/features/invite-codes/components/GenerateInviteCodeDialog';
 
 const getDialogTitle = (viewingOrg: boolean, editingOrg: boolean) => {
   if (viewingOrg) return 'Visualizar Organização';
@@ -68,6 +70,7 @@ export function AdminOrganizationsPage() {
   const [openDialog, setOpenDialog] = useState(false);
   const [editingOrg, setEditingOrg] = useState<Organization | null>(null);
   const [viewingOrg, setViewingOrg] = useState<Organization | null>(null);
+  const [inviteOrg, setInviteOrg] = useState<Organization | null>(null);
   const [error, setError] = useState('');
 
   const {
@@ -243,6 +246,19 @@ export function AdminOrganizationsPage() {
                   <TableCell align="right">
                     <IconButton
                       size="small"
+                      color="primary"
+                      onClick={() => setInviteOrg(org)}
+                      disabled={!org.isActive}
+                      title={
+                        org.isActive
+                          ? 'Gerar código de acesso'
+                          : 'Organização inativa'
+                      }
+                    >
+                      <VpnKeyOutlined />
+                    </IconButton>
+                    <IconButton
+                      size="small"
                       onClick={() => handleOpenViewDialog(org)}
                       title="Visualizar"
                     >
@@ -373,6 +389,14 @@ export function AdminOrganizationsPage() {
           </DialogActions>
         </form>
       </Dialog>
+
+      <GenerateInviteCodeDialog
+        open={Boolean(inviteOrg)}
+        onClose={() => setInviteOrg(null)}
+        mode="admin"
+        organizations={organizations || []}
+        initialOrganizationId={inviteOrg?.id}
+      />
     </Container>
   );
 }

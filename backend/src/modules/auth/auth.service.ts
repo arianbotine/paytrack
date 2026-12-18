@@ -1,9 +1,17 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import {
+  OrganizationInviteCodesRepository,
   OrganizationsRepository,
+  TransactionManager,
+  UserOrganizationsRepository,
   UsersRepository,
   UserWithActiveOrganizations,
 } from '../../infrastructure/database';
@@ -11,14 +19,26 @@ import {
   AuthResponseDto,
   JwtPayload,
   LoginDto,
+  RedeemInviteCodeDto,
+  RegisterDto,
   SelectOrganizationDto,
 } from './dto/auth.dto';
+import {
+  INVITE_CODE_LENGTH,
+  normalizeInviteCode,
+} from '../users/invite-codes.service';
+
+const INVALID_INVITE_CODE_MESSAGE =
+  'Código de acesso inválido, expirado ou já utilizado';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly usersRepository: UsersRepository,
     private readonly organizationsRepository: OrganizationsRepository,
+    private readonly organizationInviteCodesRepository: OrganizationInviteCodesRepository,
+    private readonly userOrganizationsRepository: UserOrganizationsRepository,
+    private readonly transactionManager: TransactionManager,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService
   ) {}
@@ -40,6 +60,112 @@ export class AuthService {
     }
 
     return this.buildAuthSessionResponse(user);
+  }
+
+  /**
+   * Registra uma nova conta ativa sem organizações vinculadas e retorna sessão autenticada.
+   *
+   * @throws {ConflictException} Quando já existe conta com o e-mail normalizado.
+   */
+  async register(registerDto: RegisterDto): Promise<AuthResponseDto> {
+    const email = registerDto.email.trim().toLowerCase();
+    const name = registerDto.name.trim();
+
+    const existingUser = await this.usersRepository.findByEmail(email);
+    if (existingUser) {
+      throw new ConflictException('Este e-mail já está em uso');
+    }
+
+    const hashedPassword = await bcrypt.hash(registerDto.password, 10);
+    const createdUser = await this.usersRepository.create({
+      email,
+      name,
+      password: hashedPassword,
+      isActive: true,
+      isSystemAdmin: false,
+    });
+
+    return this.buildAuthSessionResponse({
+      ...createdUser,
+      password: hashedPassword,
+      organizations: [],
+    });
+  }
+
+  /**
+   * Resgata atomicamente um código de acesso de uso único, vincula o usuário autenticado
+   * à organização com o papel configurado e retorna nova sessão já escopada na organização.
+   *
+   * @throws {BadRequestException} Quando o código é inválido, expirado, revogado, já usado ou a organização está inativa.
+   * @throws {ConflictException} Quando o usuário já pertence à organização (sem consumir o código).
+   */
+  async redeemInviteCode(
+    userId: string,
+    dto: RedeemInviteCodeDto
+  ): Promise<AuthResponseDto> {
+    const normalizedCode = normalizeInviteCode(dto.code);
+    if (normalizedCode.length !== INVITE_CODE_LENGTH) {
+      throw new BadRequestException(INVALID_INVITE_CODE_MESSAGE);
+    }
+
+    const redeemedOrganizationId = await this.transactionManager.run(
+      async tx => {
+        const now = new Date();
+        const invite =
+          await this.organizationInviteCodesRepository.findByCode(
+            normalizedCode,
+            tx
+          );
+
+        if (
+          !invite ||
+          !invite.organization.isActive ||
+          invite.usedAt !== null ||
+          invite.revokedAt !== null ||
+          invite.expiresAt <= now
+        ) {
+          throw new BadRequestException(INVALID_INVITE_CODE_MESSAGE);
+        }
+
+        const existingMembership =
+          await this.userOrganizationsRepository.findByUserAndOrganization(
+            userId,
+            invite.organizationId,
+            tx
+          );
+
+        if (existingMembership) {
+          throw new ConflictException('Você já faz parte desta organização');
+        }
+
+        const consumed =
+          await this.organizationInviteCodesRepository.consumeAtomically(
+            invite.id,
+            userId,
+            now,
+            tx
+          );
+
+        if (!consumed) {
+          throw new BadRequestException(INVALID_INVITE_CODE_MESSAGE);
+        }
+
+        await this.userOrganizationsRepository.create(
+          {
+            userId,
+            organizationId: invite.organizationId,
+            role: invite.role,
+          },
+          tx
+        );
+
+        return invite.organizationId;
+      }
+    );
+
+    return this.selectOrganization(userId, {
+      organizationId: redeemedOrganizationId,
+    });
   }
 
   async selectOrganization(
@@ -202,17 +328,45 @@ export class AuthService {
 
   /**
    * Autentica um usuário pelo e-mail após validação OAuth via better-auth.
-   * Não verifica senha — a identidade já foi confirmada pelo Google.
+   * Provisiona automaticamente uma conta ativa sem organizações quando o e-mail é inédito,
+   * mantendo o bloqueio de contas existentes inativadas.
    */
-  async loginWithGoogle(email: string): Promise<AuthResponseDto> {
+  async loginWithGoogle(
+    email: string,
+    name?: string | null
+  ): Promise<AuthResponseDto> {
+    const normalizedEmail = email.trim().toLowerCase();
     const user =
-      await this.usersRepository.findByEmailWithActiveOrganizations(email);
+      await this.usersRepository.findByEmailWithActiveOrganizations(
+        normalizedEmail
+      );
 
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('Usuário não encontrado ou inativo');
+    if (user) {
+      if (!user.isActive) {
+        throw new UnauthorizedException('Usuário não encontrado ou inativo');
+      }
+      return this.buildAuthSessionResponse(user);
     }
 
-    return this.buildAuthSessionResponse(user);
+    const trimmedName = name?.trim();
+    const fallbackName = normalizedEmail.split('@')[0] || 'Usuário';
+    const resolvedName = (
+      trimmedName && trimmedName.length > 0 ? trimmedName : fallbackName
+    ).slice(0, 100);
+
+    const createdUser = await this.usersRepository.create({
+      email: normalizedEmail,
+      name: resolvedName,
+      password: null,
+      isActive: true,
+      isSystemAdmin: false,
+    });
+
+    return this.buildAuthSessionResponse({
+      ...createdUser,
+      password: null,
+      organizations: [],
+    });
   }
 
   private async buildAuthSessionResponse(
