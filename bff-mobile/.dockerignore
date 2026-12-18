@@ -1,0 +1,11 @@
+/.git
+/node_modules
+/dist
+.dockerignore
+.env
+.env.*
+Dockerfile
+Dockerfile.*
+railway.toml
+eslint.config.mjs
+*.md

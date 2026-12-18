@@ -91,20 +91,26 @@ async function bootstrap() {
   // Global prefix
   app.setGlobalPrefix('api');
 
-  // Swagger documentation
-  const config = new DocumentBuilder()
-    .setTitle('PayTrack API')
-    .setDescription('API para sistema de contas a pagar e receber')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  const isSwaggerEnabled =
+    !isProduction || process.env.ENABLE_SWAGGER === 'true';
+
+  if (isSwaggerEnabled) {
+    const config = new DocumentBuilder()
+      .setTitle('PayTrack API')
+      .setDescription('API para sistema de contas a pagar e receber')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   const port = process.env.PORT || process.env.API_PORT || 3000;
   await app.listen(port);
   logInfo(`PayTrack API running on port ${port}`, 'Bootstrap');
-  logInfo(`Swagger docs available at /api/docs`, 'Bootstrap');
+  if (isSwaggerEnabled) {
+    logInfo(`Swagger docs available at /api/docs`, 'Bootstrap');
+  }
 }
 
 bootstrap().catch(err => {

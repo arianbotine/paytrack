@@ -6,60 +6,48 @@
 # ------------------------------------------------------------------------------
 # Stage 1: Builder - Instala dependências e compila o TypeScript
 # ------------------------------------------------------------------------------
-FROM node:26-alpine AS builder
+FROM node:26.15-alpine AS builder
 
 WORKDIR /app
 
-# Copiar arquivos de dependências primeiro (cache optimization)
-COPY package*.json ./
-COPY tsconfig.json ./
+COPY package.json package-lock.json ./
+
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --ignore-scripts --no-audit --no-fund
+
 COPY prisma.config.ts ./
 COPY prisma ./prisma/
 
-# Instalar todas as dependências sem executar lifecycle scripts arbitrários
-RUN npm ci --ignore-scripts
-
-# Gerar Prisma Client (Rust-free em src/generated/prisma) usando binário local
 RUN ./node_modules/.bin/prisma generate
 
-# Copiar código fonte
-COPY . .
+COPY tsconfig.json tsconfig.build.json nest-cli.json .swcrc ./
+COPY src ./src/
 
-# Compilar TypeScript
 RUN npm run build
 
 # ------------------------------------------------------------------------------
 # Stage 2: Production - Imagem final otimizada
 # ------------------------------------------------------------------------------
-FROM node:26-alpine AS production
+FROM node:26.15-alpine AS production
 
 WORKDIR /app
 
-# Instalar dependências de runtime (dumb-init para signals, openssl para Prisma)
-# e criar usuário não-root para segurança
-RUN apk add --no-cache dumb-init openssl && \
+ENV NODE_ENV=production
+
+RUN apk add --no-cache dumb-init && \
     addgroup -g 1001 -S nodejs && \
     adduser -S nestjs -u 1001
 
-# Copiar package.json para npm scripts
-COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/package.json /app/package-lock.json ./
 
-# Instalar apenas dependências de produção sem lifecycle scripts
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
-# Copiar configuração e schema do Prisma (client compilado já reside em dist/generated/prisma)
-COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
-COPY --from=builder /app/prisma ./prisma
+COPY --from=builder --chown=nestjs:nodejs /app/dist ./dist
 
-# Copiar aplicação compilada
-COPY --from=builder /app/dist ./dist
-
-# Usar usuário não-root
 USER nestjs
 
-# Expor porta (Render usa variável PORT)
 EXPOSE 3000
 
-# Usar dumb-init como PID 1 para handling correto de signals
 ENTRYPOINT ["dumb-init", "--"]
-CMD ["npm", "run", "start:prod"]
+CMD ["node", "dist/main"]

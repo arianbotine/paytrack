@@ -2,7 +2,16 @@
 /node_modules
 /dist
 /src/generated/prisma
+/tests
+/coverage
+/logs
 .dockerignore
 .env
+.env.*
 Dockerfile
 fly.toml
+railway.toml
+eslint.config.mjs
+vitest.config.ts
+vitest.e2e.config.ts
+*.md
