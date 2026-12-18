@@ -107,6 +107,7 @@ export const paymentSchema = z
     reference: z.string().optional(),
     notes: z.string().optional(),
     confirmOverpayment: z.boolean().optional(),
+    adjustInstallmentAmount: z.boolean().optional(),
     payableInstallmentId: z.string().optional(),
     receivableInstallmentId: z.string().optional(),
   })
@@ -132,6 +133,7 @@ export const getDefaultFormValues = (): PaymentFormData => ({
   reference: '',
   notes: '',
   confirmOverpayment: false,
+  adjustInstallmentAmount: false,
   payableInstallmentId: '',
   receivableInstallmentId: '',
 });

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { View, TouchableOpacity, Alert } from 'react-native';
+import { View, TouchableOpacity, Alert, Switch } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Text } from './Text';
 import { CurrencyInput } from './CurrencyInput';
@@ -27,7 +27,8 @@ interface PaymentModalProps {
   onConfirm: (
     amount: number,
     method: PaymentMethod,
-    paymentDate: string
+    paymentDate: string,
+    adjustInstallmentAmount?: boolean
   ) => void;
   loading?: boolean;
   title: string;
@@ -52,9 +53,20 @@ export function PaymentModal({
   const [method, setMethod] = useState<PaymentMethod>('PIX');
   const [paymentDate, setPaymentDate] = useState(todayIso);
   const [showCalendar, setShowCalendar] = useState(false);
+  const [adjustInstallmentAmount, setAdjustInstallmentAmount] = useState(false);
   const effectiveMaxAmount = maxAmount ?? defaultAmount;
 
   const toCents = (value: number): number => Math.round(value * 100);
+  const parsedAmount = Number.parseFloat(amount.replace(',', '.'));
+  const hasAmountDifference =
+    !Number.isNaN(parsedAmount) &&
+    parsedAmount > 0 &&
+    defaultAmount != null &&
+    toCents(parsedAmount) !== toCents(defaultAmount);
+  const isBelowDefault =
+    hasAmountDifference &&
+    defaultAmount != null &&
+    toCents(parsedAmount) < toCents(defaultAmount);
 
   useEffect(() => {
     if (visible) {
@@ -62,8 +74,15 @@ export function PaymentModal({
       setMethod('PIX');
       setPaymentDate(todayIso());
       setShowCalendar(false);
+      setAdjustInstallmentAmount(false);
     }
   }, [visible, defaultAmount]);
+
+  useEffect(() => {
+    if (!hasAmountDifference && adjustInstallmentAmount) {
+      setAdjustInstallmentAmount(false);
+    }
+  }, [hasAmountDifference, adjustInstallmentAmount]);
 
   const handleConfirm = () => {
     const parsed = Number.parseFloat(amount.replace(',', '.'));
@@ -74,16 +93,24 @@ export function PaymentModal({
 
     if (
       effectiveMaxAmount != null &&
-      toCents(parsed) > toCents(effectiveMaxAmount)
+      toCents(parsed) > toCents(effectiveMaxAmount) &&
+      !adjustInstallmentAmount
     ) {
       Alert.alert(
-        'Valor acima do permitido',
-        `O valor máximo para esta parcela é R$ ${effectiveMaxAmount.toFixed(2)}.`
+        'Valor maior que o saldo',
+        `O valor informado excede o saldo pendente da parcela (R$ ${effectiveMaxAmount.toFixed(2)}). Deseja ajustar o valor da parcela e confirmar?`,
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          {
+            text: 'Confirmar e Ajustar',
+            onPress: () => onConfirm(parsed, method, paymentDate, true),
+          },
+        ]
       );
       return;
     }
 
-    onConfirm(parsed, method, paymentDate);
+    onConfirm(parsed, method, paymentDate, adjustInstallmentAmount);
   };
 
   return (
@@ -101,9 +128,34 @@ export function PaymentModal({
       >
         Valor
       </Text>
-      <View className="mb-5">
+      <View className={hasAmountDifference ? 'mb-3' : 'mb-5'}>
         <CurrencyInput value={amount} onChangeText={setAmount} />
       </View>
+
+      {hasAmountDifference && (
+        <View className="mb-5 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
+          <View className="flex-row items-center justify-between gap-3">
+            <View className="flex-1">
+              <Text variant="body" weight="semibold" className="text-neutral-900">
+                Ajustar valor da parcela
+              </Text>
+              <Text variant="caption" className="text-neutral-500 mt-0.5">
+                {adjustInstallmentAmount
+                  ? 'O valor da parcela será ajustado e marcado como quitado.'
+                  : isBelowDefault
+                    ? 'Sem ajuste, será registrado como baixa parcial.'
+                    : 'O valor excede o saldo pendente; será solicitada confirmação.'}
+              </Text>
+            </View>
+            <Switch
+              value={adjustInstallmentAmount}
+              onValueChange={setAdjustInstallmentAmount}
+              trackColor={{ false: '#d4d4d4', true: '#90caf9' }}
+              thumbColor={adjustInstallmentAmount ? '#1976d2' : '#f5f5f5'}
+            />
+          </View>
+        </View>
+      )}
 
       {/* Payment date */}
       <Text

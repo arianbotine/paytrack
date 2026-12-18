@@ -110,7 +110,12 @@ export default function ReceivablesScreen() {
       paymentModalConfirmLabel="Registrar Recebimento"
       paymentModalLoading={receiveMutation.isPending}
       onPaymentModalClose={() => setSelectedReceivable(null)}
-      onPaymentModalConfirm={(amount, method, paymentDate) => {
+      onPaymentModalConfirm={(
+        amount,
+        method,
+        paymentDate,
+        adjustInstallmentAmount
+      ) => {
         if (!selectedReceivable?.nextInstallmentId) return;
         receiveMutation.mutate({
           receivableId: selectedReceivable.id,
@@ -118,6 +123,7 @@ export default function ReceivablesScreen() {
           amount,
           paymentMethod: method,
           paymentDate,
+          adjustInstallmentAmount,
         });
       }}
       editSheetVisible={!!editingReceivable}

@@ -226,7 +226,12 @@ export default function PayableDetailScreen() {
           defaultAmount={payingInstallment.remaining}
           loading={payMutation.isPending}
           onClose={() => setPayingInstallment(null)}
-          onConfirm={(amount, method, paymentDate) => {
+          onConfirm={(
+            amount,
+            method,
+            paymentDate,
+            adjustInstallmentAmount
+          ) => {
             if (!id) return;
             payMutation.mutate({
               payableId: id,
@@ -234,6 +239,7 @@ export default function PayableDetailScreen() {
               amount,
               paymentMethod: method,
               paymentDate,
+              adjustInstallmentAmount,
             });
           }}
           confirmLabel="Registrar Pagamento"

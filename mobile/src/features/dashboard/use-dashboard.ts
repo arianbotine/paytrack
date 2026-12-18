@@ -106,18 +106,23 @@ export function useDashboard() {
       installmentId,
       amount,
       paymentMethod,
+      paymentDate,
+      adjustInstallmentAmount,
     }: {
       payableId: string;
       installmentId: string;
       amount: number;
       paymentMethod: PaymentMethod;
+      paymentDate?: string;
+      adjustInstallmentAmount?: boolean;
     }) => {
       const response = await api.post(
         `/payables/${payableId}/installments/${installmentId}/pay`,
         {
           amount,
           paymentMethod,
-          paymentDate: new Date().toISOString().split('T')[0],
+          paymentDate: paymentDate || new Date().toISOString().split('T')[0],
+          ...(adjustInstallmentAmount ? { adjustInstallmentAmount: true } : {}),
         }
       );
       return response.data;
@@ -143,18 +148,23 @@ export function useDashboard() {
       installmentId,
       amount,
       paymentMethod,
+      paymentDate,
+      adjustInstallmentAmount,
     }: {
       receivableId: string;
       installmentId: string;
       amount: number;
       paymentMethod: PaymentMethod;
+      paymentDate?: string;
+      adjustInstallmentAmount?: boolean;
     }) => {
       const response = await api.post(
         `/receivables/${receivableId}/installments/${installmentId}/receive`,
         {
           amount,
           paymentMethod,
-          paymentDate: new Date().toISOString().split('T')[0],
+          paymentDate: paymentDate || new Date().toISOString().split('T')[0],
+          ...(adjustInstallmentAmount ? { adjustInstallmentAmount: true } : {}),
         }
       );
       return response.data;
@@ -176,7 +186,12 @@ export function useDashboard() {
     },
   });
 
-  function handleConfirm(amount: number, method: PaymentMethod) {
+  function handleConfirm(
+    amount: number,
+    method: PaymentMethod,
+    paymentDate: string,
+    adjustInstallmentAmount?: boolean
+  ) {
     if (!selectedItem?.installmentId) return;
     if (selectedType === 'payable') {
       payMutation.mutate({
@@ -184,6 +199,8 @@ export function useDashboard() {
         installmentId: selectedItem.installmentId,
         amount,
         paymentMethod: method,
+        paymentDate,
+        adjustInstallmentAmount,
       });
     } else {
       receiveMutation.mutate({
@@ -191,6 +208,8 @@ export function useDashboard() {
         installmentId: selectedItem.installmentId,
         amount,
         paymentMethod: method,
+        paymentDate,
+        adjustInstallmentAmount,
       });
     }
   }

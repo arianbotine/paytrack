@@ -189,6 +189,9 @@ export class PayablesService {
       paymentMethod: dto.paymentMethod,
       reference: dto.reference,
       notes: dto.notes,
+      ...(dto.adjustInstallmentAmount !== undefined && {
+        adjustInstallmentAmount: dto.adjustInstallmentAmount,
+      }),
     };
 
     return this.httpClient.post('/payments/quick', payload, accessToken, {

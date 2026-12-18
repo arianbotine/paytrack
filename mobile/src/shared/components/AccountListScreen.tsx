@@ -80,7 +80,8 @@ interface AccountListScreenProps<TItem extends { id: string }> {
   onPaymentModalConfirm: (
     amount: number,
     method: PaymentMethod,
-    paymentDate: string
+    paymentDate: string,
+    adjustInstallmentAmount?: boolean
   ) => void;
   editSheetVisible: boolean;
   editingInstallment: PayableInstallment | ReceivableInstallment | null;

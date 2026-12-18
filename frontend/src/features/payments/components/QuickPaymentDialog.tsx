@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
+  Checkbox,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
   TextField,
   FormControl,
+  FormControlLabel,
   InputLabel,
   Select,
   MenuItem,
@@ -129,6 +131,7 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
   });
 
   const amount = watch('amount');
+  const adjustInstallmentAmount = watch('adjustInstallmentAmount') ?? false;
 
   useEffect(() => {
     if (open && !fullScreen && amountRef.current) {
@@ -147,13 +150,16 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
       ? null
       : (installment as PayableInstallment);
 
+    const paidOrReceivedAmount = isReceivable
+      ? receivableInst?.receivedAmount || 0
+      : payableInst?.paidAmount || 0;
+
     return {
       installmentNumber: installment.installmentNumber,
       totalInstallments: installment.totalInstallments,
       amount: installment.amount,
-      pendingAmount: isReceivable
-        ? (receivableInst?.amount || 0) - (receivableInst?.receivedAmount || 0)
-        : (payableInst?.amount || 0) - (payableInst?.paidAmount || 0),
+      paidOrReceivedAmount,
+      pendingAmount: (installment.amount || 0) - paidOrReceivedAmount,
       dueDate: installment.dueDate,
       status: installment.status,
       entityName: isReceivable
@@ -203,10 +209,30 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
     return dueDateOnly < todayOnly && installmentInfo.status === 'PENDING';
   }, [installmentInfo]);
 
-  const isPartialPayment = useMemo(() => {
-    if (!installmentInfo || !amount) return false;
-    return amount < installmentInfo.pendingAmount;
+  const hasAmountDifference = useMemo(() => {
+    if (!installmentInfo || !amount || amount <= 0) return false;
+    return Math.abs(amount - installmentInfo.pendingAmount) >= 0.01;
   }, [amount, installmentInfo]);
+
+  const adjustedInstallmentTotal = useMemo(() => {
+    if (!installmentInfo || !amount || amount <= 0) return 0;
+    return (
+      Math.round((installmentInfo.paidOrReceivedAmount + amount) * 100) / 100
+    );
+  }, [amount, installmentInfo]);
+
+  useEffect(() => {
+    if (!hasAmountDifference && adjustInstallmentAmount) {
+      setValue('adjustInstallmentAmount', false, { shouldDirty: false });
+    }
+  }, [hasAmountDifference, adjustInstallmentAmount, setValue]);
+
+  const isPartialPayment = useMemo(() => {
+    if (!installmentInfo || !amount || amount <= 0) return false;
+    return (
+      !adjustInstallmentAmount && installmentInfo.pendingAmount - amount >= 0.01
+    );
+  }, [amount, installmentInfo, adjustInstallmentAmount]);
 
   if (!installmentInfo) return null;
 
@@ -454,15 +480,19 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                 </CardContent>
               </Card>
 
-              {/* Alerta de pagamento parcial */}
-              {isPartialPayment && (
-                <Alert severity="info" sx={{ mb: 2 }}>
-                  Pagamento parcial detectado. O status da parcela será
-                  atualizado para "PARCIAL".
+              {hasAmountDifference && adjustInstallmentAmount ? (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  O valor total da parcela será ajustado para{' '}
+                  <strong>{formatCurrency(adjustedInstallmentTotal)}</strong> e
+                  a parcela será marcada como quitada (PAGO).
                 </Alert>
-              )}
+              ) : isPartialPayment ? (
+                <Alert severity="info" sx={{ mb: 2 }}>
+                  {isReceivable ? 'Recebimento' : 'Pagamento'} parcial
+                  detectado. O status da parcela será atualizado para "PARCIAL".
+                </Alert>
+              ) : null}
 
-              {/* Formulário de pagamento */}
               <Grid container spacing={2}>
                 {paymentHistoryError && !isLoadingPaymentHistory && (
                   <Grid item xs={12}>
@@ -490,6 +520,28 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                     )}
                   />
                 </Grid>
+
+                {hasAmountDifference && (
+                  <Grid item xs={12}>
+                    <Controller
+                      name="adjustInstallmentAmount"
+                      control={control}
+                      render={({ field }) => (
+                        <FormControlLabel
+                          control={
+                            <Checkbox
+                              checked={Boolean(field.value)}
+                              onChange={event =>
+                                field.onChange(event.target.checked)
+                              }
+                            />
+                          }
+                          label={`Ajustar valor da parcela para ${formatCurrency(adjustedInstallmentTotal)} e quitar`}
+                        />
+                      )}
+                    />
+                  </Grid>
+                )}
 
                 <Grid item xs={12} sm={6}>
                   <Controller

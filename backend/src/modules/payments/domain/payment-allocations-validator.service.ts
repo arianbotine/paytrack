@@ -117,13 +117,14 @@ export class PaymentAllocationsValidator {
 
   /**
    * Valida se as alocações excedem o valor restante e retorna detalhes para ajuste.
-   * Quando confirmOverpayment=false, lança erro para solicitar confirmação no frontend.
+   * Quando confirmOverpayment=false e adjustInstallmentAmount=false, lança erro para solicitar confirmação no frontend.
    */
   async validateOverpaymentAndGetIssues(
     tx: TransactionContext | undefined,
     organizationId: string,
     allocations: AllocationDto[],
-    confirmOverpayment = false
+    confirmOverpayment = false,
+    adjustInstallmentAmount = false
   ): Promise<OverpaymentAllocationIssue[]> {
     const overpaymentIssues: OverpaymentAllocationIssue[] = [];
 
@@ -205,7 +206,11 @@ export class PaymentAllocationsValidator {
       }
     }
 
-    if (overpaymentIssues.length > 0 && !confirmOverpayment) {
+    if (
+      overpaymentIssues.length > 0 &&
+      !confirmOverpayment &&
+      !adjustInstallmentAmount
+    ) {
       throw new UnprocessableEntityException({
         message:
           'O valor informado excede o valor restante da conta/parcela. Confirme para ajustar o valor da conta e registrar o pagamento/recebimento.',

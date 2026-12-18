@@ -4,6 +4,7 @@ import {
   Decimal,
 } from '../../../infrastructure/database/prisma-client';
 import {
+  PayableInstallmentItemsRepository,
   PayableInstallmentsRepository,
   PayablesRepository,
   ReceivableInstallmentsRepository,
@@ -21,6 +22,7 @@ export class InstallmentBalanceManager {
   constructor(
     private readonly payablesRepository: PayablesRepository,
     private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
+    private readonly payableInstallmentItemsRepository: PayableInstallmentItemsRepository,
     private readonly receivablesRepository: ReceivablesRepository,
     private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository
   ) {}
@@ -60,7 +62,11 @@ export class InstallmentBalanceManager {
     tx: TransactionContext | undefined,
     installmentId: string,
     amountToAdd: number,
-    options?: { allowOverpaymentAdjustment?: boolean }
+    options?: {
+      allowOverpaymentAdjustment?: boolean;
+      adjustInstallmentAmount?: boolean;
+      organizationId?: string;
+    }
   ): Promise<void> {
     const installment = await this.payableInstallmentsRepository.findById(
       installmentId,
@@ -71,11 +77,15 @@ export class InstallmentBalanceManager {
       throw new BadRequestException('Parcela de conta a pagar não encontrada');
     }
 
+    const allowOverpayment = Boolean(
+      options?.allowOverpaymentAdjustment || options?.adjustInstallmentAmount
+    );
+    const currentAmount = Number(installment.amount);
     const remainingAmount = Math.max(
       0,
-      Number(installment.amount) - Number(installment.paidAmount)
+      currentAmount - Number(installment.paidAmount)
     );
-    if (!options?.allowOverpaymentAdjustment) {
+    if (!allowOverpayment) {
       this.validateAmountDoesNotExceedRemaining(
         amountToAdd,
         remainingAmount,
@@ -83,19 +93,45 @@ export class InstallmentBalanceManager {
       );
     }
 
-    let nextInstallmentAmount = Number(installment.amount);
-    const nextPaidAmount = Number(installment.paidAmount) + amountToAdd;
-    if (
+    let nextInstallmentAmount = currentAmount;
+    const nextPaidAmount = this.roundCurrency(
+      Number(installment.paidAmount) + amountToAdd
+    );
+
+    if (options?.adjustInstallmentAmount) {
+      nextInstallmentAmount = nextPaidAmount;
+
+      if (currentAmount - nextInstallmentAmount > MONEY_COMPARISON_THRESHOLD) {
+        if (!options.organizationId) {
+          throw new BadRequestException(
+            'Organização obrigatória para validar itens detalhados da parcela'
+          );
+        }
+
+        const itemsTotal =
+          await this.payableInstallmentItemsRepository.sumAmountByInstallment(
+            installmentId,
+            options.organizationId,
+            undefined,
+            tx
+          );
+
+        if (itemsTotal - nextInstallmentAmount > MONEY_COMPARISON_THRESHOLD) {
+          throw new BadRequestException(
+            'O valor da parcela não pode ser menor que a soma dos itens detalhados'
+          );
+        }
+      }
+    } else if (
       options?.allowOverpaymentAdjustment &&
       nextPaidAmount > nextInstallmentAmount
     ) {
-      nextInstallmentAmount = this.roundCurrency(nextPaidAmount);
+      nextInstallmentAmount = nextPaidAmount;
     }
 
-    const newStatus = this.calculateInstallmentStatus(
-      nextPaidAmount,
-      nextInstallmentAmount
-    );
+    const newStatus = options?.adjustInstallmentAmount
+      ? AccountStatus.PAID
+      : this.calculateInstallmentStatus(nextPaidAmount, nextInstallmentAmount);
 
     await this.payableInstallmentsRepository.update(
       installmentId,
@@ -114,7 +150,10 @@ export class InstallmentBalanceManager {
     tx: TransactionContext | undefined,
     installmentId: string,
     amountToAdd: number,
-    options?: { allowOverpaymentAdjustment?: boolean }
+    options?: {
+      allowOverpaymentAdjustment?: boolean;
+      adjustInstallmentAmount?: boolean;
+    }
   ): Promise<void> {
     const installment = await this.receivableInstallmentsRepository.findById(
       installmentId,
@@ -127,11 +166,15 @@ export class InstallmentBalanceManager {
       );
     }
 
+    const allowOverpayment = Boolean(
+      options?.allowOverpaymentAdjustment || options?.adjustInstallmentAmount
+    );
+    const currentAmount = Number(installment.amount);
     const remainingAmount = Math.max(
       0,
-      Number(installment.amount) - Number(installment.receivedAmount)
+      currentAmount - Number(installment.receivedAmount)
     );
-    if (!options?.allowOverpaymentAdjustment) {
+    if (!allowOverpayment) {
       this.validateAmountDoesNotExceedRemaining(
         amountToAdd,
         remainingAmount,
@@ -139,19 +182,26 @@ export class InstallmentBalanceManager {
       );
     }
 
-    let nextInstallmentAmount = Number(installment.amount);
-    const nextReceivedAmount = Number(installment.receivedAmount) + amountToAdd;
-    if (
+    let nextInstallmentAmount = currentAmount;
+    const nextReceivedAmount = this.roundCurrency(
+      Number(installment.receivedAmount) + amountToAdd
+    );
+
+    if (options?.adjustInstallmentAmount) {
+      nextInstallmentAmount = nextReceivedAmount;
+    } else if (
       options?.allowOverpaymentAdjustment &&
       nextReceivedAmount > nextInstallmentAmount
     ) {
-      nextInstallmentAmount = this.roundCurrency(nextReceivedAmount);
+      nextInstallmentAmount = nextReceivedAmount;
     }
 
-    const newStatus = this.calculateInstallmentStatus(
-      nextReceivedAmount,
-      nextInstallmentAmount
-    );
+    const newStatus = options?.adjustInstallmentAmount
+      ? AccountStatus.PAID
+      : this.calculateInstallmentStatus(
+          nextReceivedAmount,
+          nextInstallmentAmount
+        );
 
     await this.receivableInstallmentsRepository.update(
       installmentId,

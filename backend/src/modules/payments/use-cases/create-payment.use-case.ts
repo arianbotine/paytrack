@@ -30,7 +30,12 @@ export class CreatePaymentUseCase {
 
   async execute(organizationId: string, dto: CreatePaymentDto) {
     try {
-      const { allocations, confirmOverpayment = false, ...paymentData } = dto;
+      const {
+        allocations,
+        confirmOverpayment = false,
+        adjustInstallmentAmount = false,
+        ...paymentData
+      } = dto;
 
       this.allocationsValidator.validateAllocationTargets(allocations);
       this.allocationsValidator.validateAllocationsSum(allocations, dto.amount);
@@ -46,7 +51,8 @@ export class CreatePaymentUseCase {
           tx,
           organizationId,
           allocations,
-          confirmOverpayment
+          confirmOverpayment,
+          adjustInstallmentAmount
         );
 
         const payment =
@@ -75,6 +81,8 @@ export class CreatePaymentUseCase {
               allocation.amount,
               {
                 allowOverpaymentAdjustment: confirmOverpayment,
+                adjustInstallmentAmount,
+                organizationId,
               }
             );
           } else if (allocation.receivableInstallmentId) {
@@ -84,6 +92,7 @@ export class CreatePaymentUseCase {
               allocation.amount,
               {
                 allowOverpaymentAdjustment: confirmOverpayment,
+                adjustInstallmentAmount,
               }
             );
           }
@@ -125,7 +134,12 @@ export class CreatePaymentUseCase {
     organizationId: string,
     dto: CreatePaymentDto
   ) {
-    const { allocations, confirmOverpayment = false, ...paymentData } = dto;
+    const {
+      allocations,
+      confirmOverpayment = false,
+      adjustInstallmentAmount = false,
+      ...paymentData
+    } = dto;
 
     this.allocationsValidator.validateAllocationTargets(allocations);
     this.allocationsValidator.validateAllocationsSum(allocations, dto.amount);
@@ -140,7 +154,8 @@ export class CreatePaymentUseCase {
       tx,
       organizationId,
       allocations,
-      confirmOverpayment
+      confirmOverpayment,
+      adjustInstallmentAmount
     );
 
     const payment = await this.paymentsRepository.createWithAllocations(
@@ -168,6 +183,8 @@ export class CreatePaymentUseCase {
           allocation.amount,
           {
             allowOverpaymentAdjustment: confirmOverpayment,
+            adjustInstallmentAmount,
+            organizationId,
           }
         );
       } else if (allocation.receivableInstallmentId) {
@@ -177,6 +194,7 @@ export class CreatePaymentUseCase {
           allocation.amount,
           {
             allowOverpaymentAdjustment: confirmOverpayment,
+            adjustInstallmentAmount,
           }
         );
       }
@@ -202,6 +220,7 @@ export class QuickPaymentUseCase {
       reference: dto.reference,
       notes: dto.notes,
       confirmOverpayment: dto.confirmOverpayment,
+      adjustInstallmentAmount: dto.adjustInstallmentAmount,
       allocations: [
         {
           ...(dto.type === 'payable'

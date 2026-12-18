@@ -72,11 +72,15 @@ export function NotificationCenter() {
   const organizationId = useAuthStore(
     state => state.user?.currentOrganization?.id
   );
-  const { data: alerts, isLoading } = useDueAlerts(100);
+  const { data: alerts, isLoading, refetch } = useDueAlerts(100);
 
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
-  const [selectedAlert, setSelectedAlert] = useState<DueAlertItem | null>(null);
+  const [selectedNotificationId, setSelectedNotificationId] = useState<
+    string | null
+  >(null);
+  const [selectedAlertFallback, setSelectedAlertFallback] =
+    useState<DueAlertItem | null>(null);
   const [quickPaymentDialogOpen, setQuickPaymentDialogOpen] = useState(false);
   const [overpaymentConfirmOpen, setOverpaymentConfirmOpen] = useState(false);
   const [pendingPaymentData, setPendingPaymentData] =
@@ -105,9 +109,20 @@ export function NotificationCenter() {
       setOverpaymentConfirmOpen(false);
       setPendingPaymentData(null);
       setOverpaymentIssues([]);
-      setSelectedAlert(null);
+      setSelectedNotificationId(null);
+      setSelectedAlertFallback(null);
     },
   });
+
+  const selectedAlert = useMemo(() => {
+    if (!selectedNotificationId) return null;
+
+    return (
+      (alerts || []).find(
+        item => item.notificationId === selectedNotificationId
+      ) ?? selectedAlertFallback
+    );
+  }, [alerts, selectedNotificationId, selectedAlertFallback]);
 
   const visibleAlerts = useMemo(
     () =>
@@ -129,6 +144,7 @@ export function NotificationCenter() {
 
   const handleOpen = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
+    void refetch();
   };
 
   const handleClose = () => {
@@ -140,7 +156,8 @@ export function NotificationCenter() {
   };
 
   const handleOpenQuickPayment = (alert: DueAlertItem) => {
-    setSelectedAlert(alert);
+    setSelectedNotificationId(alert.notificationId);
+    setSelectedAlertFallback(alert);
     setQuickPaymentDialogOpen(true);
   };
 
@@ -453,7 +470,8 @@ export function NotificationCenter() {
           setOverpaymentConfirmOpen(false);
           setPendingPaymentData(null);
           setOverpaymentIssues([]);
-          setSelectedAlert(null);
+          setSelectedNotificationId(null);
+          setSelectedAlertFallback(null);
         }}
       />
 

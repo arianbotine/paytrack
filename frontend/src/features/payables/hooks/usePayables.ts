@@ -209,6 +209,9 @@ export const usePayableInstallmentItemOperations = () => {
       queryClient.invalidateQueries({
         queryKey: ['dashboard'],
       }),
+      queryClient.invalidateQueries({
+        queryKey: ['notifications'],
+      }),
     ]);
   };
 

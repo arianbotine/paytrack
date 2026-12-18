@@ -108,7 +108,12 @@ export default function PayablesScreen() {
       paymentModalConfirmLabel="Registrar Pagamento"
       paymentModalLoading={payMutation.isPending}
       onPaymentModalClose={() => setSelectedPayable(null)}
-      onPaymentModalConfirm={(amount, method, paymentDate) => {
+      onPaymentModalConfirm={(
+        amount,
+        method,
+        paymentDate,
+        adjustInstallmentAmount
+      ) => {
         if (!selectedPayable?.nextInstallmentId) return;
         payMutation.mutate({
           payableId: selectedPayable.id,
@@ -116,6 +121,7 @@ export default function PayablesScreen() {
           amount,
           paymentMethod: method,
           paymentDate,
+          adjustInstallmentAmount,
         });
       }}
       editSheetVisible={!!editingPayable}

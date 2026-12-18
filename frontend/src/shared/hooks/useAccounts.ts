@@ -186,6 +186,7 @@ export const useCreateAccount = (
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.all });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       showNotification(config.messages.createSuccess, 'success');
       onSuccess?.();
     },
@@ -211,6 +212,7 @@ export const useUpdateAccount = (
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.all });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       showNotification(config.messages.updateSuccess, 'success');
       onSuccess?.();
     },
@@ -235,6 +237,7 @@ export const useDeleteAccount = (
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.all });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       showNotification(config.messages.deleteSuccess, 'success');
       onSuccess?.();
     },
@@ -268,6 +271,7 @@ export const useDeleteInstallment = (
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.all });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       showNotification('Parcela excluída com sucesso!', 'success');
       onSuccess?.();
     },
@@ -302,6 +306,7 @@ export const useAppendInstallments = (
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.all });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       showNotification('Parcelas adicionadas com sucesso!', 'success');
       onSuccess?.();
     },
@@ -343,6 +348,7 @@ export const useUpdateInstallment = (
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.all });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       showNotification('Parcela atualizada com sucesso!', 'success');
       onSuccess?.();
     },

@@ -80,6 +80,15 @@ export class CreatePaymentDto {
   @IsBoolean()
   @IsOptional()
   confirmOverpayment?: boolean;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Ajusta o valor total da parcela para quitar com o valor efetivamente pago/recebido',
+  })
+  @IsBoolean()
+  @IsOptional()
+  adjustInstallmentAmount?: boolean;
 }
 
 export class QuickPaymentDto {
@@ -129,6 +138,15 @@ export class QuickPaymentDto {
   @IsBoolean()
   @IsOptional()
   confirmOverpayment?: boolean;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Ajusta o valor total da parcela para quitar com o valor efetivamente pago/recebido',
+  })
+  @IsBoolean()
+  @IsOptional()
+  adjustInstallmentAmount?: boolean;
 }
 
 export class PaymentFilterDto {

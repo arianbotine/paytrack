@@ -2,6 +2,7 @@ import {
   IsOptional,
   IsString,
   IsNumber,
+  IsBoolean,
   IsEnum,
   IsDateString,
   IsArray,
@@ -145,6 +146,15 @@ export class BaseQuickSettlementDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Ajusta o valor total da parcela para quitar com o valor efetivamente pago ou recebido',
+  })
+  @IsOptional()
+  @IsBoolean()
+  adjustInstallmentAmount?: boolean;
 }
 
 export class UpdateInstallmentBffDto {

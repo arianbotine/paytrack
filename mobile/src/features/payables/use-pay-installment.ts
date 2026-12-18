@@ -9,6 +9,7 @@ export interface PayInstallmentInput {
   amount: number;
   paymentMethod: PaymentMethod;
   paymentDate: string;
+  adjustInstallmentAmount?: boolean;
 }
 
 export function usePayInstallment(onSuccess?: () => void) {
@@ -24,10 +25,16 @@ export function usePayInstallment(onSuccess?: () => void) {
       amount,
       paymentMethod,
       paymentDate,
+      adjustInstallmentAmount,
     }: PayInstallmentInput) => {
       const response = await api.post(
         `/payables/${payableId}/installments/${installmentId}/pay`,
-        { amount, paymentMethod, paymentDate }
+        {
+          amount,
+          paymentMethod,
+          paymentDate,
+          ...(adjustInstallmentAmount ? { adjustInstallmentAmount: true } : {}),
+        }
       );
       return response.data;
     },

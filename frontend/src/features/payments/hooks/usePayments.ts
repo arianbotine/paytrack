@@ -155,6 +155,7 @@ export const useCreatePayment = (onSuccess?: () => void) => {
         reference: data.reference || undefined,
         notes: data.notes || undefined,
         confirmOverpayment: data.confirmOverpayment || undefined,
+        adjustInstallmentAmount: data.adjustInstallmentAmount || undefined,
         allocations: [
           {
             amount: data.amount,
@@ -183,12 +184,18 @@ export const useCreatePayment = (onSuccess?: () => void) => {
       onSuccess?.();
     },
     onError: error => {
-      // This error is expected in the overpayment flow and handled by callers via confirmation dialog.
       if (isOverpaymentConfirmationRequiredError(error)) {
         return;
       }
 
-      showNotification('Erro ao registrar pagamento', 'error');
+      const backendMessage = (
+        error as { response?: { data?: { message?: string | string[] } } }
+      )?.response?.data?.message;
+      const message = Array.isArray(backendMessage)
+        ? backendMessage[0]
+        : backendMessage || 'Erro ao registrar pagamento';
+
+      showNotification(message, 'error');
     },
   });
 };

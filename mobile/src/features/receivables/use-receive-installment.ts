@@ -9,6 +9,7 @@ export interface ReceiveInstallmentInput {
   amount: number;
   paymentMethod: PaymentMethod;
   paymentDate: string;
+  adjustInstallmentAmount?: boolean;
 }
 
 export function useReceiveInstallment(onSuccess?: () => void) {
@@ -24,10 +25,16 @@ export function useReceiveInstallment(onSuccess?: () => void) {
       amount,
       paymentMethod,
       paymentDate,
+      adjustInstallmentAmount,
     }: ReceiveInstallmentInput) => {
       const response = await api.post(
         `/receivables/${receivableId}/installments/${installmentId}/receive`,
-        { amount, paymentMethod, paymentDate }
+        {
+          amount,
+          paymentMethod,
+          paymentDate,
+          ...(adjustInstallmentAmount ? { adjustInstallmentAmount: true } : {}),
+        }
       );
       return response.data;
     },
