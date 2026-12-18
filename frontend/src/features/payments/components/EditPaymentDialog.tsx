@@ -15,12 +15,12 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { Close as CloseIcon } from '@mui/icons-material';
+import CloseIcon from '@mui/icons-material/Close';
 import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import dayjs, { Dayjs } from 'dayjs';
+import { format, isValid, parseISO } from 'date-fns';
 import { PAYMENT_METHODS, Payment } from '../types';
 import { useUpdatePayment } from '../hooks/usePayments';
 import { toLocalDatetimeInput } from '../../../shared/utils/dateUtils';
@@ -177,13 +177,15 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
               render={({ field }) => (
                 <DateTimePicker
                   label="Data de Registro *"
-                  value={field.value ? dayjs(field.value) : null}
-                  onChange={(newValue: Dayjs | null) => {
+                  value={field.value ? parseISO(field.value) : null}
+                  onChange={(newValue: Date | null) => {
                     field.onChange(
-                      newValue ? newValue.format('YYYY-MM-DDTHH:mm') : ''
+                      newValue && isValid(newValue)
+                        ? format(newValue, "yyyy-MM-dd'T'HH:mm")
+                        : ''
                     );
                   }}
-                  format="DD/MM/YYYY HH:mm"
+                  format="dd/MM/yyyy HH:mm"
                   ampm={false}
                   slotProps={{
                     textField: {

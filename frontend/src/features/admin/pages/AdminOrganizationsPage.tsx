@@ -22,7 +22,9 @@ import {
   Chip,
   CircularProgress,
 } from '@mui/material';
-import { Add, Edit, Visibility } from '@mui/icons-material';
+import Add from '@mui/icons-material/Add';
+import Edit from '@mui/icons-material/Edit';
+import Visibility from '@mui/icons-material/Visibility';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';

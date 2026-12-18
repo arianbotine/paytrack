@@ -15,10 +15,8 @@ import {
   Alert,
   Box,
 } from '@mui/material';
-import {
-  Warning as WarningIcon,
-  Schedule as ScheduleIcon,
-} from '@mui/icons-material';
+import WarningIcon from '@mui/icons-material/Warning';
+import ScheduleIcon from '@mui/icons-material/Schedule';
 import { motion } from 'framer-motion';
 import { formatLocalDate } from '../../../shared/utils/dateUtils';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';

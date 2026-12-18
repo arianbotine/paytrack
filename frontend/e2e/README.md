@@ -1,6 +1,6 @@
 # Frontend E2E (Playwright)
 
-Suíte E2E híbrida do `frontend/` com dois projetos independentes configurados em `frontend/playwright.config.ts`:
+Suíte E2E híbrida do `frontend/` com dois projetos independentes configurados em `frontend/e2e/playwright.config.ts` (com dependências isoladas em `frontend/e2e/package.json`):
 
 - **`mocked`**: executa apenas o Vite em porta dedicada (`5175`) interceptando chamadas HTTP via `page.route()`. Não exige Docker nem backend rodando.
 - **`full-stack`**: provisiona PostgreSQL efêmero (`postgres:16-alpine` em `tmpfs` via Testcontainers), aplica `prisma migrate deploy`, carrega seed determinístico (`Org Alpha`, `Org Beta`, usuário padrão e admin), sobe o backend NestJS (`3100`) e o Vite (`5174`), e encerra tudo no teardown sem tocar no banco local de desenvolvimento.
@@ -10,6 +10,9 @@ Suíte E2E híbrida do `frontend/` com dois projetos independentes configurados 
 Execute a partir de `frontend/`:
 
 ```bash
+# Instalar dependências isoladas de E2E (necessário uma vez ou após alterações no lockfile de e2e/)
+npm run test:e2e:install
+
 # Suíte completa (mocked + full-stack)
 npm run test:e2e
 

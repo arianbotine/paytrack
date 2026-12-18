@@ -15,17 +15,15 @@ import {
   Paper,
   Grid,
 } from '@mui/material';
-import {
-  ExpandMore as ExpandMoreIcon,
-  Payment as PaymentIcon,
-  Add as AddIcon,
-  CalendarToday as CalendarIcon,
-  Notes as NotesIcon,
-  Receipt as ReceiptIcon,
-  ReceiptLong as ReferenceIcon,
-  TrendingUp as TrendingUpIcon,
-  Person as PersonIcon,
-} from '@mui/icons-material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import PaymentIcon from '@mui/icons-material/Payment';
+import AddIcon from '@mui/icons-material/Add';
+import CalendarIcon from '@mui/icons-material/CalendarToday';
+import NotesIcon from '@mui/icons-material/Notes';
+import ReceiptIcon from '@mui/icons-material/Receipt';
+import ReferenceIcon from '@mui/icons-material/ReceiptLong';
+import TrendingUpIcon from '@mui/icons-material/TrendingUp';
+import PersonIcon from '@mui/icons-material/Person';
 import { formatCurrency } from '../utils/currencyUtils';
 import {
   formatRelativeDatetime,

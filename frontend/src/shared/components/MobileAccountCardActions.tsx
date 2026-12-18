@@ -9,13 +9,11 @@ import {
   Menu,
   MenuItem,
 } from '@mui/material';
-import {
-  Delete as DeleteIcon,
-  Edit as EditIcon,
-  History as HistoryIcon,
-  MoreVert as MoreVertIcon,
-  Payment as PaymentIcon,
-} from '@mui/icons-material';
+import DeleteIcon from '@mui/icons-material/Delete';
+import EditIcon from '@mui/icons-material/Edit';
+import HistoryIcon from '@mui/icons-material/History';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import PaymentIcon from '@mui/icons-material/Payment';
 
 export interface MobileAccountCardActionsProps {
   accountType: 'payable' | 'receivable';

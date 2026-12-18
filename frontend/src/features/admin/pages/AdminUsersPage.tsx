@@ -23,7 +23,9 @@ import {
   MenuItem,
   CircularProgress,
 } from '@mui/material';
-import { Add, Edit, Link as LinkIcon } from '@mui/icons-material';
+import Add from '@mui/icons-material/Add';
+import Edit from '@mui/icons-material/Edit';
+import LinkIcon from '@mui/icons-material/Link';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';

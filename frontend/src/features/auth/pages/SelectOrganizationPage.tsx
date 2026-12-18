@@ -14,7 +14,9 @@ import {
   Alert,
   Button,
 } from '@mui/material';
-import { Business, AdminPanelSettings, Logout } from '@mui/icons-material';
+import Business from '@mui/icons-material/Business';
+import AdminPanelSettings from '@mui/icons-material/AdminPanelSettings';
+import Logout from '@mui/icons-material/Logout';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/lib/stores/authStore';
 

@@ -15,13 +15,11 @@ import {
   Select,
 } from '@mui/material';
 import type { SelectChangeEvent } from '@mui/material';
-import {
-  TrendingUp as TrendingUpIcon,
-  TrendingDown as TrendingDownIcon,
-  CalendarToday as CalendarTodayIcon,
-  Timeline as TimelineIcon,
-  CheckCircle as CheckCircleIcon,
-} from '@mui/icons-material';
+import TrendingUpIcon from '@mui/icons-material/TrendingUp';
+import TrendingDownIcon from '@mui/icons-material/TrendingDown';
+import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
+import TimelineIcon from '@mui/icons-material/Timeline';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { AxiosError } from 'axios';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/lib/stores/authStore';

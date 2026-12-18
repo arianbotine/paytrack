@@ -9,10 +9,8 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from '@mui/material';
-import {
-  AccountBalance as PayableIcon,
-  RequestQuote as ReceivableIcon,
-} from '@mui/icons-material';
+import PayableIcon from '@mui/icons-material/AccountBalance';
+import ReceivableIcon from '@mui/icons-material/RequestQuote';
 
 import { PAYMENT_METHODS } from '../types';
 import { CollapsibleFilterPanel } from '../../../shared/components/CollapsibleFilterPanel';

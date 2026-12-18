@@ -16,12 +16,11 @@ import {
   Switch,
 } from '@mui/material';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
-import dayjs, { Dayjs } from 'dayjs';
-import {
-  ExpandMore as ExpandMoreIcon,
-  EventBusy as EventBusyIcon,
-  CalendarMonth as CalendarMonthIcon,
-} from '@mui/icons-material';
+import { format, isValid, parse } from 'date-fns';
+import { ptBR } from 'date-fns/locale/pt-BR';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import EventBusyIcon from '@mui/icons-material/EventBusy';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CollapsibleFilterPanel } from './CollapsibleFilterPanel';
 import { TagAutocompleteField } from './TagAutocompleteField';
@@ -241,14 +240,18 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
           <Grid item xs={12} md={6}>
             <DatePicker
               label="Mês do próximo vencimento"
-              value={nextDueMonth ? dayjs(nextDueMonth + '-01') : null}
-              onChange={(newValue: Dayjs | null) => {
+              value={
+                nextDueMonth ? parse(nextDueMonth, 'yyyy-MM', new Date()) : null
+              }
+              onChange={(newValue: Date | null) => {
                 onNextDueMonthChange(
-                  newValue ? newValue.format('YYYY-MM') : null
+                  newValue && isValid(newValue)
+                    ? format(newValue, 'yyyy-MM')
+                    : null
                 );
               }}
               views={['year', 'month']}
-              format="MMMM/YYYY"
+              format="MMMM/yyyy"
               slotProps={{
                 textField: {
                   size: 'small',
@@ -435,9 +438,11 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
                 )}
                 {nextDueMonth && (
                   <Chip
-                    label={`Próximo vencimento: ${dayjs(nextDueMonth + '-01')
-                      .format('MMMM [de] YYYY')
-                      .replace(/^\w/, (c: string) => c.toUpperCase())}`}
+                    label={`Próximo vencimento: ${format(
+                      parse(nextDueMonth, 'yyyy-MM', new Date()),
+                      "MMMM 'de' yyyy",
+                      { locale: ptBR }
+                    ).replace(/^\w/, (c: string) => c.toUpperCase())}`}
                     size="small"
                     onDelete={() => onNextDueMonthChange?.(null)}
                     color="primary"

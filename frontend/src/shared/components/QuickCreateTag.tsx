@@ -1,5 +1,5 @@
 import React from 'react';
-import { LocalOffer as TagIcon } from '@mui/icons-material';
+import TagIcon from '@mui/icons-material/LocalOffer';
 import { QuickCreateColoredEntity } from './QuickCreateColoredEntity';
 
 interface QuickCreateTagProps {

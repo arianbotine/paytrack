@@ -1,10 +1,8 @@
 import React from 'react';
 import { Box, IconButton, Tooltip } from '@mui/material';
-import {
-  Delete as DeleteIcon,
-  Refresh as RefreshIcon,
-  ContentCopy as ContentCopyIcon,
-} from '@mui/icons-material';
+import DeleteIcon from '@mui/icons-material/Delete';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 
 interface BatchAccountActionsProps {
   accountId: string;

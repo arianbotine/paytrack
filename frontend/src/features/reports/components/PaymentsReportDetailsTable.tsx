@@ -12,11 +12,9 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import {
-  AccountBalance as ReceivableIcon,
-  Payment as PayableIcon,
-  SwapHoriz as MixedIcon,
-} from '@mui/icons-material';
+import ReceivableIcon from '@mui/icons-material/AccountBalance';
+import PayableIcon from '@mui/icons-material/Payment';
+import MixedIcon from '@mui/icons-material/SwapHoriz';
 import { TableSkeleton, EmptyState } from '../../../shared/components';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
 import { formatLocalDate } from '../../../shared/utils/dateUtils';

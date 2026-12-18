@@ -18,7 +18,8 @@ import {
   Typography,
   Box,
 } from '@mui/material';
-import { Business, SwapHoriz } from '@mui/icons-material';
+import Business from '@mui/icons-material/Business';
+import SwapHoriz from '@mui/icons-material/SwapHoriz';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useQueryClient } from '@tanstack/react-query';

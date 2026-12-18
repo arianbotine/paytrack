@@ -8,7 +8,8 @@ import {
   Fade,
   useTheme,
 } from '@mui/material';
-import { Coffee, Cloud } from '@mui/icons-material';
+import Coffee from '@mui/icons-material/Coffee';
+import Cloud from '@mui/icons-material/Cloud';
 import { useUIStore } from '../../lib/stores/uiStore';
 
 const MESSAGES = [

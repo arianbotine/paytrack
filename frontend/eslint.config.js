@@ -15,6 +15,7 @@ export default defineConfig(
       'test-results',
       'e2e/.auth',
       'e2e/.runtime-state',
+      'e2e/node_modules',
     ],
   },
   {
@@ -40,6 +41,23 @@ export default defineConfig(
         { argsIgnorePattern: '^_' },
       ],
       '@typescript-eslint/no-explicit-any': 'off',
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@mui/icons-material',
+              message:
+                'Use subpath imports (ex.: @mui/icons-material/Edit) em vez de barrel import.',
+            },
+            {
+              name: '@mui/x-date-pickers',
+              message:
+                'Use subpath imports (ex.: @mui/x-date-pickers/DatePicker) em vez de barrel import.',
+            },
+          ],
+        },
+      ],
       'prettier/prettier': [
         'error',
         {
@@ -54,7 +72,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['playwright.config.ts', 'e2e/**/*.ts'],
+    files: ['e2e/**/*.ts'],
     languageOptions: {
       globals: {
         ...globals.browser,

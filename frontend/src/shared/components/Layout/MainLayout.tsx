@@ -24,29 +24,27 @@ import {
   BottomNavigation,
   BottomNavigationAction,
 } from '@mui/material';
-import {
-  Menu as MenuIcon,
-  Dashboard as DashboardIcon,
-  Assessment as AssessmentIcon,
-  Receipt as ReceivablesIcon,
-  Payment as PayablesIcon,
-  AccountBalance as PaymentsIcon,
-  CloudUpload as CloudUploadIcon,
-  People as DebtorsIcon,
-  Business as VendorsIcon,
-  Category as CategoriesIcon,
-  LocalOffer as TagsIcon,
-  Person as UsersIcon,
-  Logout as LogoutIcon,
-  ChevronLeft as ChevronLeftIcon,
-  DarkMode as DarkModeIcon,
-  LightMode as LightModeIcon,
-  AdminPanelSettings as AdminIcon,
-  Business as BusinessIcon,
-  Lock as LockIcon,
-  Settings as SettingsIcon,
-  MoreHoriz as MoreIcon,
-} from '@mui/icons-material';
+import MenuIcon from '@mui/icons-material/Menu';
+import DashboardIcon from '@mui/icons-material/Dashboard';
+import AssessmentIcon from '@mui/icons-material/Assessment';
+import ReceivablesIcon from '@mui/icons-material/Receipt';
+import PayablesIcon from '@mui/icons-material/Payment';
+import PaymentsIcon from '@mui/icons-material/AccountBalance';
+import CloudUploadIcon from '@mui/icons-material/CloudUpload';
+import DebtorsIcon from '@mui/icons-material/People';
+import VendorsIcon from '@mui/icons-material/Business';
+import CategoriesIcon from '@mui/icons-material/Category';
+import TagsIcon from '@mui/icons-material/LocalOffer';
+import UsersIcon from '@mui/icons-material/Person';
+import LogoutIcon from '@mui/icons-material/Logout';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import DarkModeIcon from '@mui/icons-material/DarkMode';
+import LightModeIcon from '@mui/icons-material/LightMode';
+import AdminIcon from '@mui/icons-material/AdminPanelSettings';
+import BusinessIcon from '@mui/icons-material/Business';
+import LockIcon from '@mui/icons-material/Lock';
+import SettingsIcon from '@mui/icons-material/Settings';
+import MoreIcon from '@mui/icons-material/MoreHoriz';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useUIStore } from '@/lib/stores/uiStore';
 import { api } from '@/lib/api';

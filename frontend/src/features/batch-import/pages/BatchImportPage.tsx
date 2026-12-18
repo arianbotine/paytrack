@@ -13,11 +13,9 @@ import {
   Fade,
   Zoom,
 } from '@mui/material';
-import {
-  Add as AddIcon,
-  PlayArrow as PlayArrowIcon,
-  Delete as DeleteAllIcon,
-} from '@mui/icons-material';
+import AddIcon from '@mui/icons-material/Add';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
+import DeleteAllIcon from '@mui/icons-material/Delete';
 import { AnimatePresence } from 'framer-motion';
 import { v4 as uuidv4 } from 'uuid';
 import { PageHeader } from '../../../shared/components/PageHeader';

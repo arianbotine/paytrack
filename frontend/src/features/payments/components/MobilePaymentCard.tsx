@@ -15,18 +15,16 @@ import {
   Typography,
   Button,
 } from '@mui/material';
-import {
-  AccountBalance as PayableIcon,
-  RequestQuote as ReceivableIcon,
-  MoreVert as MoreVertIcon,
-  Edit as EditIcon,
-  Delete as DeleteIcon,
-  Receipt as ReceiptIcon,
-  ReceiptLong as ReferenceIcon,
-  Notes as NotesIcon,
-  KeyboardArrowDown as ExpandMoreIcon,
-  KeyboardArrowUp as ExpandLessIcon,
-} from '@mui/icons-material';
+import PayableIcon from '@mui/icons-material/AccountBalance';
+import ReceivableIcon from '@mui/icons-material/RequestQuote';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import EditIcon from '@mui/icons-material/Edit';
+import DeleteIcon from '@mui/icons-material/Delete';
+import ReceiptIcon from '@mui/icons-material/Receipt';
+import ReferenceIcon from '@mui/icons-material/ReceiptLong';
+import NotesIcon from '@mui/icons-material/Notes';
+import ExpandMoreIcon from '@mui/icons-material/KeyboardArrowDown';
+import ExpandLessIcon from '@mui/icons-material/KeyboardArrowUp';
 import {
   formatLocalDatetime,
   formatRelativeDatetime,

@@ -11,15 +11,13 @@ import {
   MenuItem,
   Typography,
 } from '@mui/material';
-import {
-  Comment as CommentIcon,
-  Delete as DeleteIcon,
-  EditNote as EditNoteIcon,
-  History as HistoryIcon,
-  ListAlt as ListAltIcon,
-  MoreVert as MoreVertIcon,
-  Payment as PaymentIcon,
-} from '@mui/icons-material';
+import CommentIcon from '@mui/icons-material/Comment';
+import DeleteIcon from '@mui/icons-material/Delete';
+import EditNoteIcon from '@mui/icons-material/EditNote';
+import HistoryIcon from '@mui/icons-material/History';
+import ListAltIcon from '@mui/icons-material/ListAlt';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import PaymentIcon from '@mui/icons-material/Payment';
 import { StatusChip } from './StatusChip';
 import { formatLocalDate } from '../utils/dateUtils';
 import { formatCurrency } from '../utils/currencyUtils';

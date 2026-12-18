@@ -1,5 +1,5 @@
 import { Box, Typography, Button } from '@mui/material';
-import { Add as AddIcon } from '@mui/icons-material';
+import AddIcon from '@mui/icons-material/Add';
 
 interface PageHeaderAction {
   label: string;

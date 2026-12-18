@@ -53,7 +53,7 @@ export default defineConfig({
             },
             {
               name: 'vendor-react',
-              test: /[\\/]node_modules[\\/](react|react-dom|react-router-dom)[\\/]/,
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
               priority: 20,
             },
             {
@@ -73,7 +73,7 @@ export default defineConfig({
             },
             {
               name: 'vendor-date',
-              test: /[\\/]node_modules[\\/](date-fns|dayjs)[\\/]/,
+              test: /[\\/]node_modules[\\/]date-fns[\\/]/,
               priority: 20,
             },
           ],

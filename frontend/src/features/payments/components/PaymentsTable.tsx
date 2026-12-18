@@ -19,17 +19,15 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import {
-  Delete as DeleteIcon,
-  Edit as EditIcon,
-  AccountBalance as PayableIcon,
-  RequestQuote as ReceivableIcon,
-  KeyboardArrowDown as ExpandMoreIcon,
-  KeyboardArrowUp as ExpandLessIcon,
-  Receipt as ReceiptIcon,
-  ReceiptLong as ReferenceIcon,
-  Notes as NotesIcon,
-} from '@mui/icons-material';
+import DeleteIcon from '@mui/icons-material/Delete';
+import EditIcon from '@mui/icons-material/Edit';
+import PayableIcon from '@mui/icons-material/AccountBalance';
+import ReceivableIcon from '@mui/icons-material/RequestQuote';
+import ExpandMoreIcon from '@mui/icons-material/KeyboardArrowDown';
+import ExpandLessIcon from '@mui/icons-material/KeyboardArrowUp';
+import ReceiptIcon from '@mui/icons-material/Receipt';
+import ReferenceIcon from '@mui/icons-material/ReceiptLong';
+import NotesIcon from '@mui/icons-material/Notes';
 import { motion, AnimatePresence } from 'framer-motion';
 import { TableSkeleton, EmptyState } from '../../../shared/components';
 import {

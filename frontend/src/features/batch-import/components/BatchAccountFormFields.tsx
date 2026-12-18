@@ -16,13 +16,11 @@ import {
   CircularProgress,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import {
-  ExpandMore as ExpandMoreIcon,
-  Add as AddIcon,
-  ContentCopy as ContentCopyIcon,
-  Check as CheckIcon,
-  SwapHoriz as SwapHorizIcon,
-} from '@mui/icons-material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import AddIcon from '@mui/icons-material/Add';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import CheckIcon from '@mui/icons-material/Check';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import { CurrencyField } from '../../../shared/components/CurrencyField';
 import { BatchAccount, AccountType } from '../types';
 import type { Vendor, Category, Tag } from '../../payables/types';

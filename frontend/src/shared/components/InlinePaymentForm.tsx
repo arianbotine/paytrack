@@ -17,11 +17,9 @@ import {
   Box,
   FormHelperText,
 } from '@mui/material';
-import {
-  ExpandMore as ExpandMoreIcon,
-  Payment as PaymentIcon,
-  CheckCircle as CheckCircleIcon,
-} from '@mui/icons-material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import PaymentIcon from '@mui/icons-material/Payment';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import {
   Controller,
   Control,

@@ -20,16 +20,14 @@ import {
   FormControl,
   Chip,
 } from '@mui/material';
-import {
-  Menu as MenuIcon,
-  Dashboard as DashboardIcon,
-  Business as BusinessIcon,
-  People as PeopleIcon,
-  ToggleOn as ToggleOnIcon,
-  ExitToApp as ExitToAppIcon,
-  Home as HomeIcon,
-  Lock as LockIcon,
-} from '@mui/icons-material';
+import MenuIcon from '@mui/icons-material/Menu';
+import DashboardIcon from '@mui/icons-material/Dashboard';
+import BusinessIcon from '@mui/icons-material/Business';
+import PeopleIcon from '@mui/icons-material/People';
+import ToggleOnIcon from '@mui/icons-material/ToggleOn';
+import ExitToAppIcon from '@mui/icons-material/ExitToApp';
+import HomeIcon from '@mui/icons-material/Home';
+import LockIcon from '@mui/icons-material/Lock';
 import { useAuthStore } from '../../../lib/stores/authStore';
 import { api } from '../../../lib/api';
 

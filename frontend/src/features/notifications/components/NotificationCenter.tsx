@@ -16,11 +16,9 @@ import {
   Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
-import {
-  Notifications as NotificationsIcon,
-  Payments as PayableIcon,
-  RequestQuote as ReceivableIcon,
-} from '@mui/icons-material';
+import NotificationsIcon from '@mui/icons-material/Notifications';
+import PayableIcon from '@mui/icons-material/Payments';
+import ReceivableIcon from '@mui/icons-material/RequestQuote';
 import { useNavigate } from 'react-router-dom';
 import { formatLocalDate } from '@/shared/utils/dateUtils';
 import { formatCurrency } from '@/shared/utils/currencyUtils';

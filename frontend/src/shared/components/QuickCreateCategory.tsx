@@ -1,5 +1,5 @@
 import React from 'react';
-import { Add as AddIcon } from '@mui/icons-material';
+import AddIcon from '@mui/icons-material/Add';
 import { QuickCreateColoredEntity } from './QuickCreateColoredEntity';
 
 interface QuickCreateCategoryProps {

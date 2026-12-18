@@ -8,7 +8,8 @@ export const E2E_PORTS = {
 } as const;
 
 export default defineConfig({
-  testDir: './e2e',
+  testDir: '.',
+  outputDir: '../test-results',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
@@ -17,7 +18,10 @@ export default defineConfig({
   expect: {
     timeout: 10_000,
   },
-  reporter: [['html', { open: 'never' }], ['list']],
+  reporter: [
+    ['html', { open: 'never', outputFolder: '../playwright-report' }],
+    ['list'],
+  ],
   use: {
     ...devices['Desktop Chrome'],
     trace: 'on-first-retry',
@@ -28,7 +32,7 @@ export default defineConfig({
   projects: [
     {
       name: 'mocked',
-      testDir: './e2e/specs/mocked',
+      testDir: './specs/mocked',
       dependencies: ['mocked-setup'],
       use: {
         ...devices['Desktop Chrome'],
@@ -37,7 +41,7 @@ export default defineConfig({
     },
     {
       name: 'full-stack',
-      testDir: './e2e/specs/full-stack',
+      testDir: './specs/full-stack',
       dependencies: ['full-stack-setup'],
       fullyParallel: false,
       use: {
@@ -47,25 +51,25 @@ export default defineConfig({
     },
     {
       name: 'mocked-setup',
-      testDir: './e2e/runtime',
+      testDir: './runtime',
       testMatch: /mocked\.setup\.ts/,
       teardown: 'mocked-teardown',
     },
     {
       name: 'mocked-teardown',
-      testDir: './e2e/runtime',
+      testDir: './runtime',
       testMatch: /mocked\.teardown\.ts/,
     },
     {
       name: 'full-stack-setup',
-      testDir: './e2e/runtime',
+      testDir: './runtime',
       testMatch: /full-stack\.setup\.ts/,
       teardown: 'full-stack-teardown',
       timeout: 180_000,
     },
     {
       name: 'full-stack-teardown',
-      testDir: './e2e/runtime',
+      testDir: './runtime',
       testMatch: /full-stack\.teardown\.ts/,
       timeout: 60_000,
     },

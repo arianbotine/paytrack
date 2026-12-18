@@ -7,12 +7,10 @@ import {
   CardContent,
   CardActionArea,
 } from '@mui/material';
-import {
-  Business,
-  People,
-  AdminPanelSettings,
-  ToggleOn,
-} from '@mui/icons-material';
+import Business from '@mui/icons-material/Business';
+import People from '@mui/icons-material/People';
+import AdminPanelSettings from '@mui/icons-material/AdminPanelSettings';
+import ToggleOn from '@mui/icons-material/ToggleOn';
 import { useNavigate } from 'react-router-dom';
 
 export function AdminDashboardPage() {

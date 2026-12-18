@@ -8,10 +8,8 @@ import {
   alpha,
 } from '@mui/material';
 import { motion } from 'framer-motion';
-import {
-  TrendingUp as TrendingUpIcon,
-  TrendingDown as TrendingDownIcon,
-} from '@mui/icons-material';
+import TrendingUpIcon from '@mui/icons-material/TrendingUp';
+import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 
 interface BalanceCardProps {
   toReceive: number;

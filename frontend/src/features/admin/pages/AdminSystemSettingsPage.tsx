@@ -1,5 +1,5 @@
 import { Alert, Box, Card, CardContent, Typography } from '@mui/material';
-import { ToggleOn as ToggleOnIcon } from '@mui/icons-material';
+import ToggleOnIcon from '@mui/icons-material/ToggleOn';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { EmptyState } from '@/shared/components/EmptyState';

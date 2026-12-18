@@ -17,12 +17,10 @@ import {
   Divider,
   Avatar,
 } from '@mui/material';
-import {
-  Visibility,
-  VisibilityOff,
-  Login as LoginIcon,
-  PersonOutline,
-} from '@mui/icons-material';
+import Visibility from '@mui/icons-material/Visibility';
+import VisibilityOff from '@mui/icons-material/VisibilityOff';
+import LoginIcon from '@mui/icons-material/Login';
+import PersonOutline from '@mui/icons-material/PersonOutline';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/lib/stores/authStore';
 import {

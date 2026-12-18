@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react';
 import { Box, Typography, Button, alpha } from '@mui/material';
-import {
-  Inbox as InboxIcon,
-  SearchOff as SearchOffIcon,
-  Error as ErrorIcon,
-  CloudOff as CloudOffIcon,
-  Add as AddIcon,
-  Refresh as RefreshIcon,
-} from '@mui/icons-material';
+import InboxIcon from '@mui/icons-material/Inbox';
+import SearchOffIcon from '@mui/icons-material/SearchOff';
+import ErrorIcon from '@mui/icons-material/Error';
+import CloudOffIcon from '@mui/icons-material/CloudOff';
+import AddIcon from '@mui/icons-material/Add';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import { motion, useReducedMotion } from 'framer-motion';
 
 type EmptyStateVariant = 'empty' | 'no-results' | 'error' | 'offline';

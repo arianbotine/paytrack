@@ -18,12 +18,10 @@ import {
   OutlinedInput,
   Tooltip,
 } from '@mui/material';
-import {
-  Payment as PaymentIcon,
-  ExpandMore as ExpandMoreIcon,
-  CheckCircle as CheckCircleIcon,
-  ErrorOutline as AutoFilledMethodIcon,
-} from '@mui/icons-material';
+import PaymentIcon from '@mui/icons-material/Payment';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import AutoFilledMethodIcon from '@mui/icons-material/ErrorOutline';
 import { BatchAccount } from '../types';
 import { PAYMENT_METHODS } from '../../payments/types';
 import { getNowLocalDatetimeInput } from '../../../shared/utils/dateUtils';

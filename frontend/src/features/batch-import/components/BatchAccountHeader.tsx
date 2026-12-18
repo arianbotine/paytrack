@@ -5,10 +5,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import {
-  CheckCircle as CheckCircleIcon,
-  ErrorOutline as ErrorOutlineIcon,
-} from '@mui/icons-material';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 
 interface BatchAccountHeaderProps {
   index: number;

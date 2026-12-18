@@ -26,14 +26,12 @@ import {
   FormHelperText,
   IconButton,
 } from '@mui/material';
-import {
-  RequestQuote as ReceivableIcon,
-  AccountBalance as PayableIcon,
-  Event as EventIcon,
-  AttachMoney as MoneyIcon,
-  LocalOffer as TagIcon,
-  Close as CloseIcon,
-} from '@mui/icons-material';
+import ReceivableIcon from '@mui/icons-material/RequestQuote';
+import PayableIcon from '@mui/icons-material/AccountBalance';
+import EventIcon from '@mui/icons-material/Event';
+import MoneyIcon from '@mui/icons-material/AttachMoney';
+import TagIcon from '@mui/icons-material/LocalOffer';
+import CloseIcon from '@mui/icons-material/Close';
 import { CurrencyField } from '../../../shared/components';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
