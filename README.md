@@ -372,22 +372,23 @@ make studio
 make down
 ```
 
-## 🔐 Login Social com Google
+## 🔐 Login Social com Google (Google Identity Services)
 
-O PayTrack suporta login via conta Google. O fluxo usa [better-auth](https://better-auth.com) como handler OAuth no backend e mantém o sistema JWT existente intacto.
+O PayTrack suporta login federado com conta Google usando **Google Identity Services (GIS)** em modo popup no frontend e validação criptográfica de ID Token com `google-auth-library` no backend, mantendo o sistema JWT da aplicação intacto.
 
 ### Como funciona
 
 ```
-[Usuário clica "Entrar com Google"]
-  → Redirect para Google OAuth
-    → Callback em /api/auth-social/callback/google (better-auth)
-      → Frontend chama POST /api/auth/google/token
-        → JWT da aplicação gerado
-          → Dashboard ou Seleção de Organização
+[Usuário clica no botão oficial "Entrar com Google"]
+  → Popup oficial do Google Identity Services (GIS)
+    → Frontend envia { idToken } para POST /api/auth/google
+      → Backend valida assinatura, iss, aud, exp e email_verified via google-auth-library
+        → Busca por (GOOGLE, sub), unifica por e-mail verificado ou provisiona nova conta
+          → JWT da aplicação + cookie refreshToken httpOnly gerados
+            → Dashboard ou Seleção de Organização
 ```
 
-Usuários com conta cadastrada por e-mail/senha continuam funcionando normalmente. Se um usuário com Google usar o mesmo e-mail de uma conta já existente, as duas formas de login ficam vinculadas automaticamente.
+Usuários com conta cadastrada por e-mail/senha continuam funcionando normalmente. Se um usuário autenticar com Google usando o mesmo e-mail verificado de uma conta existente, a identidade Google é vinculada automaticamente em `user_identities` preservando a senha local.
 
 ### Passo 1 — Criar credenciais no Google Cloud Console
 
@@ -396,82 +397,67 @@ Usuários com conta cadastrada por e-mail/senha continuam funcionando normalment
 3. No menu lateral: **APIs e serviços → Credenciais**
 4. Clique em **Criar credenciais → ID do cliente OAuth**
 5. Tipo de aplicativo: **Aplicativo da Web**
-6. Em **URIs de redirecionamento autorizados**, adicione:
+6. Em **Origens JavaScript autorizadas** (*Authorized JavaScript origins*), adicione as origens do frontend:
 
-   | Ambiente        | URI                                                       |
-   | --------------- | --------------------------------------------------------- |
-   | Desenvolvimento | `http://localhost:3000/api/auth-social/callback/google`   |
-   | Produção        | `https://seu-dominio.com/api/auth-social/callback/google` |
+   | Ambiente        | Origem JavaScript autorizada      |
+   | --------------- | --------------------------------- |
+   | Desenvolvimento | `http://localhost:5173`           |
+   | Produção        | `https://seu-frontend.vercel.app` |
 
-7. Clique em **Criar** e copie o **Client ID** e o **Client Secret**
+7. Clique em **Criar** e copie o **Client ID** (o fluxo GIS com ID Token não utiliza Client Secret no backend).
 
 > **Tela de consentimento OAuth**: se solicitado, configure a tela de consentimento com o nome do app, e-mail de suporte e logo. Para testes, o status "Teste" é suficiente.
 
 ### Passo 2 — Configurar as variáveis de ambiente
 
-Edite `backend/.env` e adicione as variáveis abaixo (ou descomente se já existirem):
+No `backend/.env`:
 
 ```env
-# URL base da API (usada pelo better-auth para montar o redirect URI)
-API_URL=http://localhost:3000
-
-# Credenciais do Google OAuth 2.0
 GOOGLE_CLIENT_ID=seu-client-id.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=seu-client-secret
-
-# Segredo do better-auth (mínimo 32 caracteres — gere com o comando abaixo)
-BETTER_AUTH_SECRET=cole-aqui-o-segredo-gerado
 ```
 
-Para gerar um `BETTER_AUTH_SECRET` seguro:
+No `frontend/.env`:
 
-```bash
-openssl rand -base64 32
+```env
+VITE_GOOGLE_CLIENT_ID=seu-client-id.apps.googleusercontent.com
 ```
 
-### Passo 3 — Reiniciar o backend
+### Passo 3 — Reiniciar a aplicação
 
 ```bash
 make restart
 ```
 
-Ao iniciar, o backend exibirá um aviso caso as credenciais não estejam configuradas:
+Quando `VITE_GOOGLE_CLIENT_ID` estiver configurado, o botão oficial do Google será exibido nas telas de login e cadastro. Caso a variável não esteja definida (ex.: ambientes locais sem Google configurado), o botão é ocultado sem afetar o login por e-mail e senha.
 
-```
-WARN [Better Auth]: Social provider google is missing clientId or clientSecret
-```
+### Variáveis de ambiente do Google GIS
 
-Com as credenciais corretas, o aviso desaparece e o botão **Entrar com Google** na tela de login estará funcional.
-
-### Variáveis de ambiente do Google OAuth
-
-| Variável               | Descrição                                               | Onde obter                      |
-| ---------------------- | ------------------------------------------------------- | ------------------------------- |
-| `API_URL`              | URL base do backend (define o redirect URI OAuth)       | `http://localhost:3000` (local) |
-| `GOOGLE_CLIENT_ID`     | Client ID do OAuth 2.0                                  | Google Cloud Console            |
-| `GOOGLE_CLIENT_SECRET` | Client Secret do OAuth 2.0                              | Google Cloud Console            |
-| `BETTER_AUTH_SECRET`   | Chave de assinatura das sessões better-auth (≥32 chars) | `openssl rand -base64 32`       |
+| Variável                | Onde configurar | Descrição                                        | Onde obter           |
+| ----------------------- | --------------- | ------------------------------------------------ | -------------------- |
+| `GOOGLE_CLIENT_ID`      | Backend         | Client ID OAuth 2.0 usado como `aud` na validação | Google Cloud Console |
+| `VITE_GOOGLE_CLIENT_ID` | Frontend        | Mesmo Client ID OAuth 2.0 para renderizar o GIS  | Google Cloud Console |
 
 ### Comportamento com novos usuários
 
-| Situação                                  | Comportamento                                                                                                                             |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| E-mail **não existe** no sistema          | Conta criada automaticamente sem senha e sem organização. Um administrador precisa associar o usuário a uma organização via painel admin. |
-| E-mail **já existe** (conta e-mail/senha) | As duas formas de login ficam vinculadas. O usuário pode entrar tanto por e-mail/senha quanto por Google.                                 |
+| Situação                                  | Comportamento                                                                                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| E-mail **não existe** no sistema          | Conta criada automaticamente sem senha e sem organização, com vínculo em `user_identities`. O usuário pode ingressar via código de convite. |
+| E-mail **já existe** (conta e-mail/senha) | A identidade Google é vinculada automaticamente preservando a senha local. O usuário pode entrar por e-mail/senha ou pelo Google.           |
 
 ### Configuração para produção
 
-Em produção, ajuste as variáveis no ambiente de deploy:
+Em produção, configure o mesmo Client ID no backend e no frontend:
 
 ```env
-API_URL=https://seu-dominio.com
+# Backend (Render)
 GOOGLE_CLIENT_ID=seu-client-id-de-producao.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=seu-client-secret-de-producao
-BETTER_AUTH_SECRET=segredo-longo-e-aleatorio-de-producao
+
+# Frontend (Vercel)
+VITE_GOOGLE_CLIENT_ID=seu-client-id-de-producao.apps.googleusercontent.com
 ```
 
-E adicione o URI de produção na lista de redirecionamentos autorizados no Google Cloud Console:
+E certifique-se de que a origem do frontend de produção esteja cadastrada em **Origens JavaScript autorizadas** (*Authorized JavaScript origins*) no Google Cloud Console:
 
 ```
-https://seu-dominio.com/api/auth-social/callback/google
+https://seu-frontend.vercel.app
 ```

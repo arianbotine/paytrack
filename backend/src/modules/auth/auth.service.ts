@@ -326,47 +326,10 @@ export class AuthService {
     };
   }
 
-  /**
-   * Autentica um usuário pelo e-mail após validação OAuth via better-auth.
-   * Provisiona automaticamente uma conta ativa sem organizações quando o e-mail é inédito,
-   * mantendo o bloqueio de contas existentes inativadas.
-   */
-  async loginWithGoogle(
-    email: string,
-    name?: string | null
+  async createSessionForUser(
+    user: UserWithActiveOrganizations
   ): Promise<AuthResponseDto> {
-    const normalizedEmail = email.trim().toLowerCase();
-    const user =
-      await this.usersRepository.findByEmailWithActiveOrganizations(
-        normalizedEmail
-      );
-
-    if (user) {
-      if (!user.isActive) {
-        throw new UnauthorizedException('Usuário não encontrado ou inativo');
-      }
-      return this.buildAuthSessionResponse(user);
-    }
-
-    const trimmedName = name?.trim();
-    const fallbackName = normalizedEmail.split('@')[0] || 'Usuário';
-    const resolvedName = (
-      trimmedName && trimmedName.length > 0 ? trimmedName : fallbackName
-    ).slice(0, 100);
-
-    const createdUser = await this.usersRepository.create({
-      email: normalizedEmail,
-      name: resolvedName,
-      password: null,
-      isActive: true,
-      isSystemAdmin: false,
-    });
-
-    return this.buildAuthSessionResponse({
-      ...createdUser,
-      password: null,
-      organizations: [],
-    });
+    return this.buildAuthSessionResponse(user);
   }
 
   private async buildAuthSessionResponse(

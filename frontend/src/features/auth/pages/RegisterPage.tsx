@@ -23,6 +23,10 @@ import PersonAddAlt1 from '@mui/icons-material/PersonAddAlt1';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { saveLastUser } from '@/lib/lastUserStorage';
+import {
+  GoogleSignInButton,
+  isGoogleAuthConfigured,
+} from '../components/GoogleSignInButton';
 
 const registerSchema = z
   .object({
@@ -88,16 +92,6 @@ export function RegisterPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleGoogleContinue = () => {
-    setGoogleLoading(true);
-    setError('');
-    const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-    const callbackURL = encodeURIComponent(
-      `${window.location.origin}/auth/google/callback`
-    );
-    window.location.href = `${API_URL}/api/auth-social/initiate?provider=google&callbackURL=${callbackURL}`;
   };
 
   return (
@@ -232,33 +226,22 @@ export function RegisterPage() {
             </Button>
           </form>
 
-          <Divider sx={{ my: 2 }}>
-            <Typography variant="body2" color="text.secondary">
-              ou
-            </Typography>
-          </Divider>
+          {isGoogleAuthConfigured && (
+            <>
+              <Divider sx={{ my: 2 }}>
+                <Typography variant="body2" color="text.secondary">
+                  ou
+                </Typography>
+              </Divider>
 
-          <Button
-            fullWidth
-            variant="outlined"
-            size="large"
-            disabled={loading || googleLoading}
-            onClick={handleGoogleContinue}
-            startIcon={
-              googleLoading ? (
-                <CircularProgress size={20} color="inherit" />
-              ) : (
-                <Box
-                  component="img"
-                  src="https://www.google.com/favicon.ico"
-                  alt="Google"
-                  sx={{ width: 20, height: 20 }}
-                />
-              )
-            }
-          >
-            {googleLoading ? 'Redirecionando...' : 'Continuar com Google'}
-          </Button>
+              <GoogleSignInButton
+                text="continue_with"
+                disabled={loading}
+                onError={setError}
+                onLoadingChange={setGoogleLoading}
+              />
+            </>
+          )}
 
           <Box sx={{ textAlign: 'center', mt: 3 }}>
             <Typography variant="body2" color="text.secondary">

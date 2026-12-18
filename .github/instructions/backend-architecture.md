@@ -4,7 +4,7 @@
 
 - Framework: NestJS 11 with TypeScript (`strict: true`) and Prisma ORM (PostgreSQL).
 - Structure:
-  - `backend/src/infrastructure/database/`: camada centralizada de acesso a dados (`PrismaService`, `TransactionManager`, tipos opacos de transação, `better-auth-database.adapter.ts` e os 15 entity repositories).
+  - `backend/src/infrastructure/database/`: camada centralizada de acesso a dados (`PrismaService`, `TransactionManager`, tipos opacos de transação e os entity repositories).
   - `backend/src/modules/{feature}/`: módulos de negócio e módulos analíticos.
   - `backend/src/shared/`: utilitários, decorators, guards, interceptors, validators e constantes compartilhadas.
 - Main entry: `main.ts` configura prefixo `/api`, CORS, cookies e pipes globais.
@@ -17,11 +17,10 @@ Todos os entity repositories vivem em `backend/src/infrastructure/database/repos
 
 ```text
 backend/src/infrastructure/database/
-├── database.module.ts                  # Módulo global que exporta PrismaService, TransactionManager e os 15 repositories
-├── index.ts                            # Barrel público (não re-exporta better-auth-database.adapter.ts)
+├── database.module.ts                  # Módulo global que exporta PrismaService, TransactionManager e os repositories
+├── index.ts                            # Barrel público
 ├── prisma.service.ts                   # Conexão e pool Prisma
 ├── transaction.manager.ts              # Coordenação transacional (TransactionManager + resolveDbClient interno)
-├── better-auth-database.adapter.ts     # Adaptador Prisma e sincronização de usuários para o better-auth
 ├── types/
 │   ├── index.ts
 │   ├── transaction.types.ts            # Tipo opaco TransactionContext e TransactionOptions
@@ -30,7 +29,9 @@ backend/src/infrastructure/database/
     ├── index.ts
     ├── base-tenant.repository.ts       # Base CRUD multi-tenant + PrismaErrorHandler
     ├── organizations.repository.ts
+    ├── organization-invite-codes.repository.ts
     ├── users.repository.ts
+    ├── user-identities.repository.ts
     ├── user-organizations.repository.ts
     ├── system-settings.repository.ts
     ├── customers.repository.ts
@@ -52,7 +53,6 @@ backend/src/infrastructure/database/
 - **Coordenação transacional opaca:** fluxos multi-entidade usam `TransactionManager.run(async tx => ...)` e passam `tx: TransactionContext` aos repositories. Internamente, os repositories resolvem o cliente executável via `resolveDbClient(this.prisma, tx)`.
 - **Tabelas de junção de tags:** as 5 tabelas `*_tags` são encapsuladas como métodos semânticos (`attachTags`, `replaceTags`) nos repositories das entidades donas.
 - **Tratamento de erros Prisma:** erros de persistência (`PrismaErrorHandler`, códigos como `P2002`, `P2003`, `P2025`) são interceptados e traduzidos para exceções HTTP em português dentro dos repositories.
-- **Integração `better-auth`:** `modules/auth/better-auth.config.ts` delega a criação do adaptador Prisma e o hook de sincronização de `users` para `infrastructure/database/better-auth-database.adapter.ts`.
 
 ### Read-Repositories Analíticos (`dashboard` e `reports`)
 
@@ -119,7 +119,7 @@ async findAll(@CurrentUser('organizationId') organizationId: string) {
 
 ### Authentication & Authorization
 
-- JWT com refresh via `@nestjs/jwt` e OAuth social via `better-auth`.
+- JWT com refresh via `@nestjs/jwt` e autenticação federada via `FederatedAuthService` + adaptadores isolados por provedor (ex.: `GoogleIdentityAdapter` com `google-auth-library`).
 - `@Public()` dispensa autenticação, `@Roles()` restringe por papel.
 - Papéis: `OWNER`, `ADMIN`, `ACCOUNTANT`, `VIEWER`.
 

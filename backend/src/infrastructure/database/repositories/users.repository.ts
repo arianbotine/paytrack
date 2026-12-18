@@ -16,7 +16,7 @@ const USER_PUBLIC_SELECT = {
   updatedAt: true,
 } as const;
 
-const USER_ACTIVE_ORGANIZATIONS_INCLUDE = {
+export const USER_ACTIVE_ORGANIZATIONS_INCLUDE = {
   organizations: {
     where: { isActive: true },
     include: {
@@ -299,15 +299,9 @@ export class UsersRepository {
     };
   }
 
-  async deleteWithSocialAuth(
-    userId: string,
-    email: string,
-    tx?: TransactionContext
-  ): Promise<void> {
+  async delete(userId: string, tx?: TransactionContext): Promise<void> {
     const db = resolveDbClient(this.prisma, tx);
     try {
-      await db.baUser.deleteMany({ where: { email } });
-      await db.baVerification.deleteMany({ where: { identifier: email } });
       await db.user.delete({ where: { id: userId } });
     } catch (error) {
       PrismaErrorHandler.handleError(error, 'Usuário');

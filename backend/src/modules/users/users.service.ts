@@ -367,7 +367,7 @@ export class UsersService {
     }
 
     await this.transactionManager.run(async tx => {
-      await this.usersRepository.deleteWithSocialAuth(user.id, user.email, tx);
+      await this.usersRepository.delete(user.id, tx);
     });
 
     return {

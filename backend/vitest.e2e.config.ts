@@ -7,13 +7,6 @@ export default defineConfig({
   plugins: [swc.vite({ module: { type: 'es6' } })],
   resolve: {
     alias: [
-      {
-        find: /^.*better-auth\.config(\.ts)?$/,
-        replacement: resolve(
-          __dirname,
-          'tests/__mocks__/better-auth-config.mock.ts'
-        ),
-      },
       { find: /^@\/(.*)$/, replacement: resolve(__dirname, 'src/$1') },
     ],
   },

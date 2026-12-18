@@ -62,8 +62,6 @@ npm run test:e2e -- health-get --reporter=hanging-process
 backend/tests/
 ├── (vitest.e2e.config.ts na raiz do backend: globalSetup, setupFiles, maxWorkers: 1)
 ├── README.md                      # Esta documentação
-├── __mocks__/
-│   └── better-auth-config.mock.ts # Mock de better-auth para isolar a autenticação social
 ├── helpers/
 │   ├── e2e-env.ts                 # Bootstrap determinístico de env e derivação pura de URLs
 │   ├── e2e-database.helper.ts     # Operações DDL administrativas isoladas no banco postgres

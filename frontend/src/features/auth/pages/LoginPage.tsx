@@ -30,6 +30,10 @@ import {
   clearLastUser,
   type LastUser,
 } from '@/lib/lastUserStorage';
+import {
+  GoogleSignInButton,
+  isGoogleAuthConfigured,
+} from '../components/GoogleSignInButton';
 
 const loginSchema = z.object({
   email: z.string().email('Email inválido'),
@@ -125,20 +129,6 @@ export function LoginPage() {
     setSwitchingAccount(false);
     setValue('email', '');
     setError('');
-  };
-
-  const handleGoogleLogin = () => {
-    setGoogleLoading(true);
-    setError('');
-    // Navega diretamente para o backend em vez de usar fetch/CORS.
-    // CDNs como o Fastly do Railway suprimem Set-Cookie de respostas CORS,
-    // impedindo que o cookie de estado OAuth chegue ao browser.
-    // Com navegação top-level o cookie é recebido e armazenado corretamente.
-    const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-    const callbackURL = encodeURIComponent(
-      `${window.location.origin}/auth/google/callback`
-    );
-    window.location.href = `${API_URL}/api/auth-social/initiate?provider=google&callbackURL=${callbackURL}`;
   };
 
   return (
@@ -352,34 +342,22 @@ export function LoginPage() {
             </>
           )}
 
-          <Divider sx={{ my: 2 }}>
-            <Typography variant="body2" color="text.secondary">
-              ou
-            </Typography>
-          </Divider>
+          {isGoogleAuthConfigured && (
+            <>
+              <Divider sx={{ my: 2 }}>
+                <Typography variant="body2" color="text.secondary">
+                  ou
+                </Typography>
+              </Divider>
 
-          <Button
-            fullWidth
-            variant="outlined"
-            size="large"
-            disabled={loading || googleLoading}
-            onClick={handleGoogleLogin}
-            startIcon={
-              googleLoading ? (
-                <CircularProgress size={20} color="inherit" />
-              ) : (
-                <Box
-                  component="img"
-                  src="https://www.google.com/favicon.ico"
-                  alt="Google"
-                  sx={{ width: 20, height: 20 }}
-                />
-              )
-            }
-            sx={{ mb: 1 }}
-          >
-            {googleLoading ? 'Redirecionando...' : 'Entrar com Google'}
-          </Button>
+              <GoogleSignInButton
+                text="signin_with"
+                disabled={loading}
+                onError={setError}
+                onLoadingChange={setGoogleLoading}
+              />
+            </>
+          )}
 
           <Box sx={{ textAlign: 'center', mt: 2.5 }}>
             <Typography variant="body2" color="text.secondary">

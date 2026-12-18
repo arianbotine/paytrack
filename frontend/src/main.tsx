@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { GoogleOAuthProvider } from '@react-oauth/google';
 import { CssBaseline } from '@mui/material';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFnsV3';
@@ -19,20 +20,32 @@ const queryClient = new QueryClient({
   },
 });
 
+const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? '';
+
+const appTree = (
+  <QueryClientProvider client={queryClient}>
+    <BrowserRouter>
+      <ThemeWrapper>
+        <LocalizationProvider
+          dateAdapter={AdapterDateFns}
+          adapterLocale={ptBR}
+        >
+          <CssBaseline />
+          <App />
+        </LocalizationProvider>
+      </ThemeWrapper>
+    </BrowserRouter>
+  </QueryClientProvider>
+);
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <ThemeWrapper>
-          <LocalizationProvider
-            dateAdapter={AdapterDateFns}
-            adapterLocale={ptBR}
-          >
-            <CssBaseline />
-            <App />
-          </LocalizationProvider>
-        </ThemeWrapper>
-      </BrowserRouter>
-    </QueryClientProvider>
+    {googleClientId ? (
+      <GoogleOAuthProvider clientId={googleClientId}>
+        {appTree}
+      </GoogleOAuthProvider>
+    ) : (
+      appTree
+    )}
   </React.StrictMode>
 );

@@ -3,7 +3,8 @@ import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthService } from './auth.service';
-import { SocialAuthService } from './social-auth.service';
+import { FederatedAuthService } from './federated-auth.service';
+import { GoogleIdentityAdapter } from './providers/google-identity.adapter';
 import { AuthController } from './auth.controller';
 import {
   JwtAuthGuard,
@@ -29,7 +30,8 @@ import {
   controllers: [AuthController],
   providers: [
     AuthService,
-    SocialAuthService,
+    FederatedAuthService,
+    GoogleIdentityAdapter,
     // IMPORTANTE: Guards executam na ordem de declaração
     // 1. JwtAuthGuard - valida token, seta request.user
     // 2. RolesGuard - valida roles usando request.user
@@ -47,6 +49,6 @@ import {
       useClass: OrganizationGuard,
     },
   ],
-  exports: [AuthService, SocialAuthService, JwtModule],
+  exports: [AuthService, FederatedAuthService, JwtModule],
 })
 export class AuthModule {}

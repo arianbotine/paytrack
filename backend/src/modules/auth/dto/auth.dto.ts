@@ -1,7 +1,6 @@
 import {
   IsEmail,
   IsNotEmpty,
-  IsOptional,
   IsString,
   IsUUID,
   MaxLength,
@@ -60,15 +59,13 @@ export class RedeemInviteCodeDto {
   code!: string;
 }
 
-export class GoogleTokenDto {
+export class GoogleLoginDto {
   @ApiProperty({
-    required: false,
-    description: 'Token de sessão better-auth (cross-origin)',
+    description: 'ID Token emitido pelo Google Identity Services (GIS)',
   })
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  session?: string;
+  @IsString({ message: 'ID Token do Google inválido' })
+  @IsNotEmpty({ message: 'ID Token do Google é obrigatório' })
+  idToken!: string;
 }
 
 export class AuthResponseDto {

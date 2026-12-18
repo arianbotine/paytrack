@@ -23,7 +23,7 @@ describe('UsersService', () => {
     update: Mock;
     updatePassword: Mock;
     countActiveSystemAdmins: Mock;
-    deleteWithSocialAuth: Mock;
+    delete: Mock;
   };
   let userOrganizationsRepository: {
     findAllByOrganization: Mock;
@@ -53,7 +53,7 @@ describe('UsersService', () => {
       update: vi.fn(),
       updatePassword: vi.fn(),
       countActiveSystemAdmins: vi.fn(),
-      deleteWithSocialAuth: vi.fn(),
+      delete: vi.fn(),
     };
     userOrganizationsRepository = {
       findAllByOrganization: vi.fn(),
@@ -275,7 +275,7 @@ describe('UsersService', () => {
   });
 
   describe('deleteSystemUser', () => {
-    it('permanently deletes a regular user and social auth records inside a transaction', async () => {
+    it('permanently deletes a regular user inside a transaction', async () => {
       usersRepository.findById.mockResolvedValue({
         id: 'user-2',
         email: 'user@empresa.com',
@@ -283,16 +283,14 @@ describe('UsersService', () => {
         isSystemAdmin: false,
         isActive: true,
       });
-      usersRepository.deleteWithSocialAuth.mockResolvedValue(undefined);
+      usersRepository.delete.mockResolvedValue(undefined);
 
       const result = await service.deleteSystemUser('user-2', 'admin-1');
 
       expect(transactionManager.run).toHaveBeenCalledTimes(1);
-      expect(usersRepository.deleteWithSocialAuth).toHaveBeenCalledWith(
-        'user-2',
-        'user@empresa.com',
-        { __tx: true }
-      );
+      expect(usersRepository.delete).toHaveBeenCalledWith('user-2', {
+        __tx: true,
+      });
       expect(result).toEqual({
         id: 'user-2',
         email: 'user@empresa.com',
@@ -307,7 +305,7 @@ describe('UsersService', () => {
         new ConflictException('Você não pode excluir seu próprio usuário')
       );
       expect(usersRepository.findById).not.toHaveBeenCalled();
-      expect(usersRepository.deleteWithSocialAuth).not.toHaveBeenCalled();
+      expect(usersRepository.delete).not.toHaveBeenCalled();
     });
 
     it('rejects deleting a non-existent user with NotFoundException', async () => {
@@ -316,7 +314,7 @@ describe('UsersService', () => {
       await expect(
         service.deleteSystemUser('missing-id', 'admin-1')
       ).rejects.toThrow(new NotFoundException('Usuário não encontrado'));
-      expect(usersRepository.deleteWithSocialAuth).not.toHaveBeenCalled();
+      expect(usersRepository.delete).not.toHaveBeenCalled();
     });
 
     it('rejects deleting any system admin with ForbiddenException', async () => {
@@ -336,7 +334,7 @@ describe('UsersService', () => {
         )
       );
       expect(transactionManager.run).not.toHaveBeenCalled();
-      expect(usersRepository.deleteWithSocialAuth).not.toHaveBeenCalled();
+      expect(usersRepository.delete).not.toHaveBeenCalled();
     });
   });
 });
