@@ -28,7 +28,7 @@ import {
 } from '@/shared/utils/organization-storage';
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { useAuthStore } from '@/lib/stores/authStore';
-import { QuickPaymentDialog } from '@/features/payments/components';
+import { QuickPaymentDialog } from '@/features/payments/components/QuickPaymentDialog';
 import { usePaymentOperations } from '@/features/payments/hooks/usePayments';
 import type { PaymentFormData } from '@/features/payments/types';
 import type { PayableInstallment } from '@/features/payables/types';

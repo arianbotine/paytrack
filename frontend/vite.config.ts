@@ -42,11 +42,6 @@ export default defineConfig({
               priority: 30,
             },
             {
-              name: 'vendor-mui-x',
-              test: /[\\/]node_modules[\\/]@mui[\\/]x-date-pickers[\\/]/,
-              priority: 30,
-            },
-            {
               name: 'vendor-mui-core',
               test: /[\\/]node_modules[\\/](@mui[\\/]material|@emotion[\\/](react|styled))[\\/]/,
               priority: 20,
