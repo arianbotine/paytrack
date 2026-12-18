@@ -17,6 +17,13 @@ export class DateRangeCalculator {
   }
 
   /**
+   * Retorna o ano vigente em UTC
+   */
+  getCurrentYearUTC(): number {
+    return new Date().getUTCFullYear();
+  }
+
+  /**
    * Calcula início do mês vigente em UTC
    */
   getStartOfCurrentMonth(): Date {

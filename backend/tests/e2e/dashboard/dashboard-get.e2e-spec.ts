@@ -69,16 +69,19 @@ describe('Dashboard - GET (e2e)', () => {
 
   describe('GET /dashboard', () => {
     describe('GET /dashboard/projection-years', () => {
-      it('deve retornar anos vazios quando não há parcelas', async () => {
+      it('deve retornar o ano vigente quando não há parcelas', async () => {
+        const currentYear = new Date().getUTCFullYear();
+
         const response = await request(app.getHttpServer())
           .get('/api/dashboard/projection-years')
           .set('Authorization', `Bearer ${accessToken}`)
           .expect(200);
 
-        expect(response.body).toEqual([]);
+        expect(response.body).toEqual([currentYear]);
       });
 
-      it('deve listar anos únicos de contas a pagar e receber', async () => {
+      it('deve listar anos únicos de contas a pagar e receber incluindo o ano vigente', async () => {
+        const currentYear = new Date().getUTCFullYear();
         const vendor = await vendorFactory.create({ organizationId });
         const customer = await customerFactory.create({ organizationId });
 
@@ -98,7 +101,10 @@ describe('Dashboard - GET (e2e)', () => {
           .set('Authorization', `Bearer ${accessToken}`)
           .expect(200);
 
-        expect(response.body).toEqual([2030, 2028]);
+        const expectedYears = Array.from(
+          new Set([2030, 2028, currentYear])
+        ).sort((a, b) => b - a);
+        expect(response.body).toEqual(expectedYears);
       });
     });
 

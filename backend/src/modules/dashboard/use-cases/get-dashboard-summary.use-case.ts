@@ -14,8 +14,15 @@ export class GetDashboardSummaryUseCase {
     private readonly dateRangeCalculator: DateRangeCalculator
   ) {}
 
-  async getProjectionYears(organizationId: string) {
-    return this.repository.getProjectionYears(organizationId);
+  async getProjectionYears(organizationId: string): Promise<number[]> {
+    const years = await this.repository.getProjectionYears(organizationId);
+    const currentYear = this.dateRangeCalculator.getCurrentYearUTC();
+
+    if (years.includes(currentYear)) {
+      return years;
+    }
+
+    return [...years, currentYear].sort((a, b) => b - a);
   }
 
   async execute(

@@ -189,6 +189,7 @@ export function DashboardPage() {
     );
   }, [organizationId]);
 
+  const currentYear = new Date().getFullYear();
   const projectionYear =
     projectionPeriod === 'all' ? undefined : Number(projectionPeriod);
   const projectionRange = projectionYear
@@ -239,6 +240,7 @@ export function DashboardPage() {
   useEffect(() => {
     if (
       !projectionYear ||
+      projectionYear === currentYear ||
       !organizationId ||
       !data ||
       data.balance.toReceive !== 0 ||
@@ -249,7 +251,7 @@ export function DashboardPage() {
 
     setProjectionPeriod('all');
     setOrganizationStorage(organizationId, 'dashboard:projectionPeriod', 'all');
-  }, [data, organizationId, projectionYear]);
+  }, [currentYear, data, organizationId, projectionYear]);
 
   useEffect(() => {
     if (error) {
@@ -291,6 +293,13 @@ export function DashboardPage() {
       </AnimatedPage>
     );
   }
+
+  const availableProjectionYears =
+    isFetchingProjectionYears || isProjectionYearsError
+      ? projectionYears
+      : Array.from(new Set([...projectionYears, currentYear])).sort(
+          (a, b) => b - a
+        );
 
   const cashFlowData = generateCashFlowData(data.balance);
 
@@ -416,7 +425,7 @@ export function DashboardPage() {
                 >
                   <MenuItem value="all">Todos os períodos</MenuItem>
                   {projectionYear &&
-                    !projectionYears.includes(projectionYear) && (
+                    !availableProjectionYears.includes(projectionYear) && (
                       <MenuItem
                         value={String(projectionYear)}
                         sx={{ display: 'none' }}
@@ -435,14 +444,7 @@ export function DashboardPage() {
                       Não foi possível carregar os anos
                     </MenuItem>
                   )}
-                  {!isFetchingProjectionYears &&
-                    !isProjectionYearsError &&
-                    projectionYears.length === 0 && (
-                      <MenuItem disabled value="__empty">
-                        Nenhuma conta registrada
-                      </MenuItem>
-                    )}
-                  {projectionYears.map(year => (
+                  {availableProjectionYears.map(year => (
                     <MenuItem key={year} value={String(year)}>
                       {year}
                     </MenuItem>
