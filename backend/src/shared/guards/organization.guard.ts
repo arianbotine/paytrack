@@ -54,11 +54,14 @@ export class OrganizationGuard implements CanActivate {
       return true;
     }
 
-    // Usuários regulares DEVEM ter organizationId
     if (!user?.organizationId) {
       throw new ForbiddenException(
         'Selecione uma organização antes de continuar'
       );
+    }
+
+    if (request.organizationMembershipActive === false) {
+      throw new ForbiddenException('Acesso à organização revogado');
     }
 
     return true;

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -294,11 +295,34 @@ export class UsersService {
     });
   }
 
-  async updateSystemUser(userId: string, updateDto: UpdateSystemUserDto) {
+  async updateSystemUser(
+    userId: string,
+    updateDto: UpdateSystemUserDto,
+    currentUserId?: string
+  ) {
     const user = await this.usersRepository.findById(userId);
 
     if (!user) {
       throw new NotFoundException('Usuário não encontrado');
+    }
+
+    if (updateDto.isActive === false) {
+      if (currentUserId && userId === currentUserId) {
+        throw new ConflictException(
+          'Você não pode inativar seu próprio usuário'
+        );
+      }
+
+      if (user.isSystemAdmin && user.isActive) {
+        const activeAdminsCount =
+          await this.usersRepository.countActiveSystemAdmins();
+
+        if (activeAdminsCount <= 1) {
+          throw new ConflictException(
+            'Não é possível inativar o último administrador do sistema ativo'
+          );
+        }
+      }
     }
 
     if (updateDto.email) {
@@ -318,8 +342,39 @@ export class UsersService {
     if (updateDto.password !== undefined) {
       userData.password = await bcrypt.hash(updateDto.password, 10);
     }
+    if (updateDto.isActive !== undefined) {
+      userData.isActive = updateDto.isActive;
+    }
 
     return this.usersRepository.update(userId, userData);
+  }
+
+  async deleteSystemUser(userId: string, currentUserId: string) {
+    if (userId === currentUserId) {
+      throw new ConflictException('Você não pode excluir seu próprio usuário');
+    }
+
+    const user = await this.usersRepository.findById(userId);
+
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado');
+    }
+
+    if (user.isSystemAdmin) {
+      throw new ForbiddenException(
+        'Usuários administradores do sistema não podem ser excluídos'
+      );
+    }
+
+    await this.transactionManager.run(async tx => {
+      await this.usersRepository.deleteWithSocialAuth(user.id, user.email, tx);
+    });
+
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+    };
   }
 
   async associateUserWithOrganization(
@@ -405,6 +460,7 @@ export class UsersService {
       name: user.name,
       isSystemAdmin: user.isSystemAdmin,
       isActive: user.isActive,
+      lastLoginAt: user.lastLoginAt,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
       organizations: user.organizations.map(uo => ({

@@ -151,25 +151,38 @@ export class AuthService {
     const availableOrganizations = await this.getAvailableOrganizations(user);
 
     let currentOrganization = undefined;
+    let organizationId = undefined;
     let role = undefined;
 
     if (payload.organizationId) {
-      const orgAssoc = user.organizations.find(
-        uo => uo.organization.id === payload.organizationId
-      );
-      if (orgAssoc && orgAssoc.organization.isActive) {
-        currentOrganization = {
-          id: orgAssoc.organization.id,
-          name: orgAssoc.organization.name,
-          role: orgAssoc.role,
-        };
-        role = orgAssoc.role;
+      if (user.isSystemAdmin) {
+        const selectedOrg = availableOrganizations.find(
+          org => org.id === payload.organizationId
+        );
+        if (selectedOrg) {
+          currentOrganization = selectedOrg;
+          organizationId = selectedOrg.id;
+          role = selectedOrg.role;
+        }
+      } else {
+        const orgAssoc = user.organizations.find(
+          uo => uo.organization.id === payload.organizationId
+        );
+        if (orgAssoc && orgAssoc.organization.isActive) {
+          currentOrganization = {
+            id: orgAssoc.organization.id,
+            name: orgAssoc.organization.name,
+            role: orgAssoc.role,
+          };
+          organizationId = orgAssoc.organization.id;
+          role = orgAssoc.role;
+        }
       }
     }
 
     const tokens = await this.generateTokens(
       user,
-      payload.organizationId,
+      organizationId,
       role,
       user.isSystemAdmin
     );
@@ -251,8 +264,8 @@ export class AuthService {
     const user =
       await this.usersRepository.findByIdWithActiveOrganizations(userId);
 
-    if (!user) {
-      throw new UnauthorizedException('Usuário não encontrado');
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Usuário não encontrado ou inativo');
     }
 
     const availableOrganizations = await this.getAvailableOrganizations(user);

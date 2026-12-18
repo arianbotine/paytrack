@@ -70,6 +70,11 @@ export class UpdateSystemUserDto {
   @IsString()
   @IsOptional()
   password?: string;
+
+  @ApiPropertyOptional({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  isActive?: boolean;
 }
 
 export class UserResponseDto {

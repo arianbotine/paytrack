@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Box,
@@ -12,7 +12,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  ButtonGroup,
+  TableSortLabel,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -20,33 +20,100 @@ import {
   TextField,
   Alert,
   Chip,
+  Menu,
   MenuItem,
+  Divider,
+  IconButton,
+  ListItemIcon,
+  ListItemText,
+  Tooltip,
   CircularProgress,
+  alpha,
 } from '@mui/material';
 import Add from '@mui/icons-material/Add';
 import Edit from '@mui/icons-material/Edit';
 import LinkIcon from '@mui/icons-material/Link';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import BlockIcon from '@mui/icons-material/Block';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
+import CloseIcon from '@mui/icons-material/Close';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { api } from '@/lib/api';
+import { useAuthStore } from '@/lib/stores/authStore';
+import { useUIStore } from '@/lib/stores/uiStore';
+import { ConfirmDialog } from '@/shared/components/ConfirmDialog';
+import { EmptyState } from '@/shared/components/EmptyState';
+import { TableSkeleton } from '@/shared/components/TableSkeleton';
+import { formatLocalDatetime } from '@/shared/utils/dateUtils';
 
-interface User {
+interface UserOrganizationItem {
+  id: string;
+  name: string;
+  role: string;
+}
+
+interface AdminUser {
   id: string;
   name: string;
   email: string;
   isSystemAdmin: boolean;
   isActive: boolean;
-  organizations: Array<{
-    id: string;
-    name: string;
-    role: string;
-  }>;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  organizations: UserOrganizationItem[];
 }
 
 interface Organization {
   id: string;
   name: string;
+}
+
+type SortField = 'lastLoginAt' | 'createdAt';
+type SortDirection = 'asc' | 'desc';
+
+interface DissociateTarget {
+  user: AdminUser;
+  org: UserOrganizationItem;
+}
+
+interface ApiErrorShape {
+  response?: {
+    data?: {
+      message?: string | string[];
+    };
+  };
+}
+
+function extractApiErrorMessage(err: unknown, fallback: string): string {
+  const message = (err as ApiErrorShape)?.response?.data?.message;
+  if (Array.isArray(message)) {
+    return message.join(', ') || fallback;
+  }
+  return message || fallback;
+}
+
+function compareNullableLastLogin(
+  a: AdminUser,
+  b: AdminUser,
+  direction: SortDirection
+): number {
+  const aTime = a.lastLoginAt ? new Date(a.lastLoginAt).getTime() : null;
+  const bTime = b.lastLoginAt ? new Date(b.lastLoginAt).getTime() : null;
+
+  if (aTime === null && bTime === null) {
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  }
+  if (aTime === null) return 1;
+  if (bTime === null) return -1;
+
+  const diff = direction === 'desc' ? bTime - aTime : aTime - bTime;
+  if (diff !== 0) return diff;
+
+  return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
 }
 
 const createUserSchema = z
@@ -79,13 +146,34 @@ const updateUserSchema = z.object({
 
 type UpdateUserFormData = z.infer<typeof updateUserSchema>;
 
+interface AssociateFormData {
+  organizationId: string;
+  role: string;
+}
+
 export function AdminUsersPage() {
   const queryClient = useQueryClient();
+  const currentUser = useAuthStore(state => state.user);
+  const showNotification = useUIStore(state => state.showNotification);
+
+  const [sortField, setSortField] = useState<SortField>('lastLoginAt');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
+
   const [openCreateDialog, setOpenCreateDialog] = useState(false);
   const [openEditDialog, setOpenEditDialog] = useState(false);
   const [openAssociateDialog, setOpenAssociateDialog] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [error, setError] = useState('');
+
+  const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
+  const [menuUser, setMenuUser] = useState<AdminUser | null>(null);
+
+  const [dissociateTarget, setDissociateTarget] =
+    useState<DissociateTarget | null>(null);
+  const [inactivateTarget, setInactivateTarget] = useState<AdminUser | null>(
+    null
+  );
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
 
   const {
     register: registerCreate,
@@ -112,13 +200,20 @@ export function AdminUsersPage() {
     register: registerAssociate,
     handleSubmit: handleSubmitAssociate,
     reset: resetAssociate,
-  } = useForm();
+  } = useForm<AssociateFormData>({
+    defaultValues: { organizationId: '', role: 'VIEWER' },
+  });
 
-  const { data: users, isLoading } = useQuery({
+  const {
+    data: users,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ['admin-users'],
     queryFn: async () => {
       const response = await api.get('/admin/users');
-      return response.data as User[];
+      return response.data as AdminUser[];
     },
     retry: 1,
     retryDelay: 1000,
@@ -134,8 +229,31 @@ export function AdminUsersPage() {
     retryDelay: 1000,
   });
 
+  const sortedUsers = useMemo(() => {
+    if (!users) return [];
+    const list = [...users];
+    list.sort((a, b) => {
+      if (sortField === 'lastLoginAt') {
+        return compareNullableLastLogin(a, b, sortDirection);
+      }
+      const aTime = new Date(a.createdAt).getTime();
+      const bTime = new Date(b.createdAt).getTime();
+      return sortDirection === 'desc' ? bTime - aTime : aTime - bTime;
+    });
+    return list;
+  }, [users, sortField, sortDirection]);
+
+  const handleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDirection(prev => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortField(field);
+      setSortDirection('desc');
+    }
+  };
+
   const createMutation = useMutation({
-    mutationFn: async (data: any) => {
+    mutationFn: async (data: Omit<CreateUserFormData, 'confirmPassword'>) => {
       return api.post('/admin/users', { ...data, role: 'VIEWER' });
     },
     onSuccess: () => {
@@ -143,14 +261,17 @@ export function AdminUsersPage() {
       setOpenCreateDialog(false);
       resetCreate();
       setError('');
+      showNotification('Usuário criado com sucesso', 'success');
     },
-    onError: (err: any) => {
-      setError(err.response?.data?.message || 'Erro ao criar usuário');
+    onError: err => {
+      const message = extractApiErrorMessage(err, 'Erro ao criar usuário');
+      setError(message);
+      showNotification(message, 'error');
     },
   });
 
   const associateMutation = useMutation({
-    mutationFn: async (data: any) => {
+    mutationFn: async (data: AssociateFormData) => {
       return api.post(
         `/admin/users/${selectedUser?.id}/organizations/${data.organizationId}`,
         { role: data.role }
@@ -162,9 +283,34 @@ export function AdminUsersPage() {
       setSelectedUser(null);
       resetAssociate();
       setError('');
+      showNotification('Organização associada com sucesso', 'success');
     },
-    onError: (err: any) => {
-      setError(err.response?.data?.message || 'Erro ao associar usuário');
+    onError: err => {
+      const message = extractApiErrorMessage(err, 'Erro ao associar usuário');
+      setError(message);
+      showNotification(message, 'error');
+    },
+  });
+
+  const dissociateMutation = useMutation({
+    mutationFn: async ({ user, org }: DissociateTarget) => {
+      return api.delete(`/admin/users/${user.id}/organizations/${org.id}`);
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      setDissociateTarget(null);
+      showNotification(
+        `Vínculo com "${variables.org.name}" removido com sucesso`,
+        'success'
+      );
+    },
+    onError: err => {
+      const message = extractApiErrorMessage(
+        err,
+        'Erro ao remover organização do usuário'
+      );
+      setDissociateTarget(null);
+      showNotification(message, 'error');
     },
   });
 
@@ -178,20 +324,74 @@ export function AdminUsersPage() {
       setSelectedUser(null);
       resetUpdate();
       setError('');
+      showNotification('Usuário atualizado com sucesso', 'success');
     },
-    onError: (err: any) => {
-      setError(err.response?.data?.message || 'Erro ao atualizar usuário');
+    onError: err => {
+      const message = extractApiErrorMessage(err, 'Erro ao atualizar usuário');
+      setError(message);
+      showNotification(message, 'error');
+    },
+  });
+
+  const toggleStatusMutation = useMutation({
+    mutationFn: async ({
+      user,
+      isActive,
+    }: {
+      user: AdminUser;
+      isActive: boolean;
+    }) => {
+      return api.patch(`/admin/users/${user.id}`, { isActive });
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      setInactivateTarget(null);
+      showNotification(
+        variables.isActive
+          ? `Usuário "${variables.user.name}" reativado com sucesso`
+          : `Usuário "${variables.user.name}" inativado com sucesso`,
+        'success'
+      );
+    },
+    onError: err => {
+      const message = extractApiErrorMessage(
+        err,
+        'Erro ao alterar status do usuário'
+      );
+      setInactivateTarget(null);
+      showNotification(message, 'error');
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (user: AdminUser) => {
+      return api.delete(`/admin/users/${user.id}`);
+    },
+    onSuccess: (_data, user) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      setDeleteTarget(null);
+      showNotification(
+        `Usuário "${user.name}" excluído permanentemente`,
+        'success'
+      );
+    },
+    onError: err => {
+      const message = extractApiErrorMessage(
+        err,
+        'Erro ao excluir usuário permanentemente'
+      );
+      setDeleteTarget(null);
+      showNotification(message, 'error');
     },
   });
 
   const onSubmitCreate = (data: CreateUserFormData) => {
-    // Remove confirmPassword before sending to API
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { confirmPassword: _confirmPassword, ...userData } = data;
     createMutation.mutate(userData);
   };
 
-  const onSubmitAssociate = (data: any) => {
+  const onSubmitAssociate = (data: AssociateFormData) => {
     associateMutation.mutate(data);
   };
 
@@ -200,122 +400,348 @@ export function AdminUsersPage() {
     updateMutation.mutate(updateData);
   };
 
-  const handleOpenEdit = (user: User) => {
+  const handleOpenMenu = (
+    event: React.MouseEvent<HTMLElement>,
+    user: AdminUser
+  ) => {
+    setMenuAnchorEl(event.currentTarget);
+    setMenuUser(user);
+  };
+
+  const handleCloseMenu = () => {
+    setMenuAnchorEl(null);
+    setMenuUser(null);
+  };
+
+  const handleOpenEdit = (user: AdminUser) => {
+    handleCloseMenu();
     setSelectedUser(user);
     resetUpdate({ name: user.name, email: user.email, password: '' });
     setOpenEditDialog(true);
     setError('');
   };
 
-  const handleOpenAssociate = (user: User) => {
+  const handleOpenAssociate = (user: AdminUser) => {
+    handleCloseMenu();
     setSelectedUser(user);
+    resetAssociate({ organizationId: '', role: 'VIEWER' });
     setOpenAssociateDialog(true);
     setError('');
   };
 
+  const handleToggleStatusAction = (user: AdminUser) => {
+    handleCloseMenu();
+    if (user.isActive) {
+      setInactivateTarget(user);
+    } else {
+      toggleStatusMutation.mutate({ user, isActive: true });
+    }
+  };
+
+  const handleDeleteAction = (user: AdminUser) => {
+    handleCloseMenu();
+    setDeleteTarget(user);
+  };
+
+  const isMenuUserSelf = Boolean(menuUser && menuUser.id === currentUser?.id);
+
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+    <Container maxWidth="xl" sx={{ mt: 4, mb: 4 }}>
       <Box
         sx={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          gap: 2,
+          flexWrap: 'wrap',
           mb: 3,
         }}
       >
-        <Typography variant="h4" component="h1" fontWeight="bold">
-          Usuários
-        </Typography>
+        <Box>
+          <Typography variant="h4" component="h1" fontWeight="bold">
+            Usuários
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            Gerencie acessos, vínculos organizacionais e ciclo de vida das
+            contas
+          </Typography>
+        </Box>
         <Button
           variant="contained"
           startIcon={<Add />}
-          onClick={() => setOpenCreateDialog(true)}
+          onClick={() => {
+            setError('');
+            setOpenCreateDialog(true);
+          }}
         >
           Novo Usuário
         </Button>
       </Box>
 
       <Card>
-        <TableContainer>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell>Nome</TableCell>
-                <TableCell>Email</TableCell>
-                <TableCell>Organizações</TableCell>
-                <TableCell align="right">Ações</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {isLoading && (
+        {isError ? (
+          <EmptyState
+            variant="error"
+            title="Erro ao carregar usuários"
+            description="Não foi possível carregar a lista de usuários do sistema."
+            actionLabel="Tentar novamente"
+            onAction={() => refetch()}
+          />
+        ) : !isLoading && sortedUsers.length === 0 ? (
+          <EmptyState
+            title="Nenhum usuário cadastrado"
+            description="Crie o primeiro usuário para gerenciar acessos e vínculos organizacionais."
+            actionLabel="Novo Usuário"
+            onAction={() => setOpenCreateDialog(true)}
+          />
+        ) : (
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
                 <TableRow>
-                  <TableCell colSpan={4} align="center">
-                    Carregando...
+                  <TableCell>Nome</TableCell>
+                  <TableCell>Email</TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell>Organizações</TableCell>
+                  <TableCell
+                    sortDirection={
+                      sortField === 'createdAt' ? sortDirection : false
+                    }
+                    sx={{ whiteSpace: 'nowrap' }}
+                  >
+                    <TableSortLabel
+                      active={sortField === 'createdAt'}
+                      direction={
+                        sortField === 'createdAt' ? sortDirection : 'desc'
+                      }
+                      onClick={() => handleSort('createdAt')}
+                    >
+                      Cadastro
+                    </TableSortLabel>
                   </TableCell>
+                  <TableCell
+                    sortDirection={
+                      sortField === 'lastLoginAt' ? sortDirection : false
+                    }
+                    sx={{ whiteSpace: 'nowrap' }}
+                  >
+                    <TableSortLabel
+                      active={sortField === 'lastLoginAt'}
+                      direction={
+                        sortField === 'lastLoginAt' ? sortDirection : 'desc'
+                      }
+                      onClick={() => handleSort('lastLoginAt')}
+                    >
+                      Último acesso
+                    </TableSortLabel>
+                  </TableCell>
+                  <TableCell align="right">Ações</TableCell>
                 </TableRow>
-              )}
-              {users?.map(user => (
-                <TableRow key={user.id}>
-                  <TableCell>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Typography variant="body2">{user.name}</Typography>
-                      {user.isSystemAdmin && (
+              </TableHead>
+              <TableBody>
+                {isLoading ? (
+                  <TableSkeleton rows={5} columns={7} />
+                ) : (
+                  sortedUsers.map(user => (
+                    <TableRow
+                      key={user.id}
+                      hover
+                      sx={{
+                        opacity: user.isActive ? 1 : 0.72,
+                      }}
+                    >
+                      <TableCell>
+                        <Box
+                          sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
+                        >
+                          <Typography variant="body2" fontWeight={500}>
+                            {user.name}
+                          </Typography>
+                          {user.isSystemAdmin && (
+                            <Chip
+                              label="Admin"
+                              size="small"
+                              variant="outlined"
+                              sx={{
+                                height: 20,
+                                fontSize: '0.7rem',
+                                color: 'text.secondary',
+                                borderColor: 'divider',
+                              }}
+                            />
+                          )}
+                        </Box>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2" color="text.secondary">
+                          {user.email}
+                        </Typography>
+                      </TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
                         <Chip
-                          label="Admin"
+                          label={user.isActive ? 'Ativo' : 'Inativo'}
                           size="small"
-                          variant="outlined"
-                          sx={{
-                            height: 20,
-                            fontSize: '0.7rem',
-                            color: 'text.secondary',
-                            borderColor: 'divider',
-                          }}
+                          sx={theme =>
+                            user.isActive
+                              ? {
+                                  height: 22,
+                                  fontSize: '0.75rem',
+                                  fontWeight: 500,
+                                  bgcolor: alpha(
+                                    theme.palette.success.main,
+                                    0.12
+                                  ),
+                                  color: theme.palette.success.dark,
+                                }
+                              : {
+                                  height: 22,
+                                  fontSize: '0.75rem',
+                                  fontWeight: 500,
+                                  bgcolor: alpha(
+                                    theme.palette.text.secondary,
+                                    0.12
+                                  ),
+                                  color: theme.palette.text.secondary,
+                                }
+                          }
                         />
-                      )}
-                    </Box>
-                  </TableCell>
-                  <TableCell>{user.email}</TableCell>
-                  <TableCell>
-                    {user.organizations.length > 0 ? (
-                      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-                        {user.organizations.map(org => (
-                          <Chip
-                            key={org.id}
-                            label={`${org.name} (${org.role})`}
-                            size="small"
-                          />
-                        ))}
-                      </Box>
-                    ) : (
-                      <Typography variant="body2" color="text.secondary">
-                        Sem organização
-                      </Typography>
-                    )}
-                  </TableCell>
-                  <TableCell align="right">
-                    <ButtonGroup size="small" variant="outlined">
-                      <Button
-                        startIcon={<Edit />}
-                        onClick={() => handleOpenEdit(user)}
+                      </TableCell>
+                      <TableCell>
+                        {user.organizations.length > 0 ? (
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              gap: 0.5,
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            {user.organizations.map(org => (
+                              <Chip
+                                key={org.id}
+                                label={`${org.name} (${org.role})`}
+                                size="small"
+                                variant="outlined"
+                                onDelete={() =>
+                                  setDissociateTarget({ user, org })
+                                }
+                                deleteIcon={
+                                  <Tooltip title={`Remover de ${org.name}`}>
+                                    <CloseIcon fontSize="small" />
+                                  </Tooltip>
+                                }
+                              />
+                            ))}
+                          </Box>
+                        ) : (
+                          <Typography variant="body2" color="text.secondary">
+                            Sem organização
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell
+                        sx={{
+                          whiteSpace: 'nowrap',
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
                       >
-                        Editar
-                      </Button>
-                      <Button
-                        startIcon={<LinkIcon />}
-                        onClick={() => handleOpenAssociate(user)}
+                        <Typography
+                          variant="body2"
+                          sx={{ fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          {formatLocalDatetime(user.createdAt)}
+                        </Typography>
+                      </TableCell>
+                      <TableCell
+                        sx={{
+                          whiteSpace: 'nowrap',
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
                       >
-                        Associar
-                      </Button>
-                    </ButtonGroup>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+                        {user.lastLoginAt ? (
+                          <Typography
+                            variant="body2"
+                            sx={{ fontVariantNumeric: 'tabular-nums' }}
+                          >
+                            {formatLocalDatetime(user.lastLoginAt)}
+                          </Typography>
+                        ) : (
+                          <Typography variant="body2" color="text.secondary">
+                            Nunca acessou
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell align="right">
+                        <IconButton
+                          size="small"
+                          aria-label={`Ações para ${user.name}`}
+                          onClick={event => handleOpenMenu(event, user)}
+                        >
+                          <MoreVertIcon fontSize="small" />
+                        </IconButton>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
       </Card>
 
-      {/* Create User Dialog */}
+      <Menu
+        anchorEl={menuAnchorEl}
+        open={Boolean(menuAnchorEl && menuUser)}
+        onClose={handleCloseMenu}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        {menuUser && (
+          <MenuItem onClick={() => handleOpenEdit(menuUser)}>
+            <ListItemIcon>
+              <Edit fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Editar</ListItemText>
+          </MenuItem>
+        )}
+        {menuUser && (
+          <MenuItem onClick={() => handleOpenAssociate(menuUser)}>
+            <ListItemIcon>
+              <LinkIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Associar organização</ListItemText>
+          </MenuItem>
+        )}
+        {menuUser && !isMenuUserSelf && (
+          <MenuItem
+            onClick={() => handleToggleStatusAction(menuUser)}
+            disabled={toggleStatusMutation.isPending}
+          >
+            <ListItemIcon>
+              {menuUser.isActive ? (
+                <BlockIcon fontSize="small" />
+              ) : (
+                <CheckCircleOutlineIcon fontSize="small" />
+              )}
+            </ListItemIcon>
+            <ListItemText>
+              {menuUser.isActive ? 'Inativar usuário' : 'Reativar usuário'}
+            </ListItemText>
+          </MenuItem>
+        )}
+        {menuUser && !menuUser.isSystemAdmin && <Divider />}
+        {menuUser && !menuUser.isSystemAdmin && (
+          <MenuItem
+            onClick={() => handleDeleteAction(menuUser)}
+            sx={{ color: 'error.main' }}
+          >
+            <ListItemIcon sx={{ color: 'error.main' }}>
+              <DeleteForeverIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Excluir permanentemente</ListItemText>
+          </MenuItem>
+        )}
+      </Menu>
+
       <Dialog
         open={openCreateDialog}
         onClose={() => {
@@ -478,10 +904,14 @@ export function AdminUsersPage() {
         </form>
       </Dialog>
 
-      {/* Associate User Dialog */}
       <Dialog
         open={openAssociateDialog}
-        onClose={() => setOpenAssociateDialog(false)}
+        onClose={() => {
+          setOpenAssociateDialog(false);
+          setSelectedUser(null);
+          resetAssociate();
+          setError('');
+        }}
         maxWidth="sm"
         fullWidth
       >
@@ -504,6 +934,7 @@ export function AdminUsersPage() {
               label="Organização"
               margin="normal"
               required
+              defaultValue=""
               {...registerAssociate('organizationId')}
             >
               {organizations?.map(org => (
@@ -549,6 +980,63 @@ export function AdminUsersPage() {
           </DialogActions>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(dissociateTarget)}
+        title="Remover organização"
+        message={
+          dissociateTarget
+            ? `Deseja remover o vínculo de "${dissociateTarget.user.name}" com a organização "${dissociateTarget.org.name}"? O acesso a esta organização será revogado imediatamente.`
+            : ''
+        }
+        confirmLabel="Remover"
+        onConfirm={() => {
+          if (dissociateTarget) {
+            dissociateMutation.mutate(dissociateTarget);
+          }
+        }}
+        onCancel={() => setDissociateTarget(null)}
+        isLoading={dissociateMutation.isPending}
+      />
+
+      <ConfirmDialog
+        open={Boolean(inactivateTarget)}
+        title="Inativar usuário"
+        message={
+          inactivateTarget
+            ? `Deseja inativar "${inactivateTarget.name}" (${inactivateTarget.email})? O acesso será bloqueado imediatamente na próxima requisição. Esta ação é reversível e a conta poderá ser reativada a qualquer momento.`
+            : ''
+        }
+        confirmLabel="Inativar"
+        onConfirm={() => {
+          if (inactivateTarget) {
+            toggleStatusMutation.mutate({
+              user: inactivateTarget,
+              isActive: false,
+            });
+          }
+        }}
+        onCancel={() => setInactivateTarget(null)}
+        isLoading={toggleStatusMutation.isPending}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Excluir usuário permanentemente"
+        message={
+          deleteTarget
+            ? `Esta ação é irreversível. A conta de "${deleteTarget.name}" (${deleteTarget.email}), seus vínculos organizacionais e sessões de login social serão removidos definitivamente, preservando o histórico financeiro e de auditoria. Para um bloqueio temporário e reversível, utilize "Inativar usuário".`
+            : ''
+        }
+        confirmLabel="Excluir permanentemente"
+        onConfirm={() => {
+          if (deleteTarget) {
+            deleteMutation.mutate(deleteTarget);
+          }
+        }}
+        onCancel={() => setDeleteTarget(null)}
+        isLoading={deleteMutation.isPending}
+      />
     </Container>
   );
 }

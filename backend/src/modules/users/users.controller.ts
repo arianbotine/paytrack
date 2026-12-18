@@ -120,9 +120,21 @@ export class AdminUsersController {
   @ApiOperation({ summary: '[Admin] Atualizar usuário' })
   async updateUser(
     @Param('userId') userId: string,
-    @Body() updateDto: UpdateSystemUserDto
+    @Body() updateDto: UpdateSystemUserDto,
+    @CurrentUser('sub') currentUserId: string
   ) {
-    return this.usersService.updateSystemUser(userId, updateDto);
+    return this.usersService.updateSystemUser(userId, updateDto, currentUserId);
+  }
+
+  @Delete(':userId')
+  @ApiOperation({
+    summary: '[Admin] Excluir permanentemente usuário do sistema',
+  })
+  async deleteUser(
+    @Param('userId') userId: string,
+    @CurrentUser('sub') currentUserId: string
+  ) {
+    return this.usersService.deleteSystemUser(userId, currentUserId);
   }
 
   @Post(':userId/organizations/:organizationId')

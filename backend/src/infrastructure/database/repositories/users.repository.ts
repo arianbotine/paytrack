@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, User } from '../prisma-client';
+import { Prisma, User, UserRole } from '../prisma-client';
 import { PrismaService } from '../prisma.service';
 import { resolveDbClient } from '../transaction.manager';
 import { TransactionContext } from '../types/transaction.types';
@@ -11,6 +11,7 @@ const USER_PUBLIC_SELECT = {
   name: true,
   isSystemAdmin: true,
   isActive: true,
+  lastLoginAt: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -45,6 +46,7 @@ export type UserWithOrganizationsSummary = Prisma.UserGetPayload<{
     name: true;
     isSystemAdmin: true;
     isActive: true;
+    lastLoginAt: true;
     createdAt: true;
     updatedAt: true;
     organizations: {
@@ -59,6 +61,19 @@ export type UserWithOrganizationsSummary = Prisma.UserGetPayload<{
     };
   };
 }>;
+
+export interface AuthSessionState {
+  id: string;
+  isActive: boolean;
+  isSystemAdmin: boolean;
+  organizationMembership: {
+    isActive: boolean;
+    role: UserRole;
+    organization: {
+      isActive: boolean;
+    };
+  } | null;
+}
 
 export interface CreateUserData {
   email: string;
@@ -146,7 +161,10 @@ export class UsersRepository {
           },
         },
       },
-      orderBy: { name: 'asc' },
+      orderBy: [
+        { lastLoginAt: { sort: 'desc', nulls: 'last' } },
+        { createdAt: 'desc' },
+      ],
     });
   }
 
@@ -208,5 +226,91 @@ export class UsersRepository {
       where: { id },
       data: { lastLoginAt },
     });
+  }
+
+  async countActiveSystemAdmins(tx?: TransactionContext): Promise<number> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.user.count({
+      where: {
+        isSystemAdmin: true,
+        isActive: true,
+      },
+    });
+  }
+
+  async findAuthSessionState(
+    userId: string,
+    organizationId?: string,
+    tx?: TransactionContext
+  ): Promise<AuthSessionState | null> {
+    const db = resolveDbClient(this.prisma, tx);
+
+    if (!organizationId) {
+      const user = await db.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          isActive: true,
+          isSystemAdmin: true,
+        },
+      });
+
+      if (!user) {
+        return null;
+      }
+
+      return {
+        ...user,
+        organizationMembership: null,
+      };
+    }
+
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        isActive: true,
+        isSystemAdmin: true,
+        organizations: {
+          where: { organizationId },
+          select: {
+            isActive: true,
+            role: true,
+            organization: {
+              select: {
+                isActive: true,
+              },
+            },
+          },
+          take: 1,
+        },
+      },
+    });
+
+    if (!user) {
+      return null;
+    }
+
+    return {
+      id: user.id,
+      isActive: user.isActive,
+      isSystemAdmin: user.isSystemAdmin,
+      organizationMembership: user.organizations[0] ?? null,
+    };
+  }
+
+  async deleteWithSocialAuth(
+    userId: string,
+    email: string,
+    tx?: TransactionContext
+  ): Promise<void> {
+    const db = resolveDbClient(this.prisma, tx);
+    try {
+      await db.baUser.deleteMany({ where: { email } });
+      await db.baVerification.deleteMany({ where: { identifier: email } });
+      await db.user.delete({ where: { id: userId } });
+    } catch (error) {
+      PrismaErrorHandler.handleError(error, 'Usuário');
+    }
   }
 }
