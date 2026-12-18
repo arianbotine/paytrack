@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GoogleLogin, type CredentialResponse } from '@react-oauth/google';
 import { Box, CircularProgress, Typography, useTheme } from '@mui/material';
@@ -28,105 +28,123 @@ export function GoogleSignInButton({
   const setAuth = useAuthStore(state => state.setAuth);
   const [submitting, setSubmitting] = useState(false);
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const onLoadingChangeRef = useRef(onLoadingChange);
+  onLoadingChangeRef.current = onLoadingChange;
+
+  const setLoadingState = useCallback((value: boolean) => {
+    setSubmitting(value);
+    onLoadingChangeRef.current?.(value);
+  }, []);
+
+  const handleSuccess = useCallback(
+    async (credentialResponse: CredentialResponse) => {
+      const idToken = credentialResponse.credential;
+      if (!idToken) {
+        onErrorRef.current(
+          'Não foi possível obter a credencial do Google. Tente novamente.'
+        );
+        return;
+      }
+
+      setLoadingState(true);
+      onErrorRef.current('');
+
+      try {
+        const response = await api.post('/auth/google', { idToken });
+        const { user, accessToken } = response.data;
+        setAuth(user, accessToken);
+
+        saveLastUser({
+          email: user.email,
+          name: user.name,
+          organizationName: user.currentOrganization?.name,
+        });
+
+        if (user.currentOrganization) {
+          navigate('/dashboard');
+        } else if (user.availableOrganizations.length > 0) {
+          navigate('/select-organization');
+        } else if (user.isSystemAdmin) {
+          navigate('/admin');
+        } else {
+          navigate('/select-organization');
+        }
+      } catch (err: any) {
+        const message = err.response?.data?.message;
+        onErrorRef.current(
+          Array.isArray(message)
+            ? message[0]
+            : message ||
+                'Não foi possível autenticar com o Google. Tente novamente.'
+        );
+      } finally {
+        setLoadingState(false);
+      }
+    },
+    [navigate, setAuth, setLoadingState]
+  );
+
+  const handleGoogleError = useCallback(() => {
+    onErrorRef.current(
+      'Não foi possível concluir a autenticação com o Google. Tente novamente.'
+    );
+  }, []);
+
+  const handleCredentialResponse = useCallback(
+    (credentialResponse: CredentialResponse) => {
+      void handleSuccess(credentialResponse);
+    },
+    [handleSuccess]
+  );
+
   if (!isGoogleAuthConfigured) {
     return null;
   }
 
-  const setLoadingState = (value: boolean) => {
-    setSubmitting(value);
-    onLoadingChange?.(value);
-  };
+  return (
+    <>
+      {submitting && (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 1.5,
+            minHeight: 40,
+            mb: 1,
+          }}
+        >
+          <CircularProgress size={20} />
+          <Typography variant="body2" color="text.secondary">
+            Autenticando com Google...
+          </Typography>
+        </Box>
+      )}
 
-  const handleSuccess = async (credentialResponse: CredentialResponse) => {
-    const idToken = credentialResponse.credential;
-    if (!idToken) {
-      onError('Não foi possível obter a credencial do Google. Tente novamente.');
-      return;
-    }
-
-    setLoadingState(true);
-    onError('');
-
-    try {
-      const response = await api.post('/auth/google', { idToken });
-      const { user, accessToken } = response.data;
-      setAuth(user, accessToken);
-
-      saveLastUser({
-        email: user.email,
-        name: user.name,
-        organizationName: user.currentOrganization?.name,
-      });
-
-      if (user.currentOrganization) {
-        navigate('/dashboard');
-      } else if (user.availableOrganizations.length > 0) {
-        navigate('/select-organization');
-      } else if (user.isSystemAdmin) {
-        navigate('/admin');
-      } else {
-        navigate('/select-organization');
-      }
-    } catch (err: any) {
-      const message = err.response?.data?.message;
-      onError(
-        Array.isArray(message)
-          ? message[0]
-          : message || 'Não foi possível autenticar com o Google. Tente novamente.'
-      );
-    } finally {
-      setLoadingState(false);
-    }
-  };
-
-  const handleGoogleError = () => {
-    onError('Não foi possível concluir a autenticação com o Google. Tente novamente.');
-  };
-
-  if (submitting) {
-    return (
       <Box
         sx={{
-          display: 'flex',
-          alignItems: 'center',
+          display: submitting ? 'none' : 'flex',
           justifyContent: 'center',
-          gap: 1.5,
-          minHeight: 40,
+          width: '100%',
           mb: 1,
+          opacity: disabled ? 0.6 : 1,
+          pointerEvents: disabled ? 'none' : 'auto',
         }}
       >
-        <CircularProgress size={20} />
-        <Typography variant="body2" color="text.secondary">
-          Autenticando com Google...
-        </Typography>
+        <GoogleLogin
+          onSuccess={handleCredentialResponse}
+          onError={handleGoogleError}
+          ux_mode="popup"
+          useOneTap={false}
+          size="large"
+          shape="rectangular"
+          theme={theme.palette.mode === 'dark' ? 'filled_black' : 'outline'}
+          text={text}
+          width="336"
+        />
       </Box>
-    );
-  }
-
-  return (
-    <Box
-      sx={{
-        display: 'flex',
-        justifyContent: 'center',
-        width: '100%',
-        mb: 1,
-        opacity: disabled ? 0.6 : 1,
-        pointerEvents: disabled ? 'none' : 'auto',
-      }}
-    >
-      <GoogleLogin
-        onSuccess={credentialResponse => {
-          void handleSuccess(credentialResponse);
-        }}
-        onError={handleGoogleError}
-        ux_mode="popup"
-        useOneTap={false}
-        size="large"
-        shape="rectangular"
-        theme={theme.palette.mode === 'dark' ? 'filled_black' : 'outline'}
-        text={text}
-        width="336"
-      />
-    </Box>
+    </>
   );
 }

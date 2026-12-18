@@ -214,8 +214,15 @@ export function LoginPage() {
                 )}
               </Box>
 
-              {/* Email oculto mas registrado no form */}
-              <input type="hidden" {...register('email')} />
+              <input
+                type="email"
+                autoComplete="username"
+                readOnly
+                tabIndex={-1}
+                aria-hidden="true"
+                style={{ display: 'none' }}
+                {...register('email')}
+              />
 
               <TextField
                 fullWidth
