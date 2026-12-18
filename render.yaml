@@ -43,7 +43,7 @@ services:
 
       # CORS Origins - Lista de origens permitidas separadas por vírgula
       - key: CORS_ORIGINS
-        value: https://paytrack-five.vercel.app,https://paytrack-six.vercel.app,http://localhost:5173,http://localhost:3000
+        value: https://paytrack-five.vercel.app
 
       # Google Identity Services (GIS) - Autenticação Federada
       # IMPORTANTE: Configure este valor manualmente no dashboard do Render
@@ -61,7 +61,7 @@ services:
         sync: false # Não sincronizar - configurar manualmente
 
       - key: JWT_EXPIRES_IN
-        value: 7d
+        value: 15m
 
       - key: JWT_REFRESH_EXPIRES_IN
         value: 7d

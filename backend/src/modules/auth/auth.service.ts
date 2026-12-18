@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -10,6 +11,7 @@ import * as bcrypt from 'bcryptjs';
 import {
   OrganizationInviteCodesRepository,
   OrganizationsRepository,
+  RefreshSessionsRepository,
   TransactionManager,
   UserOrganizationsRepository,
   UsersRepository,
@@ -31,6 +33,32 @@ import {
 const INVALID_INVITE_CODE_MESSAGE =
   'Código de acesso inválido, expirado ou já utilizado';
 
+const DEFAULT_REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function hashRefreshToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function parseDurationMs(value: string, fallbackMs: number): number {
+  const match = /^(\d+)([smhd])$/i.exec(value.trim());
+  if (!match) {
+    const numericSeconds = Number(value);
+    return Number.isFinite(numericSeconds) && numericSeconds > 0
+      ? numericSeconds * 1000
+      : fallbackMs;
+  }
+
+  const amount = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const multipliers: Record<string, number> = {
+    s: 1000,
+    m: 60 * 1000,
+    h: 60 * 60 * 1000,
+    d: 24 * 60 * 60 * 1000,
+  };
+  return amount * multipliers[unit];
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -38,6 +66,7 @@ export class AuthService {
     private readonly organizationsRepository: OrganizationsRepository,
     private readonly organizationInviteCodesRepository: OrganizationInviteCodesRepository,
     private readonly userOrganizationsRepository: UserOrganizationsRepository,
+    private readonly refreshSessionsRepository: RefreshSessionsRepository,
     private readonly transactionManager: TransactionManager,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService
@@ -207,6 +236,8 @@ export class AuthService {
         user.isSystemAdmin
       );
 
+      await this.persistRefreshSession(user.id, tokens.refreshToken);
+
       return {
         ...tokens,
         user: {
@@ -245,6 +276,8 @@ export class AuthService {
       user.isSystemAdmin
     );
 
+    await this.persistRefreshSession(user.id, tokens.refreshToken);
+
     return {
       ...tokens,
       user: {
@@ -259,18 +292,40 @@ export class AuthService {
   }
 
   async refreshTokens(refreshToken: string): Promise<AuthResponseDto> {
-    const payload = await this.jwtService.verifyAsync<JwtPayload>(
-      refreshToken,
-      {
+    let payload: JwtPayload;
+    try {
+      payload = await this.jwtService.verifyAsync<JwtPayload>(refreshToken, {
         secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
-      }
-    );
+      });
+    } catch {
+      throw new UnauthorizedException('Token inválido ou expirado');
+    }
+
+    const tokenHash = hashRefreshToken(refreshToken);
+    const session =
+      await this.refreshSessionsRepository.findByTokenHash(tokenHash);
+
+    if (!session || session.userId !== payload.sub) {
+      throw new UnauthorizedException('Sessão inválida ou expirada');
+    }
+
+    if (session.revokedAt !== null || session.replacedBySessionId !== null) {
+      await this.refreshSessionsRepository.revokeFamily(session.familyId);
+      throw new UnauthorizedException(
+        'Sessão comprometida. Faça login novamente.'
+      );
+    }
+
+    if (session.expiresAt <= new Date()) {
+      throw new UnauthorizedException('Sessão expirada');
+    }
 
     const user = await this.usersRepository.findByIdWithActiveOrganizations(
       payload.sub
     );
 
     if (!user || !user.isActive) {
+      await this.refreshSessionsRepository.revokeFamily(session.familyId);
       throw new UnauthorizedException('Token inválido');
     }
 
@@ -313,6 +368,40 @@ export class AuthService {
       user.isSystemAdmin
     );
 
+    const nextSessionId = randomUUID();
+    const rotated = await this.transactionManager.run(async tx => {
+      const marked = await this.refreshSessionsRepository.markRotatedAtomically(
+        session.id,
+        nextSessionId,
+        new Date(),
+        tx
+      );
+
+      if (!marked) {
+        return false;
+      }
+
+      await this.refreshSessionsRepository.create(
+        {
+          id: nextSessionId,
+          userId: user.id,
+          familyId: session.familyId,
+          tokenHash: hashRefreshToken(tokens.refreshToken),
+          expiresAt: this.getRefreshExpiresAt(),
+        },
+        tx
+      );
+
+      return true;
+    });
+
+    if (!rotated) {
+      await this.refreshSessionsRepository.revokeFamily(session.familyId);
+      throw new UnauthorizedException(
+        'Sessão comprometida. Faça login novamente.'
+      );
+    }
+
     return {
       ...tokens,
       user: {
@@ -324,6 +413,20 @@ export class AuthService {
         availableOrganizations,
       },
     };
+  }
+
+  async revokeRefreshToken(refreshToken?: string): Promise<void> {
+    if (!refreshToken) {
+      return;
+    }
+
+    const tokenHash = hashRefreshToken(refreshToken);
+    const session =
+      await this.refreshSessionsRepository.findByTokenHash(tokenHash);
+
+    if (session) {
+      await this.refreshSessionsRepository.revokeFamily(session.familyId);
+    }
   }
 
   async createSessionForUser(
@@ -363,6 +466,8 @@ export class AuthService {
       role,
       user.isSystemAdmin
     );
+
+    await this.persistRefreshSession(user.id, tokens.refreshToken);
 
     return {
       ...tokens,
@@ -416,6 +521,29 @@ export class AuthService {
       }));
   }
 
+  private getRefreshExpiresAt(): Date {
+    const rawTtl = this.configService.get<string>(
+      'JWT_REFRESH_EXPIRES_IN',
+      '7d'
+    );
+    const ttlMs = parseDurationMs(rawTtl, DEFAULT_REFRESH_TTL_MS);
+    return new Date(Date.now() + ttlMs);
+  }
+
+  private async persistRefreshSession(
+    userId: string,
+    refreshToken: string,
+    familyId: string = randomUUID()
+  ) {
+    return this.refreshSessionsRepository.create({
+      id: randomUUID(),
+      userId,
+      familyId,
+      tokenHash: hashRefreshToken(refreshToken),
+      expiresAt: this.getRefreshExpiresAt(),
+    });
+  }
+
   private async generateTokens(
     user: UserWithActiveOrganizations,
     organizationId?: string,
@@ -430,6 +558,11 @@ export class AuthService {
       isSystemAdmin,
     };
 
+    const refreshPayload = {
+      ...payload,
+      jti: randomUUID(),
+    };
+
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(payload, {
         secret: this.configService.get<string>('JWT_SECRET'),
@@ -438,7 +571,7 @@ export class AuthService {
           '15m'
         ) as JwtSignOptions['expiresIn'],
       }),
-      this.jwtService.signAsync(payload, {
+      this.jwtService.signAsync(refreshPayload, {
         secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
         expiresIn: this.configService.get<string>(
           'JWT_REFRESH_EXPIRES_IN',

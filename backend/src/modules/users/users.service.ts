@@ -9,6 +9,7 @@ import * as bcrypt from 'bcryptjs';
 import { UserRole } from '../../infrastructure/database/prisma-client';
 import {
   OrganizationsRepository,
+  RefreshSessionsRepository,
   TransactionManager,
   UpdateUserData,
   UserOrganizationsRepository,
@@ -28,6 +29,7 @@ export class UsersService {
     private readonly usersRepository: UsersRepository,
     private readonly userOrganizationsRepository: UserOrganizationsRepository,
     private readonly organizationsRepository: OrganizationsRepository,
+    private readonly refreshSessionsRepository: RefreshSessionsRepository,
     private readonly transactionManager: TransactionManager
   ) {}
 
@@ -73,7 +75,20 @@ export class UsersService {
     };
   }
 
-  async create(organizationId: string, createDto: CreateUserDto) {
+  async create(
+    organizationId: string,
+    createDto: CreateUserDto,
+    currentUserRole?: UserRole
+  ) {
+    if (
+      currentUserRole === UserRole.ADMIN &&
+      createDto.role === UserRole.OWNER
+    ) {
+      throw new ForbiddenException(
+        'Apenas proprietários podem gerenciar o papel OWNER'
+      );
+    }
+
     const existingUser = await this.usersRepository.findByEmail(
       createDto.email
     );
@@ -118,18 +133,14 @@ export class UsersService {
     };
   }
 
-  async update(id: string, organizationId: string, updateDto: UpdateUserDto) {
-    if (updateDto.password) {
-      if (!updateDto.confirmPassword) {
-        throw new BadRequestException('Confirmação de senha é obrigatória');
-      }
-      if (updateDto.password !== updateDto.confirmPassword) {
-        throw new BadRequestException('As senhas não coincidem');
-      }
-    }
-
+  async update(
+    id: string,
+    organizationId: string,
+    updateDto: UpdateUserDto,
+    currentUserRole?: UserRole
+  ) {
     const userOrg =
-      await this.userOrganizationsRepository.findByUserAndOrganization(
+      await this.userOrganizationsRepository.findByUserAndOrganizationWithUser(
         id,
         organizationId
       );
@@ -138,63 +149,57 @@ export class UsersService {
       throw new NotFoundException('Usuário não encontrado nesta organização');
     }
 
-    if (updateDto.email) {
-      const existingUser = await this.usersRepository.findByEmailExcludingId(
-        updateDto.email,
-        id
+    if (userOrg.user.isSystemAdmin) {
+      throw new ForbiddenException(
+        'Não é permitido alterar um administrador do sistema'
       );
-
-      if (existingUser) {
-        throw new ConflictException('Email já cadastrado no sistema');
-      }
     }
 
-    const result = await this.transactionManager.run(async tx => {
-      const userData: UpdateUserData = {};
+    if (
+      currentUserRole === UserRole.ADMIN &&
+      (userOrg.role === UserRole.OWNER || updateDto.role === UserRole.OWNER)
+    ) {
+      throw new ForbiddenException(
+        'Apenas proprietários podem gerenciar o papel OWNER'
+      );
+    }
 
-      if (updateDto.email) userData.email = updateDto.email;
-      if (updateDto.name) userData.name = updateDto.name;
-      if (updateDto.password) {
-        userData.password = await bcrypt.hash(updateDto.password, 10);
-      }
-      if (updateDto.isActive !== undefined) {
-        userData.isActive = updateDto.isActive;
-      }
+    const membershipData: { role?: UserRole; isActive?: boolean } = {};
 
-      const user = await this.usersRepository.update(id, userData, tx);
+    if (updateDto.role !== undefined) {
+      membershipData.role = updateDto.role;
+    }
+    if (updateDto.isActive !== undefined) {
+      membershipData.isActive = updateDto.isActive;
+    }
 
-      if (updateDto.role) {
-        await this.userOrganizationsRepository.updateRole(
-          id,
-          organizationId,
-          updateDto.role,
-          tx
-        );
-      }
-
-      const updatedUserOrg =
-        await this.userOrganizationsRepository.findByUserAndOrganization(
-          id,
-          organizationId,
-          tx
-        );
-
-      return { user, role: updatedUserOrg!.role };
-    });
+    const updatedMembership =
+      Object.keys(membershipData).length > 0
+        ? await this.userOrganizationsRepository.updateMembership(
+            id,
+            organizationId,
+            membershipData
+          )
+        : userOrg;
 
     return {
-      id: result.user.id,
-      email: result.user.email,
-      name: result.user.name,
-      role: result.role,
-      isSystemAdmin: result.user.isSystemAdmin,
-      isActive: result.user.isActive,
-      createdAt: result.user.createdAt,
-      updatedAt: result.user.updatedAt,
+      id: userOrg.user.id,
+      email: userOrg.user.email,
+      name: userOrg.user.name,
+      role: updatedMembership.role,
+      isSystemAdmin: userOrg.user.isSystemAdmin,
+      isActive: updatedMembership.isActive && userOrg.user.isActive,
+      createdAt: userOrg.user.createdAt,
+      updatedAt: userOrg.user.updatedAt,
     };
   }
 
-  async remove(id: string, organizationId: string, currentUserId: string) {
+  async remove(
+    id: string,
+    organizationId: string,
+    currentUserId: string,
+    currentUserRole?: UserRole
+  ) {
     if (id === currentUserId) {
       throw new ConflictException('Você não pode excluir seu próprio usuário');
     }
@@ -207,6 +212,18 @@ export class UsersService {
 
     if (!userOrg) {
       throw new NotFoundException('Usuário não encontrado nesta organização');
+    }
+
+    if (userOrg.user.isSystemAdmin) {
+      throw new ForbiddenException(
+        'Não é permitido remover um administrador do sistema'
+      );
+    }
+
+    if (currentUserRole === UserRole.ADMIN && userOrg.role === UserRole.OWNER) {
+      throw new ForbiddenException(
+        'Apenas proprietários podem gerenciar o papel OWNER'
+      );
     }
 
     await this.userOrganizationsRepository.delete(id, organizationId);
@@ -241,9 +258,6 @@ export class UsersService {
 
     if (updateDto.email) userData.email = updateDto.email;
     if (updateDto.name) userData.name = updateDto.name;
-    if (updateDto.password) {
-      userData.password = await bcrypt.hash(updateDto.password, 10);
-    }
 
     return this.usersRepository.update(userId, userData);
   }
@@ -272,6 +286,7 @@ export class UsersService {
 
     const hashedPassword = await bcrypt.hash(changePasswordDto.newPassword, 10);
     await this.usersRepository.updatePassword(userId, hashedPassword);
+    await this.refreshSessionsRepository.revokeAllForUser(userId);
 
     return { message: 'Senha alterada com sucesso' };
   }
@@ -346,7 +361,13 @@ export class UsersService {
       userData.isActive = updateDto.isActive;
     }
 
-    return this.usersRepository.update(userId, userData);
+    const updated = await this.usersRepository.update(userId, userData);
+
+    if (updateDto.isActive === false) {
+      await this.refreshSessionsRepository.revokeAllForUser(userId);
+    }
+
+    return updated;
   }
 
   async deleteSystemUser(userId: string, currentUserId: string) {

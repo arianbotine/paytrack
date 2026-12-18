@@ -7,6 +7,7 @@ import {
   CreateReceivableInstallmentData,
   ReceivableInstallmentsRepository,
   ReceivablesRepository,
+  TenantOwnershipValidator,
   TransactionManager,
 } from '../../../infrastructure/database';
 import { UpdateReceivableDto } from '../dto/receivable.dto';
@@ -18,7 +19,8 @@ export class UpdateReceivableUseCase {
   constructor(
     private readonly receivablesRepository: ReceivablesRepository,
     private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository,
-    private readonly transactionManager: TransactionManager
+    private readonly transactionManager: TransactionManager,
+    private readonly ownershipValidator: TenantOwnershipValidator
   ) {}
 
   async execute(id: string, organizationId: string, dto: UpdateReceivableDto) {
@@ -55,6 +57,28 @@ export class UpdateReceivableUseCase {
       amountChanged && !hasAnyPayment && receivable.installments.length > 0;
 
     const updated = await this.transactionManager.run(async tx => {
+      if (customerId) {
+        await this.ownershipValidator.ensureCustomerBelongsToOrg(
+          organizationId,
+          customerId,
+          tx
+        );
+      }
+      if (categoryId) {
+        await this.ownershipValidator.ensureCategoryBelongsToOrg(
+          organizationId,
+          categoryId,
+          tx
+        );
+      }
+      if (tagIds !== undefined) {
+        await this.ownershipValidator.ensureTagsBelongToOrg(
+          organizationId,
+          tagIds,
+          tx
+        );
+      }
+
       if (shouldRecalculateInstallments) {
         const existingDueDates = receivable.installments.map(inst => {
           const date = new Date(inst.dueDate);

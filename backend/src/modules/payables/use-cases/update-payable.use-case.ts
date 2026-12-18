@@ -6,6 +6,7 @@ import {
 import { AccountStatus } from '../../../infrastructure/database/prisma-client';
 import {
   PayablesRepository,
+  TenantOwnershipValidator,
   TransactionManager,
 } from '../../../infrastructure/database';
 import { PayableInstallmentsManager } from '../domain';
@@ -17,7 +18,8 @@ export class UpdatePayableUseCase {
   constructor(
     private readonly payablesRepository: PayablesRepository,
     private readonly transactionManager: TransactionManager,
-    private readonly installmentsManager: PayableInstallmentsManager
+    private readonly installmentsManager: PayableInstallmentsManager,
+    private readonly ownershipValidator: TenantOwnershipValidator
   ) {}
 
   async execute(id: string, organizationId: string, dto: UpdatePayableDto) {
@@ -60,6 +62,28 @@ export class UpdatePayableUseCase {
       amountChanged && installments.length > 0;
 
     await this.transactionManager.run(async tx => {
+      if (updateData.vendorId) {
+        await this.ownershipValidator.ensureVendorBelongsToOrg(
+          organizationId,
+          updateData.vendorId,
+          tx
+        );
+      }
+      if (updateData.categoryId) {
+        await this.ownershipValidator.ensureCategoryBelongsToOrg(
+          organizationId,
+          updateData.categoryId,
+          tx
+        );
+      }
+      if (tagIds !== undefined) {
+        await this.ownershipValidator.ensureTagsBelongToOrg(
+          organizationId,
+          tagIds,
+          tx
+        );
+      }
+
       const updated = await this.payablesRepository.update(
         id,
         {

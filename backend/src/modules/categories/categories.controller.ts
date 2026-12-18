@@ -14,10 +14,13 @@ import {
   ApiBearerAuth,
   ApiQuery,
 } from '@nestjs/swagger';
-import { CategoryType } from '../../infrastructure/database/prisma-client';
+import {
+  CategoryType,
+  UserRole,
+} from '../../infrastructure/database/prisma-client';
 import { CategoriesService } from './categories.service';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto/category.dto';
-import { CurrentUser } from '../../shared/decorators';
+import { CurrentUser, Roles } from '../../shared/decorators';
 
 @ApiTags('Categorias')
 @ApiBearerAuth()
@@ -51,6 +54,7 @@ export class CategoriesController {
   }
 
   @Post()
+  @Roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
   @ApiOperation({ summary: 'Criar nova categoria' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
@@ -60,6 +64,7 @@ export class CategoriesController {
   }
 
   @Patch(':id')
+  @Roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
   @ApiOperation({ summary: 'Atualizar categoria' })
   async update(
     @Param('id') id: string,
@@ -70,6 +75,7 @@ export class CategoriesController {
   }
 
   @Delete(':id')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Excluir categoria' })
   async remove(
     @Param('id') id: string,

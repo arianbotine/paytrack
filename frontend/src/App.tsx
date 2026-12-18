@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore, isAuthenticated } from './lib/stores/authStore';
+import { useAuthBootstrap } from './lib/hooks/useAuthBootstrap';
 import { useServerKeepAlive } from './lib/hooks/useServerKeepAlive';
 import { useOrganizationChangeHandler } from './lib/hooks/useOrganizationChangeHandler';
 import { MainLayout } from './shared/components/Layout/MainLayout';
@@ -138,13 +139,24 @@ const OrganizationSettingsPage = lazy(() =>
 );
 
 function PrivateRoute({ children }: Readonly<{ children: React.ReactNode }>) {
+  const isBootstrapping = useAuthStore(state => state.isBootstrapping);
   const authenticated = useAuthStore(isAuthenticated);
+
+  if (isBootstrapping) {
+    return <LoadingOverlay open />;
+  }
+
   return authenticated ? <>{children}</> : <Navigate to="/login" />;
 }
 
 function AdminRoute({ children }: Readonly<{ children: React.ReactNode }>) {
+  const isBootstrapping = useAuthStore(state => state.isBootstrapping);
   const authenticated = useAuthStore(isAuthenticated);
   const user = useAuthStore(state => state.user);
+
+  if (isBootstrapping) {
+    return <LoadingOverlay open />;
+  }
 
   if (!authenticated) {
     return <Navigate to="/login" />;
@@ -158,6 +170,8 @@ function AdminRoute({ children }: Readonly<{ children: React.ReactNode }>) {
 }
 
 function App() {
+  useAuthBootstrap();
+
   // Hook global para manter servidor ativo (ping a cada 5 minutos)
   useServerKeepAlive();
 

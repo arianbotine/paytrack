@@ -56,18 +56,30 @@ export function setupRefreshInterceptor(instance: AxiosInstance) {
       }
 
       const requestUrl = originalRequest.url || '';
-      const isAuthRequest =
+      const isPublicAuthRequest =
         requestUrl.includes('/auth/login') ||
-        requestUrl.includes('/auth/refresh');
+        requestUrl.includes('/auth/google') ||
+        requestUrl.includes('/auth/register');
 
-      if (requestUrl.includes('/auth/login')) {
+      if (isPublicAuthRequest) {
         throw error;
       }
 
-      // Skip refresh para requisições de auth ou sem token
-      if (isAuthRequest || !useAuthStore.getState().accessToken) {
+      const isSilentBootstrapRefresh =
+        requestUrl.includes('/auth/refresh') &&
+        Boolean(originalRequest.headers?.['X-Silent-Request']);
+
+      if (isSilentBootstrapRefresh) {
+        throw error;
+      }
+
+      const isRefreshRequest = requestUrl.includes('/auth/refresh');
+
+      if (isRefreshRequest || !useAuthStore.getState().accessToken) {
         useAuthStore.getState().logout();
-        globalThis.location.href = '/login';
+        if (globalThis.location.pathname !== '/login') {
+          globalThis.location.href = '/login';
+        }
         throw error;
       }
 

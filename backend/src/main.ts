@@ -11,15 +11,22 @@ import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { json, urlencoded } from 'express';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { PerformanceInterceptor } from './shared/interceptors/performance.interceptor';
 import { TimeoutMiddleware } from './shared/middleware/timeout.middleware';
-import { logInfo, logError } from './shared/utils';
+import { buildCorsOptions, logInfo, logError } from './shared/utils';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     logger: ['error', 'warn'],
   });
+
+  const httpInstance = app.getHttpAdapter().getInstance();
+  httpInstance.set('trust proxy', 1);
+  httpInstance.disable('x-powered-by');
+
+  app.use(helmet());
 
   // Enable graceful shutdown hooks for Prisma
   app.enableShutdownHooks();
@@ -38,43 +45,16 @@ async function bootstrap() {
   app.useGlobalInterceptors(new PerformanceInterceptor());
 
   const isProduction = process.env.NODE_ENV === 'production';
-  const frontendUrl = process.env.CORS_ORIGINS;
 
-  if (isProduction && frontendUrl) {
-    // Em produção: usa apenas a URL específica do frontend
-    app.enableCors({
-      origin: frontendUrl,
-      methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-      credentials: true,
-      allowedHeaders: [
-        'Content-Type',
-        'Authorization',
-        'Cookie',
-        'idempotency-key',
-        'X-Silent-Request',
-        'X-Health-Check',
-        'x-health-check',
-      ],
-      exposedHeaders: ['Set-Cookie'],
-    });
-  } else {
-    // Em desenvolvimento: libera CORS completamente
-    app.enableCors({
-      origin: true, // Permite qualquer origem
-      methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-      credentials: true,
-      allowedHeaders: [
-        'Content-Type',
-        'Authorization',
-        'Cookie',
-        'idempotency-key',
-        'X-Silent-Request',
-        'X-Health-Check',
-        'x-health-check',
-      ],
-      exposedHeaders: ['Set-Cookie'],
-    });
-  }
+  app.enableCors(
+    buildCorsOptions(isProduction, process.env.CORS_ORIGINS, () => {
+      logError(
+        'CORS_ORIGINS não configurada em produção; aplicando política fail-closed (origin: false)',
+        undefined,
+        'Bootstrap'
+      );
+    })
+  );
 
   // Global validation pipe
   app.useGlobalPipes(

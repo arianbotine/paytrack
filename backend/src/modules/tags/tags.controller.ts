@@ -8,9 +8,10 @@ import {
   Param,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { UserRole } from '../../infrastructure/database/prisma-client';
 import { TagsService } from './tags.service';
 import { CreateTagDto, UpdateTagDto } from './dto/tag.dto';
-import { CurrentUser } from '../../shared/decorators';
+import { CurrentUser, Roles } from '../../shared/decorators';
 
 @ApiTags('Tags')
 @ApiBearerAuth()
@@ -34,6 +35,7 @@ export class TagsController {
   }
 
   @Post()
+  @Roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
   @ApiOperation({ summary: 'Criar nova tag' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
@@ -43,6 +45,7 @@ export class TagsController {
   }
 
   @Patch(':id')
+  @Roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
   @ApiOperation({ summary: 'Atualizar tag' })
   async update(
     @Param('id') id: string,
@@ -53,6 +56,7 @@ export class TagsController {
   }
 
   @Delete(':id')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Excluir tag' })
   async remove(
     @Param('id') id: string,

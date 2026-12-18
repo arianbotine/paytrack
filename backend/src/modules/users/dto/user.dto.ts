@@ -33,11 +33,11 @@ export class CreateUserDto {
   role!: UserRole;
 }
 
-export class UpdateUserDto extends PartialType(CreateUserDto) {
-  @ApiPropertyOptional({ example: 'senhaConfirmacao123' })
-  @IsString()
+export class UpdateUserDto {
+  @ApiPropertyOptional({ enum: UserRole, example: UserRole.ACCOUNTANT })
+  @IsEnum(UserRole)
   @IsOptional()
-  confirmPassword?: string;
+  role?: UserRole;
 
   @ApiPropertyOptional({ example: true })
   @IsBoolean()
@@ -47,6 +47,7 @@ export class UpdateUserDto extends PartialType(CreateUserDto) {
 
 export class UpdateProfileDto extends OmitType(PartialType(CreateUserDto), [
   'role',
+  'password',
 ] as const) {}
 
 export class AssociateUserDto {

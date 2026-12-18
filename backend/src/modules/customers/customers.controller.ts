@@ -14,9 +14,10 @@ import {
   ApiBearerAuth,
   ApiQuery,
 } from '@nestjs/swagger';
+import { UserRole } from '../../infrastructure/database/prisma-client';
 import { CustomersService } from './customers.service';
 import { CreateCustomerDto, UpdateCustomerDto } from './dto/customer.dto';
-import { CurrentUser } from '../../shared/decorators';
+import { CurrentUser, Roles } from '../../shared/decorators';
 
 @ApiTags('Devedores')
 @ApiBearerAuth()
@@ -44,6 +45,7 @@ export class CustomersController {
   }
 
   @Post()
+  @Roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
   @ApiOperation({ summary: 'Criar novo devedor' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
@@ -53,6 +55,7 @@ export class CustomersController {
   }
 
   @Patch(':id')
+  @Roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
   @ApiOperation({ summary: 'Atualizar devedor' })
   async update(
     @Param('id') id: string,
@@ -63,6 +66,7 @@ export class CustomersController {
   }
 
   @Delete(':id')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Excluir devedor' })
   async remove(
     @Param('id') id: string,

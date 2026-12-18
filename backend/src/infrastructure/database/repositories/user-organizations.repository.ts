@@ -72,6 +72,11 @@ export interface CreateUserOrganizationData {
   role: UserRole;
 }
 
+export interface UpdateUserOrganizationData {
+  role?: UserRole;
+  isActive?: boolean;
+}
+
 @Injectable()
 export class UserOrganizationsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -204,10 +209,10 @@ export class UserOrganizationsRepository {
     }
   }
 
-  async updateRole(
+  async updateMembership(
     userId: string,
     organizationId: string,
-    role: UserRole,
+    data: UpdateUserOrganizationData,
     tx?: TransactionContext
   ): Promise<UserOrganization> {
     const db = resolveDbClient(this.prisma, tx);
@@ -219,11 +224,20 @@ export class UserOrganizationsRepository {
             organizationId,
           },
         },
-        data: { role },
+        data,
       });
     } catch (error) {
       PrismaErrorHandler.handleError(error, 'Associação usuário-organização');
     }
+  }
+
+  async updateRole(
+    userId: string,
+    organizationId: string,
+    role: UserRole,
+    tx?: TransactionContext
+  ): Promise<UserOrganization> {
+    return this.updateMembership(userId, organizationId, { role }, tx);
   }
 
   async delete(

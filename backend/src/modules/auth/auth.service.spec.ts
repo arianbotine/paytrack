@@ -9,12 +9,13 @@ import type { Mock } from 'vitest';
 import {
   OrganizationInviteCodesRepository,
   OrganizationsRepository,
+  RefreshSessionsRepository,
   TransactionManager,
   UserOrganizationsRepository,
   UsersRepository,
 } from '../../infrastructure/database';
 import { UserRole } from '../../infrastructure/database/prisma-client';
-import { AuthService } from './auth.service';
+import { AuthService, hashRefreshToken } from './auth.service';
 
 describe('AuthService', () => {
   let usersRepository: {
@@ -35,6 +36,14 @@ describe('AuthService', () => {
   let userOrganizationsRepository: {
     findByUserAndOrganization: Mock;
     create: Mock;
+  };
+  let refreshSessionsRepository: {
+    create: Mock;
+    findByTokenHash: Mock;
+    markRotatedAtomically: Mock;
+    revokeByTokenHash: Mock;
+    revokeFamily: Mock;
+    revokeAllForUser: Mock;
   };
   let transactionManager: {
     run: Mock;
@@ -68,6 +77,22 @@ describe('AuthService', () => {
       findByUserAndOrganization: vi.fn(),
       create: vi.fn(),
     };
+    refreshSessionsRepository = {
+      create: vi.fn().mockResolvedValue({ id: 'sess-new' }),
+      findByTokenHash: vi.fn().mockResolvedValue({
+        id: 'sess-1',
+        userId: 'user-1',
+        familyId: 'fam-1',
+        tokenHash: hashRefreshToken('refresh-token'),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null,
+        replacedBySessionId: null,
+      }),
+      markRotatedAtomically: vi.fn().mockResolvedValue(true),
+      revokeByTokenHash: vi.fn().mockResolvedValue(1),
+      revokeFamily: vi.fn().mockResolvedValue(1),
+      revokeAllForUser: vi.fn().mockResolvedValue(1),
+    };
     transactionManager = {
       run: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn({ __tx: true })
@@ -86,6 +111,7 @@ describe('AuthService', () => {
       organizationsRepository as unknown as OrganizationsRepository,
       organizationInviteCodesRepository as unknown as OrganizationInviteCodesRepository,
       userOrganizationsRepository as unknown as UserOrganizationsRepository,
+      refreshSessionsRepository as unknown as RefreshSessionsRepository,
       transactionManager as unknown as TransactionManager,
       jwtService as unknown as JwtService,
       configService as unknown as ConfigService
@@ -300,6 +326,120 @@ describe('AuthService', () => {
 
       await expect(service.refreshTokens('refresh-token')).rejects.toThrow(
         UnauthorizedException
+      );
+      expect(refreshSessionsRepository.revokeFamily).toHaveBeenCalledWith(
+        'fam-1'
+      );
+    });
+
+    it('rotates session atomically in the same family on valid refresh', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-1',
+        email: 'user@empresa.com',
+        organizationId: 'org-1',
+        role: UserRole.ADMIN,
+        isSystemAdmin: false,
+      });
+      usersRepository.findByIdWithActiveOrganizations.mockResolvedValue({
+        id: 'user-1',
+        email: 'user@empresa.com',
+        name: 'Usuário',
+        isSystemAdmin: false,
+        isActive: true,
+        organizations: [
+          {
+            role: UserRole.ADMIN,
+            organization: {
+              id: 'org-1',
+              name: 'Org Ativa',
+              isActive: true,
+            },
+          },
+        ],
+      });
+
+      const result = await service.refreshTokens('refresh-token');
+
+      expect(refreshSessionsRepository.findByTokenHash).toHaveBeenCalledWith(
+        hashRefreshToken('refresh-token')
+      );
+      expect(
+        refreshSessionsRepository.markRotatedAtomically
+      ).toHaveBeenCalledWith(
+        'sess-1',
+        expect.any(String),
+        expect.any(Date),
+        { __tx: true }
+      );
+      expect(refreshSessionsRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-1',
+          familyId: 'fam-1',
+          tokenHash: hashRefreshToken(result.refreshToken),
+        }),
+        { __tx: true }
+      );
+    });
+
+    it('detects refresh token reuse and revokes entire session family', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-1',
+        email: 'user@empresa.com',
+        isSystemAdmin: false,
+      });
+      refreshSessionsRepository.findByTokenHash.mockResolvedValue({
+        id: 'sess-old',
+        userId: 'user-1',
+        familyId: 'fam-compromised',
+        tokenHash: hashRefreshToken('reused-token'),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: new Date(),
+        replacedBySessionId: 'sess-next',
+      });
+
+      await expect(service.refreshTokens('reused-token')).rejects.toThrow(
+        UnauthorizedException
+      );
+      expect(refreshSessionsRepository.revokeFamily).toHaveBeenCalledWith(
+        'fam-compromised'
+      );
+      expect(refreshSessionsRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('revokes entire family when atomic rotation detects concurrent reuse', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-1',
+        email: 'user@empresa.com',
+        isSystemAdmin: false,
+      });
+      usersRepository.findByIdWithActiveOrganizations.mockResolvedValue({
+        id: 'user-1',
+        email: 'user@empresa.com',
+        name: 'Usuário',
+        isSystemAdmin: false,
+        isActive: true,
+        organizations: [],
+      });
+      refreshSessionsRepository.markRotatedAtomically.mockResolvedValue(false);
+
+      await expect(service.refreshTokens('refresh-token')).rejects.toThrow(
+        UnauthorizedException
+      );
+      expect(refreshSessionsRepository.revokeFamily).toHaveBeenCalledWith(
+        'fam-1'
+      );
+    });
+  });
+
+  describe('revokeRefreshToken (logout)', () => {
+    it('revokes session family by refresh token hash', async () => {
+      await service.revokeRefreshToken('refresh-token');
+
+      expect(refreshSessionsRepository.findByTokenHash).toHaveBeenCalledWith(
+        hashRefreshToken('refresh-token')
+      );
+      expect(refreshSessionsRepository.revokeFamily).toHaveBeenCalledWith(
+        'fam-1'
       );
     });
   });

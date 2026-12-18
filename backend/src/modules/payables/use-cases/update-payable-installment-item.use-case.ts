@@ -56,6 +56,22 @@ export class UpdatePayableInstallmentItemUseCase {
         throw new NotFoundException('Item da parcela não encontrado');
       }
 
+      if (normalizedTagIds !== undefined) {
+        await this.helpers.ensureTagsBelongToOrganization(
+          tx,
+          resolvedOrganizationId,
+          normalizedTagIds
+        );
+      }
+
+      if (dto.categoryId) {
+        await this.helpers.ensureCategoryBelongsToOrganization(
+          tx,
+          resolvedOrganizationId,
+          dto.categoryId
+        );
+      }
+
       const isSplitGroup = this.helpers.isSplitGroup(existingItem);
 
       if (isSplitGroup) {
@@ -84,14 +100,6 @@ export class UpdatePayableInstallmentItemUseCase {
           }
         }
       } else {
-        if (normalizedTagIds !== undefined) {
-          await this.helpers.ensureTagsBelongToOrganization(
-            tx,
-            resolvedOrganizationId,
-            normalizedTagIds
-          );
-        }
-
         if (dto.amount !== undefined) {
           const otherItemsTotal =
             await this.helpers.getItemsTotalExcludingCurrentItem(

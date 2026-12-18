@@ -8,6 +8,7 @@ import {
   Res,
   Req,
   HttpException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Response, Request } from 'express';
 import {
@@ -36,6 +37,7 @@ import {
 import {
   setRefreshTokenCookie,
   clearRefreshTokenCookie,
+  parseCorsOrigins,
 } from '../../shared/utils';
 
 @ApiTags('Autenticação')
@@ -188,6 +190,8 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response
   ) {
+    this.validateRefreshOrigin(req);
+
     let refreshToken = req.cookies?.['refreshToken'];
 
     // For tests, also accept refresh token in Authorization header
@@ -204,9 +208,15 @@ export class AuthController {
         HttpStatus.UNAUTHORIZED
       );
     }
-    const result = await this.authService.refreshTokens(refreshToken);
-    setRefreshTokenCookie(res, result.refreshToken);
-    return { user: result.user, accessToken: result.accessToken };
+
+    try {
+      const result = await this.authService.refreshTokens(refreshToken);
+      setRefreshTokenCookie(res, result.refreshToken);
+      return { user: result.user, accessToken: result.accessToken };
+    } catch (error) {
+      clearRefreshTokenCookie(res);
+      throw error;
+    }
   }
 
   @Post('logout')
@@ -214,7 +224,12 @@ export class AuthController {
   @SkipOrganizationCheck()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Logout do usuário' })
-  async logout(@Res({ passthrough: true }) res: Response) {
+  async logout(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response
+  ) {
+    const refreshToken = req.cookies?.['refreshToken'] as string | undefined;
+    await this.authService.revokeRefreshToken(refreshToken);
     clearRefreshTokenCookie(res);
     return { message: 'Logout realizado com sucesso' };
   }
@@ -265,5 +280,17 @@ export class AuthController {
     const result = await this.federatedAuthService.authenticate(identity);
     setRefreshTokenCookie(res, result.refreshToken);
     return { user: result.user, accessToken: result.accessToken };
+  }
+
+  private validateRefreshOrigin(req: Request): void {
+    const origin = req.headers.origin;
+    if (!origin || process.env.NODE_ENV !== 'production') {
+      return;
+    }
+
+    const allowedOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
+    if (!allowedOrigins.includes(origin)) {
+      throw new ForbiddenException('Origem não autorizada');
+    }
   }
 }

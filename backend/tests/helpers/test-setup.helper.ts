@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
 import { PrismaService } from '../../src/infrastructure/database/prisma.service';
 import { randomUUID } from 'node:crypto';
 import { buildDatabaseUrl } from './e2e-env';
@@ -89,6 +91,11 @@ export async function setupE2ETest(): Promise<E2ETestContext> {
 
     app = moduleFixture.createNestApplication();
     prisma = moduleFixture.get<PrismaService>(PrismaService);
+
+    const httpInstance = app.getHttpAdapter().getInstance();
+    httpInstance.disable('x-powered-by');
+    app.use(helmet());
+    app.use(cookieParser());
 
     app.useGlobalPipes(
       new ValidationPipe({

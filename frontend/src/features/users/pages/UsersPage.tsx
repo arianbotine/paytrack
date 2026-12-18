@@ -88,6 +88,7 @@ interface User {
   name: string;
   email: string;
   role: 'OWNER' | 'ADMIN' | 'ACCOUNTANT' | 'VIEWER';
+  isSystemAdmin?: boolean;
   isActive: boolean;
   createdAt: string;
   lastLoginAt?: string;
@@ -185,15 +186,13 @@ export const UsersPage: React.FC = () => {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: UserFormData }) => {
-      const payload = { ...data };
-      // Remove password and confirmPassword if password is empty or not provided
-      if (!payload.password || payload.password.trim() === '') {
-        delete (payload as Partial<UserFormData>).password;
-        delete (payload as Partial<UserFormData>).confirmPassword;
-      }
-      return api.patch(`/users/${id}`, payload);
-    },
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: Pick<UserFormData, 'role' | 'isActive'>;
+    }) => api.patch(`/users/${id}`, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       showNotification('Usuário atualizado com sucesso!', 'success');
@@ -260,7 +259,13 @@ export const UsersPage: React.FC = () => {
 
   const onSubmit = (data: UserFormData) => {
     if (selectedUser) {
-      updateMutation.mutate({ id: selectedUser.id, data });
+      updateMutation.mutate({
+        id: selectedUser.id,
+        data: {
+          role: data.role,
+          isActive: data.isActive,
+        },
+      });
     } else {
       const createData: CreateUserData = {
         name: data.name,
@@ -295,11 +300,9 @@ export const UsersPage: React.FC = () => {
   };
 
   const canEditUser = (user: User) => {
-    // Can't edit yourself
     if (user.id === currentUser?.id) return false;
-    // OWNER can edit anyone
+    if (user.isSystemAdmin) return false;
     if (currentUser?.currentOrganization?.role === 'OWNER') return true;
-    // ADMIN can edit non-OWNER users
     if (
       currentUser?.currentOrganization?.role === 'ADMIN' &&
       user.role !== 'OWNER'
@@ -309,11 +312,9 @@ export const UsersPage: React.FC = () => {
   };
 
   const canDeleteUser = (user: User) => {
-    // Can't delete yourself
     if (user.id === currentUser?.id) return false;
-    // OWNER can delete anyone
+    if (user.isSystemAdmin) return false;
     if (currentUser?.currentOrganization?.role === 'OWNER') return true;
-    // ADMIN can delete non-OWNER and non-ADMIN users
     if (
       currentUser?.currentOrganization?.role === 'ADMIN' &&
       user.role !== 'OWNER' &&
@@ -498,81 +499,94 @@ export const UsersPage: React.FC = () => {
           </DialogTitle>
           <DialogContent>
             <Grid container spacing={2} sx={{ mt: 0.5 }}>
-              <Grid item xs={12}>
-                <Controller
-                  name="name"
-                  control={control}
-                  render={({ field }) => (
-                    <TextField
-                      {...field}
-                      label="Nome"
-                      fullWidth
-                      error={!!errors.name}
-                      helperText={errors.name?.message}
-                    />
-                  )}
-                />
-              </Grid>
-
-              <Grid item xs={12}>
-                <Controller
-                  name="email"
-                  control={control}
-                  render={({ field }) => (
-                    <TextField
-                      {...field}
-                      label="E-mail"
-                      type="email"
-                      fullWidth
-                      error={!!errors.email}
-                      helperText={errors.email?.message}
-                    />
-                  )}
-                />
-              </Grid>
-
-              <Grid item xs={12}>
-                <Controller
-                  name="password"
-                  control={control}
-                  render={({ field }) => (
-                    <TextField
-                      {...field}
-                      label={
-                        selectedUser
-                          ? 'Nova Senha (deixe em branco para manter)'
-                          : 'Senha'
-                      }
-                      type="password"
-                      fullWidth
-                      error={!!errors.password}
-                      helperText={errors.password?.message}
-                    />
-                  )}
-                />
-              </Grid>
-
-              {passwordValue && passwordValue.length > 0 && (
+              {selectedUser ? (
                 <Grid item xs={12}>
-                  <Controller
-                    name="confirmPassword"
-                    control={control}
-                    render={({ field }) => (
-                      <TextField
-                        {...field}
-                        label={
-                          selectedUser
-                            ? 'Confirmar Nova Senha'
-                            : 'Confirmar Senha'
-                        }
-                        type="password"
-                        fullWidth
-                        error={!!errors.confirmPassword}
-                        helperText={errors.confirmPassword?.message}
-                      />
-                    )}
-                  />
+                  <Box
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 1,
+                      bgcolor: 'action.hover',
+                    }}
+                  >
+                    <Typography variant="subtitle2">
+                      {selectedUser.name}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {selectedUser.email}
+                    </Typography>
+                  </Box>
                 </Grid>
+              ) : (
+                <>
+                  <Grid item xs={12}>
+                    <Controller
+                      name="name"
+                      control={control}
+                      render={({ field }) => (
+                        <TextField
+                          {...field}
+                          label="Nome"
+                          fullWidth
+                          error={!!errors.name}
+                          helperText={errors.name?.message}
+                        />
+                      )}
+                    />
+                  </Grid>
+
+                  <Grid item xs={12}>
+                    <Controller
+                      name="email"
+                      control={control}
+                      render={({ field }) => (
+                        <TextField
+                          {...field}
+                          label="E-mail"
+                          type="email"
+                          fullWidth
+                          error={!!errors.email}
+                          helperText={errors.email?.message}
+                        />
+                      )}
+                    />
+                  </Grid>
+
+                  <Grid item xs={12}>
+                    <Controller
+                      name="password"
+                      control={control}
+                      render={({ field }) => (
+                        <TextField
+                          {...field}
+                          label="Senha"
+                          type="password"
+                          fullWidth
+                          error={!!errors.password}
+                          helperText={errors.password?.message}
+                        />
+                      )}
+                    />
+                  </Grid>
+
+                  {passwordValue && passwordValue.length > 0 && (
+                    <Grid item xs={12}>
+                      <Controller
+                        name="confirmPassword"
+                        control={control}
+                        render={({ field }) => (
+                          <TextField
+                            {...field}
+                            label="Confirmar Senha"
+                            type="password"
+                            fullWidth
+                            error={!!errors.confirmPassword}
+                            helperText={errors.confirmPassword?.message}
+                          />
+                        )}
+                      />
+                    </Grid>
+                  )}
+                </>
               )}
 
               <Grid item xs={12}>
@@ -584,7 +598,6 @@ export const UsersPage: React.FC = () => {
                       <InputLabel>Perfil</InputLabel>
                       <Select {...field} label="Perfil">
                         {ROLES.filter(role => {
-                          // Only OWNER can assign OWNER role
                           if (
                             role.value === 'OWNER' &&
                             currentUser?.currentOrganization?.role !== 'OWNER'
@@ -615,18 +628,20 @@ export const UsersPage: React.FC = () => {
                 />
               </Grid>
 
-              <Grid item xs={12}>
-                <Controller
-                  name="isActive"
-                  control={control}
-                  render={({ field }) => (
-                    <FormControlLabel
-                      control={<Switch {...field} checked={field.value} />}
-                      label="Usuário ativo"
-                    />
-                  )}
-                />
-              </Grid>
+              {selectedUser && (
+                <Grid item xs={12}>
+                  <Controller
+                    name="isActive"
+                    control={control}
+                    render={({ field }) => (
+                      <FormControlLabel
+                        control={<Switch {...field} checked={field.value} />}
+                        label="Usuário ativo na organização"
+                      />
+                    )}
+                  />
+                </Grid>
+              )}
             </Grid>
 
             <Alert severity="info" sx={{ mt: 2 }}>

@@ -3,6 +3,7 @@ export * from './organizations.repository';
 export * from './users.repository';
 export * from './user-identities.repository';
 export * from './user-organizations.repository';
+export * from './refresh-sessions.repository';
 export * from './organization-invite-codes.repository';
 export * from './system-settings.repository';
 export * from './customers.repository';

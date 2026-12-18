@@ -101,6 +101,11 @@ export class CreatePayableInstallmentItemUseCase {
         resolvedOrgId,
         tagIds
       );
+      await this.helpers.ensureCategoryBelongsToOrganization(
+        tx,
+        resolvedOrgId,
+        categoryId
+      );
 
       const currentTotal = await this.helpers.getItemsTotal(
         tx,
@@ -208,6 +213,11 @@ export class CreatePayableInstallmentItemUseCase {
         tx,
         resolvedOrgId,
         tagIds
+      );
+      await this.helpers.ensureCategoryBelongsToOrganization(
+        tx,
+        resolvedOrgId,
+        categoryId
       );
 
       const affectedInstallments: AffectedInstallmentCapacity[] = [];

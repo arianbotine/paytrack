@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { PrismaService } from './prisma.service';
+import { TenantOwnershipValidator } from './tenant-ownership.validator';
 import { TransactionManager } from './transaction.manager';
 import {
   CategoriesRepository,
@@ -13,6 +14,7 @@ import {
   PaymentsRepository,
   ReceivableInstallmentsRepository,
   ReceivablesRepository,
+  RefreshSessionsRepository,
   SystemSettingsRepository,
   TagsRepository,
   UserIdentitiesRepository,
@@ -27,6 +29,7 @@ const ENTITY_REPOSITORIES = [
   UsersRepository,
   UserIdentitiesRepository,
   UserOrganizationsRepository,
+  RefreshSessionsRepository,
   SystemSettingsRepository,
   CustomersRepository,
   VendorsRepository,
@@ -43,7 +46,17 @@ const ENTITY_REPOSITORIES = [
 
 @Global()
 @Module({
-  providers: [PrismaService, TransactionManager, ...ENTITY_REPOSITORIES],
-  exports: [PrismaService, TransactionManager, ...ENTITY_REPOSITORIES],
+  providers: [
+    PrismaService,
+    TransactionManager,
+    TenantOwnershipValidator,
+    ...ENTITY_REPOSITORIES,
+  ],
+  exports: [
+    PrismaService,
+    TransactionManager,
+    TenantOwnershipValidator,
+    ...ENTITY_REPOSITORIES,
+  ],
 })
 export class DatabaseModule {}

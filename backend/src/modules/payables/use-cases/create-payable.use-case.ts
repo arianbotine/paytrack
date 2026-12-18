@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   PayableInstallmentsRepository,
   PayablesRepository,
+  TenantOwnershipValidator,
   TransactionContext,
   TransactionManager,
 } from '../../../infrastructure/database';
@@ -20,7 +21,8 @@ export class CreatePayableUseCase {
     private readonly installmentsRepository: PayableInstallmentsRepository,
     private readonly transactionManager: TransactionManager,
     private readonly calculator: InstallmentsCalculator,
-    private readonly createPaymentUseCase: CreatePaymentUseCase
+    private readonly createPaymentUseCase: CreatePaymentUseCase,
+    private readonly ownershipValidator: TenantOwnershipValidator
   ) {}
 
   async execute(organizationId: string, dto: CreatePayableDto) {
@@ -43,6 +45,22 @@ export class CreatePayableUseCase {
     }
 
     return this.transactionManager.run(async tx => {
+      await this.ownershipValidator.ensureVendorBelongsToOrg(
+        organizationId,
+        baseData.vendorId,
+        tx
+      );
+      await this.ownershipValidator.ensureCategoryBelongsToOrg(
+        organizationId,
+        baseData.categoryId,
+        tx
+      );
+      await this.ownershipValidator.ensureTagsBelongToOrg(
+        organizationId,
+        tagIds,
+        tx
+      );
+
       const payable = await this.payablesRepository.create(
         {
           organizationId,

@@ -34,8 +34,7 @@ describe('Users - PATCH (e2e)', () => {
   });
 
   describe('PATCH /users/:id', () => {
-    it('deve atualizar usuário', async () => {
-      // Criar usuário para atualizar
+    it('deve atualizar vínculo organizacional do usuário preservando conta global', async () => {
       const createResponse = await request(app.getHttpServer())
         .post('/api/users')
         .set('Authorization', `Bearer ${accessToken}`)
@@ -49,7 +48,6 @@ describe('Users - PATCH (e2e)', () => {
 
       const userId = createResponse.body.id;
       const updateData = {
-        name: 'Usuário Atualizado',
         role: UserRole.ADMIN,
         isActive: false,
       };
@@ -60,24 +58,32 @@ describe('Users - PATCH (e2e)', () => {
         .send(updateData)
         .expect(200);
 
-      expect(response.body.name).toBe(updateData.name);
+      expect(response.body.name).toBe('Usuário Original');
       expect(response.body.role).toBe(updateData.role);
       expect(response.body.isActive).toBe(updateData.isActive);
 
-      const updated = await prisma.user.findUnique({
+      const updatedUser = await prisma.user.findUnique({
         where: { id: userId },
       });
+      const updatedMembership = await prisma.userOrganization.findUnique({
+        where: {
+          userId_organizationId: {
+            userId,
+            organizationId,
+          },
+        },
+      });
 
-      expect(updated?.name).toBe(updateData.name);
-      // role está na UserOrganization
-      expect(updated?.isActive).toBe(updateData.isActive);
+      expect(updatedUser?.isActive).toBe(true);
+      expect(updatedMembership?.role).toBe(updateData.role);
+      expect(updatedMembership?.isActive).toBe(false);
     });
 
     it('deve retornar 404 para usuário inexistente', () => {
       return request(app.getHttpServer())
         .patch('/api/users/00000000-0000-0000-0000-000000000000')
         .set('Authorization', `Bearer ${accessToken}`)
-        .send({ name: 'Teste' })
+        .send({ role: UserRole.VIEWER })
         .expect(404);
     });
 
@@ -97,7 +103,7 @@ describe('Users - PATCH (e2e)', () => {
       return request(app.getHttpServer())
         .patch(`/api/users/${createResponse.body.id}`)
         .set('Authorization', `Bearer ${user2.accessToken}`)
-        .send({ name: 'Tentativa' })
+        .send({ role: UserRole.VIEWER })
         .expect(404);
     });
 
@@ -120,7 +126,7 @@ describe('Users - PATCH (e2e)', () => {
       return request(app.getHttpServer())
         .patch(`/api/users/${createResponse.body.id}`)
         .set('Authorization', `Bearer ${viewer.accessToken}`)
-        .send({ name: 'Tentativa Viewer' })
+        .send({ role: UserRole.VIEWER })
         .expect(403);
     });
   });

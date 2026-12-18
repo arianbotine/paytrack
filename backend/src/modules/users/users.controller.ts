@@ -68,20 +68,27 @@ export class UsersController {
   @ApiOperation({ summary: 'Criar novo usuário na organização' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('role') currentUserRole: UserRole,
     @Body() createDto: CreateUserDto
   ) {
-    return this.usersService.create(organizationId, createDto);
+    return this.usersService.create(organizationId, createDto, currentUserRole);
   }
 
   @Patch(':id')
   @Roles(UserRole.OWNER, UserRole.ADMIN)
-  @ApiOperation({ summary: 'Atualizar usuário' })
+  @ApiOperation({ summary: 'Atualizar vínculo do usuário na organização' })
   async update(
     @Param('id') id: string,
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('role') currentUserRole: UserRole,
     @Body() updateDto: UpdateUserDto
   ) {
-    return this.usersService.update(id, organizationId, updateDto);
+    return this.usersService.update(
+      id,
+      organizationId,
+      updateDto,
+      currentUserRole
+    );
   }
 
   @Delete(':id')
@@ -90,9 +97,15 @@ export class UsersController {
   async remove(
     @Param('id') id: string,
     @CurrentUser('organizationId') organizationId: string,
-    @CurrentUser('sub') currentUserId: string
+    @CurrentUser('sub') currentUserId: string,
+    @CurrentUser('role') currentUserRole: UserRole
   ) {
-    return this.usersService.remove(id, organizationId, currentUserId);
+    return this.usersService.remove(
+      id,
+      organizationId,
+      currentUserId,
+      currentUserRole
+    );
   }
 }
 

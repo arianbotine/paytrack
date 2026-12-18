@@ -7,6 +7,7 @@ import {
   PayableInstallmentItemsRepository,
   PayableInstallmentsRepository,
   PayablesRepository,
+  TenantOwnershipValidator,
   TransactionManager,
   UpdatePayableInstallmentData,
 } from '../../../infrastructure/database';
@@ -20,7 +21,8 @@ export class UpdatePayableInstallmentUseCase {
     private readonly payablesRepository: PayablesRepository,
     private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
     private readonly payableInstallmentItemsRepository: PayableInstallmentItemsRepository,
-    private readonly transactionManager: TransactionManager
+    private readonly transactionManager: TransactionManager,
+    private readonly ownershipValidator: TenantOwnershipValidator
   ) {}
 
   async execute(
@@ -72,6 +74,14 @@ export class UpdatePayableInstallmentUseCase {
     }
 
     await this.transactionManager.run(async tx => {
+      if (updateDto.tagIds !== undefined) {
+        await this.ownershipValidator.ensureTagsBelongToOrg(
+          organizationId,
+          updateDto.tagIds,
+          tx
+        );
+      }
+
       const updateData: UpdatePayableInstallmentData = {};
 
       if (updateDto.amount !== undefined) {

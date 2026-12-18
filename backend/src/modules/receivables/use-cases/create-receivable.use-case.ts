@@ -4,6 +4,7 @@ import {
   CreateReceivableInstallmentData,
   ReceivableInstallmentsRepository,
   ReceivablesRepository,
+  TenantOwnershipValidator,
   TransactionContext,
   TransactionManager,
 } from '../../../infrastructure/database';
@@ -21,7 +22,8 @@ export class CreateReceivableUseCase {
     private readonly receivablesRepository: ReceivablesRepository,
     private readonly installmentsRepository: ReceivableInstallmentsRepository,
     private readonly transactionManager: TransactionManager,
-    private readonly createPaymentUseCase: CreatePaymentUseCase
+    private readonly createPaymentUseCase: CreatePaymentUseCase,
+    private readonly ownershipValidator: TenantOwnershipValidator
   ) {}
 
   async execute(organizationId: string, dto: CreateReceivableDto) {
@@ -44,6 +46,22 @@ export class CreateReceivableUseCase {
     }
 
     const result = await this.transactionManager.run(async tx => {
+      await this.ownershipValidator.ensureCustomerBelongsToOrg(
+        organizationId,
+        baseData.customerId,
+        tx
+      );
+      await this.ownershipValidator.ensureCategoryBelongsToOrg(
+        organizationId,
+        baseData.categoryId,
+        tx
+      );
+      await this.ownershipValidator.ensureTagsBelongToOrg(
+        organizationId,
+        tagIds,
+        tx
+      );
+
       const receivable = await this.receivablesRepository.create(
         {
           organizationId,

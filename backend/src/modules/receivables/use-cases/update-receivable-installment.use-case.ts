@@ -6,6 +6,7 @@ import {
 import {
   ReceivableInstallmentsRepository,
   ReceivablesRepository,
+  TenantOwnershipValidator,
   TransactionManager,
   UpdateReceivableInstallmentData,
 } from '../../../infrastructure/database';
@@ -18,7 +19,8 @@ export class UpdateReceivableInstallmentUseCase {
   constructor(
     private readonly receivablesRepository: ReceivablesRepository,
     private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository,
-    private readonly transactionManager: TransactionManager
+    private readonly transactionManager: TransactionManager,
+    private readonly ownershipValidator: TenantOwnershipValidator
   ) {}
 
   async execute(
@@ -74,6 +76,14 @@ export class UpdateReceivableInstallmentUseCase {
     }
 
     await this.transactionManager.run(async tx => {
+      if (updateDto.tagIds !== undefined) {
+        await this.ownershipValidator.ensureTagsBelongToOrg(
+          organizationId,
+          updateDto.tagIds,
+          tx
+        );
+      }
+
       const updateData: UpdateReceivableInstallmentData = {};
 
       if (updateDto.amount !== undefined) {

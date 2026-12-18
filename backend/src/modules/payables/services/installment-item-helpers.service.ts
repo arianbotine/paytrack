@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  CategoriesRepository,
   PayableInstallmentItemsRepository,
   PayableInstallmentsRepository,
   TagsRepository,
@@ -15,7 +16,8 @@ export class InstallmentItemHelpersService {
   constructor(
     private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
     private readonly payableInstallmentItemsRepository: PayableInstallmentItemsRepository,
-    private readonly tagsRepository: TagsRepository
+    private readonly tagsRepository: TagsRepository,
+    private readonly categoriesRepository: CategoriesRepository
   ) {}
 
   normalizeTagIds(tagIds?: string[]): string[] {
@@ -71,6 +73,26 @@ export class InstallmentItemHelpersService {
     if (validTagsCount !== tagIds.length) {
       throw new BadRequestException(
         'Uma ou mais tags informadas são inválidas para esta organização'
+      );
+    }
+  }
+
+  async ensureCategoryBelongsToOrganization(
+    tx: TransactionContext | undefined,
+    organizationId: string,
+    categoryId: string | null | undefined
+  ): Promise<void> {
+    if (!categoryId) return;
+
+    const category = await this.categoriesRepository.findById(
+      categoryId,
+      organizationId,
+      tx
+    );
+
+    if (!category) {
+      throw new BadRequestException(
+        'Categoria não encontrada para esta organização'
       );
     }
   }

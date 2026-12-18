@@ -19,8 +19,10 @@ interface User {
 interface AuthState {
   user: User | null;
   accessToken: string | null;
+  isBootstrapping: boolean;
   setAuth: (user: User, accessToken: string) => void;
   setAccessToken: (accessToken: string) => void;
+  setBootstrapping: (isBootstrapping: boolean) => void;
   logout: () => void;
 }
 
@@ -29,11 +31,13 @@ export const useAuthStore = create<AuthState>()(
     set => ({
       user: null,
       accessToken: null,
+      isBootstrapping: true,
 
       setAuth: (user, accessToken) => {
         set({
           user,
           accessToken,
+          isBootstrapping: false,
         });
       },
 
@@ -41,10 +45,15 @@ export const useAuthStore = create<AuthState>()(
         set({ accessToken });
       },
 
+      setBootstrapping: isBootstrapping => {
+        set({ isBootstrapping });
+      },
+
       logout: () => {
         set({
           user: null,
           accessToken: null,
+          isBootstrapping: false,
         });
       },
     }),
@@ -52,7 +61,11 @@ export const useAuthStore = create<AuthState>()(
       name: 'paytrack-auth',
       partialize: state => ({
         user: state.user,
-        accessToken: state.accessToken,
+      }),
+      merge: (persistedState, currentState) => ({
+        ...currentState,
+        user: (persistedState as Partial<AuthState> | undefined)?.user ?? null,
+        accessToken: null,
       }),
     }
   )
