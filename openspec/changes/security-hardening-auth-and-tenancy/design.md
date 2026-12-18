@@ -68,7 +68,7 @@ Ver `proposal.md` para motivação e escopo. O PayTrack opera em infraestrutura 
   - `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com` (necessário para Emotion/MUI v5 e Framer Motion sem SSR nonce)
   - `font-src 'self' https://fonts.gstatic.com`
   - `img-src 'self' data: https://*.googleusercontent.com`
-  - `connect-src 'self' https://paytrack-backend.onrender.com https://accounts.google.com`
+  - `connect-src 'self' https://paytrack-fhcf.onrender.com https://paytrack-backend.onrender.com https://accounts.google.com`
   - `frame-src https://accounts.google.com`
   - `object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests`
 - Manter `Cross-Origin-Opener-Policy: same-origin-allow-popups` e `/assets/(.*)` com cache imutável.
