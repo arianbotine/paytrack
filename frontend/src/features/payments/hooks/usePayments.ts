@@ -169,9 +169,7 @@ export const useCreatePayment = (onSuccess?: () => void) => {
         ],
       };
       return api.post('/payments', payload, {
-        headers: {
-          'X-Silent-Request': 'true',
-        },
+        _silent: true,
       });
     },
     onSuccess: () => {

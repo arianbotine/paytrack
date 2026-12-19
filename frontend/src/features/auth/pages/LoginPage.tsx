@@ -70,19 +70,8 @@ export function LoginPage() {
     }
   }, [setValue]);
 
-  // Verificar se o servidor está respondendo ao carregar a página
   useEffect(() => {
-    const checkServerStatus = async () => {
-      try {
-        await api.get('/health', {
-          headers: { 'X-Silent-Request': 'true' },
-        });
-      } catch {
-        // Ignora erros - o ServerWakeupDialog será ativado automaticamente
-      }
-    };
-
-    void checkServerStatus();
+    void api.get('/health', { _silent: true }).catch(() => undefined);
   }, []);
 
   const onSubmit = async (data: LoginFormData) => {

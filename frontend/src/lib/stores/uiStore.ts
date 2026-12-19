@@ -8,21 +8,34 @@ interface Notification {
   open: boolean;
 }
 
+export type ServerWakeupStatus =
+  'idle' | 'waking' | 'offline' | 'ready' | 'failed';
+
+export interface ServerWakeupState {
+  status: ServerWakeupStatus;
+  startedAt: number | null;
+  attempt: number;
+}
+
+const INITIAL_SERVER_WAKEUP: ServerWakeupState = {
+  status: 'idle',
+  startedAt: null,
+  attempt: 0,
+};
+
 interface UIState {
   sidebarOpen: boolean;
   themeMode: PaletteMode;
   notification: Notification;
-  serverWaking: boolean;
-  retryAttempt: number;
+  serverWakeup: ServerWakeupState;
   toggleSidebar: () => void;
   setSidebarOpen: (open: boolean) => void;
   toggleThemeMode: () => void;
   setThemeMode: (mode: PaletteMode) => void;
   showNotification: (message: string, type: Notification['type']) => void;
   hideNotification: () => void;
-  setServerWaking: (waking: boolean) => void;
-  incrementRetryAttempt: () => void;
-  resetRetryAttempt: () => void;
+  setServerWakeup: (serverWakeup: ServerWakeupState) => void;
+  resetServerWakeup: () => void;
 }
 
 export const useUIStore = create<UIState>()(
@@ -35,8 +48,7 @@ export const useUIStore = create<UIState>()(
         type: 'info',
         open: false,
       },
-      serverWaking: false,
-      retryAttempt: 0,
+      serverWakeup: INITIAL_SERVER_WAKEUP,
 
       toggleSidebar: () => set(state => ({ sidebarOpen: !state.sidebarOpen })),
 
@@ -66,16 +78,9 @@ export const useUIStore = create<UIState>()(
           },
         })),
 
-      setServerWaking: waking =>
-        set(state => ({
-          serverWaking: waking,
-          retryAttempt: waking ? state.retryAttempt : 0,
-        })),
+      setServerWakeup: serverWakeup => set({ serverWakeup }),
 
-      incrementRetryAttempt: () =>
-        set(state => ({ retryAttempt: state.retryAttempt + 1 })),
-
-      resetRetryAttempt: () => set({ retryAttempt: 0 }),
+      resetServerWakeup: () => set({ serverWakeup: INITIAL_SERVER_WAKEUP }),
     }),
     {
       name: 'paytrack-ui',

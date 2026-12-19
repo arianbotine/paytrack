@@ -1,248 +1,372 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
+  Box,
+  Button,
   Dialog,
   DialogContent,
-  Box,
-  Typography,
   LinearProgress,
-  Fade,
+  Stack,
+  Typography,
+  alpha,
   useTheme,
 } from '@mui/material';
-import Coffee from '@mui/icons-material/Coffee';
-import Cloud from '@mui/icons-material/Cloud';
-import { useUIStore } from '../../lib/stores/uiStore';
+import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
+import CloudOff from '@mui/icons-material/CloudOff';
+import CloudQueue from '@mui/icons-material/CloudQueue';
+import ErrorOutline from '@mui/icons-material/ErrorOutline';
+import Refresh from '@mui/icons-material/Refresh';
+import { useReducedMotion } from 'framer-motion';
+import { serverWakeupCoordinator } from '../../lib/api/serverWakeupCoordinator';
+import { useUIStore, type ServerWakeupStatus } from '../../lib/stores/uiStore';
 
-const MESSAGES = [
-  'Preparando o ambiente...',
-  'Inicializando o servidor...',
-  'Conectando ao banco de dados...',
-  'Carregando suas informações...',
-  'Quase lá...',
-];
+function formatElapsedTime(totalSeconds: number): string {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+  const minutes = Math.floor(safeSeconds / 60);
+  const seconds = safeSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
 
-const TIPS = [
-  '💡 Dica: Você pode adicionar tags às suas contas para melhor organização',
-  '💡 Dica: Use filtros avançados para encontrar transações específicas',
-  '💡 Dica: O dashboard mostra um resumo completo das suas finanças',
-  '💡 Dica: Você pode fazer pagamentos parciais de uma mesma conta',
-  '💡 Dica: Categorias ajudam a entender onde seu dinheiro está indo',
-];
+function getWakingStageLabel(elapsedSeconds: number): string {
+  if (elapsedSeconds < 10) {
+    return 'Verificando disponibilidade do serviço...';
+  }
+  if (elapsedSeconds < 25) {
+    return 'Inicializando o servidor de aplicação...';
+  }
+  if (elapsedSeconds < 45) {
+    return 'Estabelecendo conexão com o banco de dados...';
+  }
+  return 'Finalizando inicialização do ambiente...';
+}
 
+function calculateWakingProgress(elapsedSeconds: number): number {
+  if (elapsedSeconds <= 0) {
+    return 6;
+  }
+  const curved = 92 * (1 - Math.exp(-elapsedSeconds / 22));
+  return Math.min(92, Math.max(6, Math.round(curved)));
+}
+
+function getStatusCopy(status: ServerWakeupStatus): {
+  title: string;
+  subtitle: string;
+} {
+  switch (status) {
+    case 'ready':
+      return {
+        title: 'Conexão restabelecida',
+        subtitle: 'Retomando seus dados...',
+      };
+    case 'offline':
+      return {
+        title: 'Sem conexão com a internet',
+        subtitle:
+          'Verifique sua rede. A reconexão acontecerá automaticamente assim que a internet voltar.',
+      };
+    case 'failed':
+      return {
+        title: 'O servidor está demorando para responder',
+        subtitle:
+          'Não foi possível estabelecer conexão no momento. Tente novamente ou recarregue a página.',
+      };
+    case 'waking':
+    case 'idle':
+    default:
+      return {
+        title: 'Conectando ao servidor',
+        subtitle:
+          'O servidor do PayTrack está iniciando após um período sem uso. Você será reconectado automaticamente.',
+      };
+  }
+}
+
+/**
+ * Diálogo centralizado de status de conexão e recuperação de cold start.
+ */
 export function ServerWakeupDialog() {
   const theme = useTheme();
-  const { serverWaking, retryAttempt } = useUIStore();
-  const [currentMessage, setCurrentMessage] = useState(0);
-  const [progress, setProgress] = useState(0);
-  const [tip] = useState(() => TIPS[Math.floor(Math.random() * TIPS.length)]);
+  const prefersReducedMotion = useReducedMotion();
+  const titleId = useId();
+  const serverWakeup = useUIStore(state => state.serverWakeup);
+  const { status, startedAt } = serverWakeup;
+  const isOpen = status !== 'idle';
 
-  // Blur active element when dialog opens to prevent focus retention issues with aria-hidden
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
   useEffect(() => {
-    if (serverWaking && document.activeElement instanceof HTMLElement) {
+    if (isOpen && document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-  }, [serverWaking]);
+  }, [isOpen]);
 
   useEffect(() => {
-    if (!serverWaking) {
-      setCurrentMessage(0);
-      setProgress(0);
+    if (status !== 'waking' || !startedAt) {
+      if (status === 'idle') {
+        setElapsedSeconds(0);
+      }
       return;
     }
 
-    // Simulate progress
-    const progressInterval = setInterval(() => {
-      setProgress(prev => {
-        // Progress slows down as it approaches 90%
-        if (prev >= 90) return prev + 0.5;
-        if (prev >= 70) return prev + 1;
-        return prev + 2;
-      });
-    }, 1000);
-
-    // Cycle through messages
-    const messageInterval = setInterval(() => {
-      setCurrentMessage(prev => (prev + 1) % MESSAGES.length);
-    }, 4000);
-
-    return () => {
-      clearInterval(progressInterval);
-      clearInterval(messageInterval);
+    const updateElapsed = () => {
+      setElapsedSeconds(
+        Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+      );
     };
-  }, [serverWaking]);
 
-  const getEstimatedTime = () => {
-    const baseTime = 50; // 50 seconds base
-    const attemptPenalty = retryAttempt * 5; // Add 5s per retry
-    return baseTime + attemptPenalty;
+    updateElapsed();
+    const timer = setInterval(updateElapsed, 1000);
+    return () => clearInterval(timer);
+  }, [status, startedAt]);
+
+  const { title, subtitle } = getStatusCopy(status);
+  const progressValue =
+    status === 'ready' ? 100 : calculateWakingProgress(elapsedSeconds);
+  const stageLabel = getWakingStageLabel(elapsedSeconds);
+
+  const badgeColors = (() => {
+    switch (status) {
+      case 'ready':
+        return {
+          bg:
+            theme.palette.success.lighter ??
+            alpha(theme.palette.success.main, 0.12),
+          fg: theme.palette.success.main,
+          ring: alpha(theme.palette.success.main, 0.2),
+        };
+      case 'offline':
+        return {
+          bg:
+            theme.palette.warning.lighter ??
+            alpha(theme.palette.warning.main, 0.12),
+          fg: theme.palette.warning.main,
+          ring: alpha(theme.palette.warning.main, 0.2),
+        };
+      case 'failed':
+        return {
+          bg:
+            theme.palette.error.lighter ??
+            alpha(theme.palette.error.main, 0.12),
+          fg: theme.palette.error.main,
+          ring: alpha(theme.palette.error.main, 0.2),
+        };
+      case 'waking':
+      case 'idle':
+      default:
+        return {
+          bg:
+            theme.palette.primary.lighter ??
+            alpha(theme.palette.primary.main, 0.12),
+          fg: theme.palette.primary.main,
+          ring: alpha(theme.palette.primary.main, 0.22),
+        };
+    }
+  })();
+
+  const renderStatusIcon = () => {
+    switch (status) {
+      case 'ready':
+        return (
+          <CheckCircleOutline sx={{ fontSize: 28, color: badgeColors.fg }} />
+        );
+      case 'offline':
+        return <CloudOff sx={{ fontSize: 28, color: badgeColors.fg }} />;
+      case 'failed':
+        return <ErrorOutline sx={{ fontSize: 28, color: badgeColors.fg }} />;
+      case 'waking':
+      case 'idle':
+      default:
+        return <CloudQueue sx={{ fontSize: 28, color: badgeColors.fg }} />;
+    }
   };
 
   return (
     <Dialog
-      open={serverWaking}
-      maxWidth="sm"
+      open={isOpen}
+      maxWidth="xs"
       fullWidth
+      aria-labelledby={titleId}
       data-testid="server-wakeup-dialog"
+      data-status={status}
       PaperProps={{
         sx: {
           borderRadius: 3,
-          background:
-            theme.palette.mode === 'dark'
-              ? 'linear-gradient(135deg, #1e293b 0%, #334155 100%)'
-              : 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)',
+          border: '1px solid',
+          borderColor: 'divider',
+          bgcolor: 'background.paper',
+          backgroundImage: 'none',
         },
       }}
     >
-      <DialogContent sx={{ py: 6, px: 4 }}>
-        <Box display="flex" flexDirection="column" alignItems="center" gap={3}>
-          {/* Animated Icon */}
+      <DialogContent sx={{ py: 4, px: 3.5 }}>
+        <Box
+          display="flex"
+          flexDirection="column"
+          alignItems="center"
+          textAlign="center"
+          gap={2.5}
+        >
           <Box
+            aria-hidden="true"
             sx={{
               position: 'relative',
+              width: 64,
+              height: 64,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              mb: 2,
             }}
           >
-            <Box
-              sx={{
-                position: 'absolute',
-                animation: 'pulse 2s ease-in-out infinite',
-                '@keyframes pulse': {
-                  '0%, 100%': {
-                    opacity: 0.3,
-                    transform: 'scale(1)',
-                  },
-                  '50%': {
-                    opacity: 0.1,
-                    transform: 'scale(1.5)',
-                  },
-                },
-              }}
-            >
-              <Cloud
+            {status === 'waking' && (
+              <Box
                 sx={{
-                  fontSize: 120,
-                  color: theme.palette.primary.main,
-                  opacity: 0.2,
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: '50%',
+                  border: `2px solid ${badgeColors.ring}`,
+                  ...(prefersReducedMotion
+                    ? {}
+                    : {
+                        animation: 'wakeupPulse 2s ease-out infinite',
+                        '@keyframes wakeupPulse': {
+                          '0%': {
+                            transform: 'scale(0.92)',
+                            opacity: 0.75,
+                          },
+                          '70%': {
+                            transform: 'scale(1.18)',
+                            opacity: 0,
+                          },
+                          '100%': {
+                            transform: 'scale(1.18)',
+                            opacity: 0,
+                          },
+                        },
+                      }),
                 }}
               />
+            )}
+            <Box
+              sx={{
+                width: 56,
+                height: 56,
+                borderRadius: '50%',
+                bgcolor: badgeColors.bg,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {renderStatusIcon()}
             </Box>
-            <Coffee
-              sx={{
-                fontSize: 60,
-                color: theme.palette.primary.main,
-                animation: 'bounce 1.5s ease-in-out infinite',
-                '@keyframes bounce': {
-                  '0%, 100%': {
-                    transform: 'translateY(0)',
-                  },
-                  '50%': {
-                    transform: 'translateY(-10px)',
-                  },
-                },
-              }}
-            />
           </Box>
 
-          {/* Title */}
-          <Typography
-            variant="h5"
-            fontWeight={600}
-            textAlign="center"
-            color="text.primary"
-          >
-            Servidor está acordando...
-          </Typography>
-
-          {/* Subtitle */}
-          <Typography
-            variant="body1"
-            color="text.secondary"
-            textAlign="center"
-            sx={{ maxWidth: 400 }}
-          >
-            Nosso servidor estava descansando após um período sem uso. Aguarde
-            enquanto preparamos tudo para você.
-          </Typography>
-
-          {/* Progress Bar */}
-          <Box sx={{ width: '100%', mt: 2 }}>
-            <LinearProgress
-              variant="determinate"
-              value={Math.min(progress, 95)}
-              sx={{
-                height: 8,
-                borderRadius: 4,
-                backgroundColor:
-                  theme.palette.mode === 'dark'
-                    ? 'rgba(255, 255, 255, 0.1)'
-                    : 'rgba(0, 0, 0, 0.1)',
-                '& .MuiLinearProgress-bar': {
-                  borderRadius: 4,
-                  background: `linear-gradient(90deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.light} 100%)`,
-                },
-              }}
-            />
-          </Box>
-
-          {/* Status Message */}
-          <Fade in key={currentMessage} timeout={800}>
-            <Typography
-              variant="body2"
-              color="text.secondary"
-              textAlign="center"
-              sx={{ minHeight: 24, fontWeight: 500 }}
-            >
-              {MESSAGES[currentMessage]}
-            </Typography>
-          </Fade>
-
-          {/* Estimated Time */}
           <Box
+            role="status"
+            aria-live="polite"
             sx={{
-              mt: 2,
-              px: 3,
-              py: 1.5,
-              borderRadius: 2,
-              backgroundColor:
-                theme.palette.mode === 'dark'
-                  ? 'rgba(255, 255, 255, 0.05)'
-                  : 'rgba(0, 0, 0, 0.03)',
-            }}
-          >
-            <Typography variant="caption" color="text.secondary">
-              ⏱️ Tempo estimado: ~{getEstimatedTime()} segundos
-            </Typography>
-          </Box>
-
-          {/* Tip */}
-          <Box
-            sx={{
-              mt: 1,
-              px: 3,
-              py: 2,
-              borderRadius: 2,
-              backgroundColor:
-                theme.palette.mode === 'dark'
-                  ? 'rgba(66, 153, 225, 0.1)'
-                  : 'rgba(66, 153, 225, 0.08)',
-              borderLeft: `4px solid ${theme.palette.primary.main}`,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 1,
+              width: '100%',
             }}
           >
             <Typography
-              variant="body2"
-              color="text.secondary"
-              sx={{ fontStyle: 'italic' }}
+              id={titleId}
+              variant="h5"
+              fontWeight={600}
+              color="text.primary"
             >
-              {tip}
+              {title}
+            </Typography>
+
+            <Typography variant="body2" color="text.secondary">
+              {subtitle}
             </Typography>
           </Box>
 
-          {retryAttempt > 0 && (
-            <Typography variant="caption" color="warning.main" sx={{ mt: 1 }}>
-              Tentativa {retryAttempt + 1} de conexão...
+          {(status === 'waking' || status === 'ready') && (
+            <Box
+              sx={{
+                width: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 1.25,
+              }}
+            >
+              <LinearProgress
+                variant="determinate"
+                value={progressValue}
+                color={status === 'ready' ? 'success' : 'primary'}
+                aria-label="Progresso de conexão com o servidor"
+                sx={{
+                  height: 6,
+                  borderRadius: 999,
+                  '& .MuiLinearProgress-bar': {
+                    borderRadius: 999,
+                    transition: prefersReducedMotion
+                      ? 'none'
+                      : 'transform 0.4s ease-out',
+                  },
+                }}
+              />
+
+              {status === 'waking' && (
+                <>
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    fontWeight={500}
+                    sx={{ minHeight: 22 }}
+                  >
+                    {stageLabel}
+                  </Typography>
+
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {formatElapsedTime(elapsedSeconds)} decorridos · costuma
+                    levar ~50s
+                  </Typography>
+                </>
+              )}
+            </Box>
+          )}
+
+          {status === 'offline' && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              fontWeight={500}
+            >
+              Aguardando retorno da conexão...
             </Typography>
+          )}
+
+          {status === 'failed' && (
+            <Stack spacing={1.25} sx={{ width: '100%', pt: 0.5 }}>
+              <Button
+                variant="contained"
+                fullWidth
+                startIcon={<Refresh />}
+                onClick={() => {
+                  void serverWakeupCoordinator.retryNow();
+                }}
+              >
+                Tentar novamente
+              </Button>
+              <Button
+                variant="outlined"
+                color="inherit"
+                fullWidth
+                onClick={() => {
+                  globalThis.location.reload();
+                }}
+              >
+                Recarregar página
+              </Button>
+            </Stack>
           )}
         </Box>
       </DialogContent>

@@ -1,28 +1,31 @@
-import { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '../stores/authStore';
-import { useUIStore } from '../stores/uiStore';
+import { serverWakeupCoordinator } from './serverWakeupCoordinator';
+import './types';
+
+function isColdServerError(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) {
+    return false;
+  }
+  if (
+    !error.response &&
+    (error.code === 'ERR_NETWORK' || error.code === 'ECONNABORTED')
+  ) {
+    return true;
+  }
+  const status = error.response?.status;
+  return status === 502 || status === 503 || status === 504;
+}
+
+function clearWakeupTimer(config?: InternalAxiosRequestConfig): void {
+  if (config?._wakeupTimer !== undefined) {
+    clearTimeout(config._wakeupTimer);
+    config._wakeupTimer = undefined;
+  }
+}
 
 /**
- * SISTEMA DE DETECÇÃO DE SERVIDOR FRIO
- *
- * Este arquivo implementa interceptores Axios para lidar com servidores em cold start
- * (comum em tier gratuito do Render). A estratégia usa healthcheck como "termômetro":
- *
- * 1. Quando uma requisição falha com erro de rede (502, 503, 504, ERR_NETWORK)
- * 2. Primeiro verifica /health (endpoint rápido sem processamento)
- * 3. Se healthcheck falhar → Servidor REALMENTE frio → Mostra modal + retry automático
- * 4. Se healthcheck passar → Servidor OK, erro específico da rota → Deixa falhar normalmente
- *
- * BENEFÍCIOS:
- * - ✅ Evita modal em requisições lentas (filtros, relatórios) quando servidor está OK
- * - ✅ Mostra modal apenas quando servidor está realmente acordando do cold start
- * - ✅ Usuário diferencia: "servidor acordando" vs "requisição lenta/erro"
- * - ✅ Não interfere em erros legítimos (validação, permissão, não encontrado)
- */
-
-/**
- * Interceptor de Autenticação
- * Adiciona Authorization header com Bearer token em todas as requisições
+ * Interceptor de autenticação que anexa o Bearer token quando disponível.
  */
 export function setupAuthInterceptor(instance: AxiosInstance) {
   instance.interceptors.request.use(
@@ -38,8 +41,7 @@ export function setupAuthInterceptor(instance: AxiosInstance) {
 }
 
 /**
- * Interceptor de Refresh Token
- * Gerencia renovação automática de tokens quando recebe 401
+ * Interceptor de renovação automática de token em respostas `401`.
  */
 export function setupRefreshInterceptor(instance: AxiosInstance) {
   let isRefreshing = false;
@@ -48,10 +50,14 @@ export function setupRefreshInterceptor(instance: AxiosInstance) {
   instance.interceptors.response.use(
     response => response,
     async error => {
-      const originalRequest = error.config;
+      const originalRequest = error.config as
+        InternalAxiosRequestConfig | undefined;
 
-      // Só processa 401 e evita retry múltiplo
-      if (error.response?.status !== 401 || originalRequest._retry) {
+      if (
+        error.response?.status !== 401 ||
+        !originalRequest ||
+        originalRequest._retry
+      ) {
         throw error;
       }
 
@@ -67,7 +73,7 @@ export function setupRefreshInterceptor(instance: AxiosInstance) {
 
       const isSilentBootstrapRefresh =
         requestUrl.includes('/auth/refresh') &&
-        Boolean(originalRequest.headers?.['X-Silent-Request']);
+        Boolean(originalRequest._silent);
 
       if (isSilentBootstrapRefresh) {
         throw error;
@@ -83,7 +89,6 @@ export function setupRefreshInterceptor(instance: AxiosInstance) {
         throw error;
       }
 
-      // Limita tentativas de refresh
       const retryCount = (originalRequest._retryCount || 0) + 1;
       if (retryCount > 2) {
         useAuthStore.getState().logout();
@@ -94,7 +99,6 @@ export function setupRefreshInterceptor(instance: AxiosInstance) {
       originalRequest._retry = true;
       originalRequest._retryCount = retryCount;
 
-      // Se refresh já está em andamento, aguarda
       if (isRefreshing && refreshPromise) {
         try {
           await refreshPromise;
@@ -108,7 +112,6 @@ export function setupRefreshInterceptor(instance: AxiosInstance) {
         }
       }
 
-      // Inicia novo refresh
       isRefreshing = true;
       refreshPromise = instance.post('/auth/refresh');
 
@@ -133,186 +136,60 @@ export function setupRefreshInterceptor(instance: AxiosInstance) {
 }
 
 /**
- * Interceptor de Server Wakeup
- * Gerencia retry automático quando servidor está em cold start (Render free tier).
+ * Interceptor de detecção proativa e recuperação automática de cold start.
  *
- * FLUXO:
- * 1. Qualquer requisição que demorar mais de 10s → testa healthcheck
- * 2. Se healthcheck demorar mais de 5s (timeout) → exibe modal "servidor acordando"
- * 3. Erros de rede (ERR_NETWORK, 502, 503, 504) → testa healthcheck + retry automático
- * 4. A modal é sempre baseada no resultado do healthcheck, nunca diretamente no erro da rota
+ * Agenda um timer proativo por requisição elegível e delega falhas de rede/gateway
+ * ao `serverWakeupCoordinator`, reexecutando cada requisição uma única vez após recuperação.
  */
 export function setupServerWakeupInterceptor(instance: AxiosInstance) {
-  const MAX_WAKEUP_RETRIES = 15;
-  const WAKEUP_RETRY_DELAY = 5000;
-  /** Timeout do healthcheck: se demorar mais que isso, servidor está lento */
-  const HEALTH_CHECK_TIMEOUT = 5000;
-  /** Limiar para considerar uma requisição lenta e acionar o healthcheck */
-  const SLOW_REQUEST_THRESHOLD = 10000;
-
-  let wakeupRetryCount = 0;
-  /** Promise em andamento para evitar health checks simultâneos */
-  let healthCheckPromise: Promise<boolean> | null = null;
-  /** Flag para evitar polling simultâneo do /health */
-  let pollingHealth = false;
-
-  const isColdServerError = (error: any): boolean => {
-    if (!error.response && error.code === 'ERR_NETWORK') return true;
-    const status = error.response?.status;
-    return status === 502 || status === 503 || status === 504;
-  };
-
-  /**
-   * Exibe a modal de "servidor acordando" e faz polling no /health
-   * a cada WAKEUP_RETRY_DELAY ms até que o servidor responda com sucesso.
-   * Chamadas concorrentes são ignoradas enquanto polling já estiver ativo.
-   */
-  const pollHealthUntilReady = (): void => {
-    if (pollingHealth) return;
-    pollingHealth = true;
-    useUIStore.getState().setServerWaking(true);
-
-    const poll = async () => {
-      useUIStore.getState().incrementRetryAttempt();
-      await new Promise(resolve => setTimeout(resolve, WAKEUP_RETRY_DELAY));
-      const healthy = await checkServerHealth();
-      if (healthy) {
-        pollingHealth = false;
-        useUIStore.getState().setServerWaking(false);
-        useUIStore.getState().resetRetryAttempt();
-      } else {
-        await poll();
-      }
-    };
-
-    void poll();
-  };
-
-  /**
-   * Sonda o /health com timeout de 5s.
-   * Retorna true  → servidor saudável e rápido.
-   * Retorna false → servidor lento (timeout) ou fora do ar.
-   * Chamadas concorrentes reutilizam a mesma promise.
-   *
-   * Se o health ultrapassar o timeout (5s), ativa pollHealthUntilReady
-   * para exibir a modal e continuar sondando até o servidor recuperar.
-   */
-  const checkServerHealth = (): Promise<boolean> => {
-    if (healthCheckPromise) return healthCheckPromise;
-
-    healthCheckPromise = instance
-      .get('/health', {
-        timeout: HEALTH_CHECK_TIMEOUT,
-        headers: { 'X-Health-Check': 'true' },
-      })
-      .then(() => true)
-      .catch(error => {
-        // Timeout do /health indica servidor lento → exibe modal e inicia polling
-        if (error.code === 'ECONNABORTED') {
-          pollHealthUntilReady();
-        }
-        return false;
-      })
-      .finally(() => {
-        healthCheckPromise = null;
-      });
-
-    return healthCheckPromise;
-  };
-
-  const retryWithWakeup = async (originalRequest: any): Promise<any> => {
-    if (wakeupRetryCount === 0) {
-      useUIStore.getState().setServerWaking(true);
-    }
-
-    wakeupRetryCount++;
-    useUIStore.getState().incrementRetryAttempt();
-
-    if (wakeupRetryCount >= MAX_WAKEUP_RETRIES) {
-      wakeupRetryCount = 0;
-      useUIStore.getState().setServerWaking(false);
-      useUIStore
-        .getState()
-        .showNotification(
-          'O servidor está demorando mais que o esperado. Por favor, tente novamente em alguns instantes.',
-          'error'
-        );
-      throw new Error('Server wakeup timeout');
-    }
-
-    await new Promise(resolve => setTimeout(resolve, WAKEUP_RETRY_DELAY));
-
-    try {
-      const response = await instance(originalRequest);
-      wakeupRetryCount = 0;
-      useUIStore.getState().setServerWaking(false);
-      useUIStore.getState().resetRetryAttempt();
-      return response;
-    } catch (retryError: any) {
-      if (isColdServerError(retryError)) {
-        return retryWithWakeup(originalRequest);
-      }
-      wakeupRetryCount = 0;
-      useUIStore.getState().setServerWaking(false);
-      useUIStore.getState().resetRetryAttempt();
-      throw retryError;
-    }
-  };
-
-  // Request interceptor: registra o timestamp de início de cada requisição
   instance.interceptors.request.use(
     (config: InternalAxiosRequestConfig) => {
-      if (!config.headers['X-Health-Check']) {
-        (config as any)._requestStartTime = Date.now();
+      clearWakeupTimer(config);
+
+      if (!config._skipWakeup) {
+        const thresholdMs = serverWakeupCoordinator.getProactiveThresholdMs();
+        config._wakeupTimer = setTimeout(() => {
+          config._wakeupTimer = undefined;
+          void serverWakeupCoordinator.handleSlowRequest();
+        }, thresholdMs);
       }
+
       return config;
     },
     error => Promise.reject(error)
   );
 
-  // Response interceptor: detecta requisições lentas e erros de servidor frio
   instance.interceptors.response.use(
     response => {
-      // Requisição bem-sucedida, mas lenta → testa healthcheck em background
-      const startTime = (response.config as any)?._requestStartTime;
-      if (startTime && Date.now() - startTime > SLOW_REQUEST_THRESHOLD) {
-        checkServerHealth()
-          .then(healthy => {
-            if (!healthy) useUIStore.getState().setServerWaking(true);
-          })
-          .catch(() => {
-            useUIStore.getState().setServerWaking(true);
-          });
+      clearWakeupTimer(response.config);
+      if (!response.config._skipWakeup) {
+        serverWakeupCoordinator.notifyServerResponsive();
       }
       return response;
     },
     async error => {
-      const originalRequest = error.config;
+      const originalRequest = axios.isAxiosError(error)
+        ? error.config
+        : undefined;
 
-      // Ignora requisições de healthcheck para evitar loops
-      if (originalRequest?.headers?.['X-Health-Check']) {
+      clearWakeupTimer(originalRequest);
+
+      if (!originalRequest || originalRequest._skipWakeup) {
         throw error;
       }
 
-      const startTime = originalRequest?._requestStartTime as
-        number | undefined;
-      const elapsed = startTime ? Date.now() - startTime : 0;
-      const isColdError = isColdServerError(error);
-      const isSlowRequest = elapsed > SLOW_REQUEST_THRESHOLD;
-
-      // Aciona healthcheck se for erro de servidor frio OU requisição lenta
-      if ((isColdError || isSlowRequest) && !originalRequest?._wakeupRetry) {
-        const isServerHealthy = await checkServerHealth();
-
-        if (!isServerHealthy) {
-          if (isColdError) {
-            // Servidor frio → mostra modal e retenta automaticamente
-            originalRequest._wakeupRetry = true;
-            return retryWithWakeup(originalRequest);
-          }
-          // Requisição lenta mas sem erro de cold start → apenas exibe modal
-          useUIStore.getState().setServerWaking(true);
+      if (isColdServerError(error) && !originalRequest._wakeupRetried) {
+        const recovered = await serverWakeupCoordinator.handleColdServerError();
+        if (recovered) {
+          originalRequest._wakeupRetried = true;
+          return instance(originalRequest);
         }
+      } else if (
+        axios.isAxiosError(error) &&
+        error.response &&
+        ![502, 503, 504].includes(error.response.status)
+      ) {
+        serverWakeupCoordinator.notifyServerResponsive();
       }
 
       throw error;

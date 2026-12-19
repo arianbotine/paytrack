@@ -5,6 +5,7 @@ import {
   setupRefreshInterceptor,
   setupServerWakeupInterceptor,
 } from './api/interceptors';
+import './api/types';
 import { useUIStore } from './stores/uiStore';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
@@ -17,25 +18,25 @@ export const api = axios.create({
   },
 });
 
-// Setup interceptors na ordem correta
 setupAuthInterceptor(api);
 setupRefreshInterceptor(api);
 setupServerWakeupInterceptor(api);
 
-// Request interceptor - Idempotency key para mutações
 api.interceptors.request.use(
   config => {
     if (['post', 'put', 'patch'].includes(config.method?.toLowerCase() || '')) {
-      let idempotencyKey = (globalThis as any).__IDEMPOTENCY_KEY__;
+      if (!config._wakeupRetried || !config.headers['idempotency-key']) {
+        let idempotencyKey = (globalThis as any).__IDEMPOTENCY_KEY__;
 
-      if (!idempotencyKey) {
-        idempotencyKey = uuidv4();
-      }
+        if (!idempotencyKey) {
+          idempotencyKey = uuidv4();
+        }
 
-      config.headers['idempotency-key'] = idempotencyKey;
+        config.headers['idempotency-key'] = idempotencyKey;
 
-      if (!(globalThis as any).__IDEMPOTENCY_KEY_MANUAL__) {
-        delete (globalThis as any).__IDEMPOTENCY_KEY__;
+        if (!(globalThis as any).__IDEMPOTENCY_KEY_MANUAL__) {
+          delete (globalThis as any).__IDEMPOTENCY_KEY__;
+        }
       }
     }
 
@@ -44,7 +45,6 @@ api.interceptors.request.use(
   error => Promise.reject(error)
 );
 
-// Global error notification handler
 api.interceptors.response.use(
   response => response,
   error => {
@@ -52,12 +52,11 @@ api.interceptors.response.use(
     const message =
       error.response?.data?.message || 'Erro ao processar requisição';
 
-    const isSilentRequest =
-      error.config?.headers?.['X-Silent-Request'] === 'true';
+    const isSilentRequest = Boolean(error.config?._silent);
 
-    // Skip notification para auth errors, server errors, e silent requests
     const isColdServer =
-      (!error.response && error.code === 'ERR_NETWORK') ||
+      (!error.response &&
+        (error.code === 'ERR_NETWORK' || error.code === 'ECONNABORTED')) ||
       [502, 503, 504].includes(status);
 
     if (status !== 401 && !isColdServer && !isSilentRequest) {
