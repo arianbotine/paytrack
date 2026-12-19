@@ -43,7 +43,7 @@ export type PayableInstallmentDueAlert = Prisma.PayableInstallmentGetPayload<{
     payable: {
       select: {
         id: true;
-        vendor: { select: { name: true } };
+        vendor: { select: { id: true; name: true } };
         category: { select: { name: true } };
         tags: { include: { tag: true } };
       };
@@ -251,7 +251,7 @@ export class PayableInstallmentsRepository {
         payable: {
           select: {
             id: true,
-            vendor: { select: { name: true } },
+            vendor: { select: { id: true, name: true } },
             category: { select: { name: true } },
             tags: { include: { tag: true } },
           },

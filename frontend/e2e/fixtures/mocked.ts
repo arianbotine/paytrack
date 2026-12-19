@@ -71,10 +71,13 @@ export const test = base.extend<{
     });
     await page.route('**/api/notifications**', async route => {
       await fulfillJson(route, {
-        items: [],
-        overdueCount: 0,
-        upcomingCount: 0,
+        data: [],
         total: 0,
+        settings: {
+          notificationLeadDays: 7,
+          notificationPollingSeconds: 60,
+          showOverdueNotifications: true,
+        },
       });
     });
     await use(page);

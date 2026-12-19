@@ -112,6 +112,8 @@ interface AccountsTableProps<
     installment: TInstallment,
     newDueDate: string
   ) => void;
+  focusedAccountId?: string | null;
+  focusedInstallmentId?: string | null;
 }
 
 const MotionTableRow = motion.create(TableRow);
@@ -180,11 +182,14 @@ export function AccountsTable<
   onAppendInstallments,
   onUpdateInstallment,
   onUpdateInstallmentDueDate,
+  focusedAccountId,
+  focusedInstallmentId,
 }: AccountsTableProps<TAccount, TInstallment>) {
   const copy = MODE_COPY[mode];
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
+  const scrolledFocusKeyRef = useRef<string | null>(null);
   const [editingInstallment, setEditingInstallment] = useState<string | null>(
     null
   );
@@ -193,6 +198,41 @@ export function AccountsTable<
   const [editDueDate, setEditDueDate] = useState<string>('');
 
   const sentinelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!focusedAccountId) {
+      scrolledFocusKeyRef.current = null;
+      return;
+    }
+
+    const matchingAccount = accounts.find(
+      account => account.id === focusedAccountId
+    );
+    if (!matchingAccount) return;
+
+    setExpandedRows(prev => {
+      if (prev.has(focusedAccountId)) return prev;
+      const next = new Set(prev);
+      next.add(focusedAccountId);
+      return next;
+    });
+
+    const focusKey = `${focusedAccountId}:${focusedInstallmentId ?? ''}`;
+    if (scrolledFocusKeyRef.current === focusKey) return;
+    scrolledFocusKeyRef.current = focusKey;
+
+    const timer = window.setTimeout(() => {
+      const targetSelector = focusedInstallmentId
+        ? `[data-installment-id="${focusedInstallmentId}"]`
+        : `[data-account-id="${focusedAccountId}"]`;
+      const targetEl = document.querySelector(targetSelector);
+      if (targetEl instanceof HTMLElement) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [accounts, focusedAccountId, focusedInstallmentId]);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
@@ -477,7 +517,12 @@ export function AccountsTable<
                   />
 
                   {hasInstallments(account) && (
-                    <Accordion disableGutters elevation={0}>
+                    <Accordion
+                      disableGutters
+                      elevation={0}
+                      expanded={expandedRows.has(account.id)}
+                      onChange={() => toggleRow(account.id)}
+                    >
                       <AccordionSummary
                         expandIcon={<ExpandMoreIcon />}
                         sx={{ minHeight: 48 }}
@@ -502,43 +547,71 @@ export function AccountsTable<
                               Adicionar parcelas
                             </Button>
                           )}
-                        {installments.map(installment => (
-                          <MobileInstallmentCard
-                            key={installment.id}
-                            accountType={mode}
-                            installment={{
-                              id: installment.id,
-                              installmentNumber: installment.installmentNumber,
-                              amount: installment.amount,
-                              settledAmount:
-                                getInstallmentSettledAmount(installment),
-                              dueDate: installment.dueDate,
-                              status: installment.status,
-                              isOverdue: installment.isOverdue,
-                              notes: installment.notes,
-                              tags: installment.tags,
-                              lineItemsCount: installment.lineItemsCount,
-                            }}
-                            totalInstallments={installments.length}
-                            onPayment={() => onPayment(installment)}
-                            onEdit={
-                              onEditInstallment
-                                ? () => onEditInstallment(account, installment)
-                                : undefined
-                            }
-                            onViewPayments={
-                              onViewPayments
-                                ? () => onViewPayments(account)
-                                : undefined
-                            }
-                            onDelete={
-                              onDeleteInstallment
-                                ? () =>
-                                    onDeleteInstallment(account, installment)
-                                : undefined
-                            }
-                          />
-                        ))}
+                        {installments.map(installment => {
+                          const isFocusedInstallment =
+                            focusedInstallmentId === installment.id;
+                          return (
+                            <Box
+                              key={installment.id}
+                              data-installment-id={installment.id}
+                              data-focused={
+                                isFocusedInstallment ? 'true' : undefined
+                              }
+                              sx={
+                                isFocusedInstallment
+                                  ? {
+                                      borderRadius: 2,
+                                      outline: 2,
+                                      outlineColor: 'primary.main',
+                                      outlineOffset: 1,
+                                      bgcolor: 'primary.lighter',
+                                      mb: 1,
+                                    }
+                                  : undefined
+                              }
+                            >
+                              <MobileInstallmentCard
+                                accountType={mode}
+                                installment={{
+                                  id: installment.id,
+                                  installmentNumber:
+                                    installment.installmentNumber,
+                                  amount: installment.amount,
+                                  settledAmount:
+                                    getInstallmentSettledAmount(installment),
+                                  dueDate: installment.dueDate,
+                                  status: installment.status,
+                                  isOverdue: installment.isOverdue,
+                                  notes: installment.notes,
+                                  tags: installment.tags,
+                                  lineItemsCount: installment.lineItemsCount,
+                                }}
+                                totalInstallments={installments.length}
+                                onPayment={() => onPayment(installment)}
+                                onEdit={
+                                  onEditInstallment
+                                    ? () =>
+                                        onEditInstallment(account, installment)
+                                    : undefined
+                                }
+                                onViewPayments={
+                                  onViewPayments
+                                    ? () => onViewPayments(account)
+                                    : undefined
+                                }
+                                onDelete={
+                                  onDeleteInstallment
+                                    ? () =>
+                                        onDeleteInstallment(
+                                          account,
+                                          installment
+                                        )
+                                    : undefined
+                                }
+                              />
+                            </Box>
+                          );
+                        })}
                       </AccordionDetails>
                     </Accordion>
                   )}
@@ -910,8 +983,28 @@ export function AccountsTable<
                                           getInstallmentSettledAmount(
                                             installment
                                           );
+                                        const isFocusedInstallment =
+                                          focusedInstallmentId ===
+                                          installment.id;
                                         return (
-                                          <TableRow key={installment.id}>
+                                          <TableRow
+                                            key={installment.id}
+                                            data-installment-id={installment.id}
+                                            data-focused={
+                                              isFocusedInstallment
+                                                ? 'true'
+                                                : undefined
+                                            }
+                                            sx={
+                                              isFocusedInstallment
+                                                ? {
+                                                    bgcolor: 'primary.lighter',
+                                                    boxShadow: theme =>
+                                                      `inset 3px 0 0 ${theme.palette.primary.main}`,
+                                                  }
+                                                : undefined
+                                            }
+                                          >
                                             <TableCell>
                                               <Box
                                                 sx={{

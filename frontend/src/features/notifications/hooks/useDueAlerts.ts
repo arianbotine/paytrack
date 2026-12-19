@@ -71,7 +71,7 @@ export function useDueAlerts(limit = 50) {
   return {
     ...query,
     data: deduplicated,
-    total: deduplicated.length,
+    total: query.data?.total ?? deduplicated.length,
     settings: query.data?.settings,
   };
 }

@@ -1,4 +1,5 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Box, Alert } from '@mui/material';
 import { AnimatedPage } from '../../../shared/components';
 import { PageHeader } from '../../../shared/components/PageHeader';
@@ -78,9 +79,36 @@ export const ReceivablesPage: React.FC = () => {
   );
   const [editInstallmentDialogOpen, setEditInstallmentDialogOpen] =
     useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [editingReceivable, setEditingReceivable] = useState<Receivable | null>(
     null
   );
+  const [focusedAccountId, setFocusedAccountId] = useState<string | null>(null);
+  const [focusedInstallmentId, setFocusedInstallmentId] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    const customerIdParam = searchParams.get('customerId');
+    const accountIdParam = searchParams.get('accountId');
+    const installmentIdParam = searchParams.get('installmentId');
+
+    if (!customerIdParam && !accountIdParam && !installmentIdParam) {
+      return;
+    }
+
+    if (customerIdParam) {
+      setCustomerFilter(customerIdParam);
+    }
+    setStatusFilter([]);
+    setCategoryFilter(null);
+    setTagFilters([]);
+    setInstallmentTagFilters([]);
+    setShowOverdueOnly(false);
+    setNextDueMonth(null);
+    setFocusedAccountId(accountIdParam);
+    setFocusedInstallmentId(installmentIdParam);
+  }, [searchParams]);
 
   // Helper para calcular data de ontem em formato YYYY-MM-DD
   const getYesterdayDate = (): string => {
@@ -253,9 +281,25 @@ export const ReceivablesPage: React.FC = () => {
     setStatusFilter(status);
   }, []);
 
-  const handleCustomerChange = useCallback((customerId: string | null) => {
-    setCustomerFilter(customerId);
-  }, []);
+  const clearFocusParams = useCallback(() => {
+    setFocusedAccountId(null);
+    setFocusedInstallmentId(null);
+    if (
+      searchParams.has('customerId') ||
+      searchParams.has('accountId') ||
+      searchParams.has('installmentId')
+    ) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const handleCustomerChange = useCallback(
+    (customerId: string | null) => {
+      setCustomerFilter(customerId);
+      clearFocusParams();
+    },
+    [clearFocusParams]
+  );
 
   const handleCategoryChange = useCallback((categoryId: string | null) => {
     setCategoryFilter(categoryId);
@@ -445,6 +489,8 @@ export const ReceivablesPage: React.FC = () => {
           onUpdateInstallmentDueDate={handleUpdateInstallmentDueDate}
           onEditInstallment={handleEditInstallment}
           onAppendInstallments={handleOpenAppendInstallmentsDialog}
+          focusedAccountId={focusedAccountId}
+          focusedInstallmentId={focusedInstallmentId}
         />
 
         <ReceivableFormDialog

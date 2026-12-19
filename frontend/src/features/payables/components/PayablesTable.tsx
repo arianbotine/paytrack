@@ -31,6 +31,8 @@ interface PayablesTableProps {
     installment: PayableInstallment,
     newDueDate: string
   ) => void;
+  focusedAccountId?: string | null;
+  focusedInstallmentId?: string | null;
 }
 
 export const PayablesTable: React.FC<PayablesTableProps> = ({

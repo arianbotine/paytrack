@@ -19,6 +19,7 @@ export interface DueAlertItem {
   accountType: 'PAYABLE' | 'RECEIVABLE';
   installmentId: string;
   accountId: string;
+  counterpartyId: string;
   counterpartyName: string;
   categoryName: string | null;
   tags: TagDto[];
@@ -81,6 +82,7 @@ export class NotificationsService {
         accountType: 'PAYABLE',
         installmentId: inst.id,
         accountId: inst.payable.id,
+        counterpartyId: inst.payable.vendor.id,
         counterpartyName: inst.payable.vendor.name,
         categoryName: inst.payable.category?.name || null,
         tags,
@@ -108,6 +110,7 @@ export class NotificationsService {
           accountType: 'RECEIVABLE',
           installmentId: inst.id,
           accountId: inst.receivable.id,
+          counterpartyId: inst.receivable.customer.id,
           counterpartyName: inst.receivable.customer.name,
           categoryName: inst.receivable.category?.name || null,
           tags,

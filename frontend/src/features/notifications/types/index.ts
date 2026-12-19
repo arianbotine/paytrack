@@ -9,6 +9,7 @@ export interface DueAlertItem {
   accountType: 'PAYABLE' | 'RECEIVABLE';
   installmentId: string;
   accountId: string;
+  counterpartyId: string;
   counterpartyName: string;
   categoryName: string | null;
   tags: NotificationTag[];

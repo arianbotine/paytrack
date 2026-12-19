@@ -31,6 +31,8 @@ interface ReceivablesTableProps {
     installment: ReceivableInstallment
   ) => void;
   onAppendInstallments?: (receivable: Receivable) => void;
+  focusedAccountId?: string | null;
+  focusedInstallmentId?: string | null;
 }
 
 export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({

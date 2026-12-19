@@ -1,4 +1,5 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Box, Alert } from '@mui/material';
 import { AnimatedPage } from '../../../shared/components';
 import { PageHeader } from '../../../shared/components/PageHeader';
@@ -74,7 +75,34 @@ export const PayablesPage: React.FC = () => {
   const [installmentTagFilters, setInstallmentTagFilters] = useState<string[]>(
     []
   );
+  const [searchParams, setSearchParams] = useSearchParams();
   const [nextDueMonth, setNextDueMonth] = useState<string | null>(null);
+  const [focusedAccountId, setFocusedAccountId] = useState<string | null>(null);
+  const [focusedInstallmentId, setFocusedInstallmentId] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    const vendorIdParam = searchParams.get('vendorId');
+    const accountIdParam = searchParams.get('accountId');
+    const installmentIdParam = searchParams.get('installmentId');
+
+    if (!vendorIdParam && !accountIdParam && !installmentIdParam) {
+      return;
+    }
+
+    if (vendorIdParam) {
+      setVendorFilter(vendorIdParam);
+    }
+    setStatusFilter([]);
+    setCategoryFilter(null);
+    setTagFilters([]);
+    setInstallmentTagFilters([]);
+    setShowOverdueOnly(false);
+    setNextDueMonth(null);
+    setFocusedAccountId(accountIdParam);
+    setFocusedInstallmentId(installmentIdParam);
+  }, [searchParams]);
 
   // Helper para calcular data de ontem em formato YYYY-MM-DD
   const getYesterdayDate = (): string => {
@@ -262,9 +290,25 @@ export const PayablesPage: React.FC = () => {
     setStatusFilter(status);
   }, []);
 
-  const handleVendorChange = useCallback((vendorId: string | null) => {
-    setVendorFilter(vendorId);
-  }, []);
+  const clearFocusParams = useCallback(() => {
+    setFocusedAccountId(null);
+    setFocusedInstallmentId(null);
+    if (
+      searchParams.has('vendorId') ||
+      searchParams.has('accountId') ||
+      searchParams.has('installmentId')
+    ) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const handleVendorChange = useCallback(
+    (vendorId: string | null) => {
+      setVendorFilter(vendorId);
+      clearFocusParams();
+    },
+    [clearFocusParams]
+  );
 
   const handleCategoryChange = useCallback((categoryId: string | null) => {
     setCategoryFilter(categoryId);
@@ -498,6 +542,8 @@ export const PayablesPage: React.FC = () => {
           onEditInstallment={handleEditInstallment}
           onUpdateInstallment={handleUpdateInstallment}
           onUpdateInstallmentDueDate={handleUpdateInstallmentDueDate}
+          focusedAccountId={focusedAccountId}
+          focusedInstallmentId={focusedInstallmentId}
         />
 
         <PayableFormDialog

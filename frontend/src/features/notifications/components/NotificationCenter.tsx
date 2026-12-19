@@ -1,31 +1,33 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  Alert,
   Badge,
   Box,
   Button,
-  Chip,
-  Divider,
+  CircularProgress,
+  Drawer,
   IconButton,
-  List,
-  ListItem,
-  ListItemText,
-  Paper,
-  Popover,
+  InputAdornment,
+  Skeleton,
   Stack,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import NotificationsIcon from '@mui/icons-material/Notifications';
-import PayableIcon from '@mui/icons-material/Payments';
-import ReceivableIcon from '@mui/icons-material/RequestQuote';
+import CloseIcon from '@mui/icons-material/Close';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import SettingsIcon from '@mui/icons-material/Settings';
+import SearchIcon from '@mui/icons-material/Search';
+import ClearIcon from '@mui/icons-material/Clear';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import { useNavigate } from 'react-router-dom';
-import { formatLocalDate } from '@/shared/utils/dateUtils';
 import { formatCurrency } from '@/shared/utils/currencyUtils';
-import {
-  getOrganizationStorage,
-  setOrganizationStorage,
-} from '@/shared/utils/organization-storage';
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { QuickPaymentDialog } from '@/features/payments/components/QuickPaymentDialog';
@@ -35,8 +37,16 @@ import type { PayableInstallment } from '@/features/payables/types';
 import type { ReceivableInstallment } from '@/features/receivables/types';
 import { useDueAlerts } from '../hooks/useDueAlerts';
 import type { DueAlertItem } from '../types';
-
-const DISMISSED_STORAGE_KEY = 'notifications:dismissed';
+import {
+  buildAccountNavigationUrl,
+  computeAlertSummary,
+  filterDueAlerts,
+  getBadgeUrgencyColor,
+  groupDueAlerts,
+  sumPendingAmount,
+  type AlertTypeFilter,
+} from '../utils/alertPresentation';
+import { NotificationAlertCard } from './NotificationAlertCard';
 
 type OverpaymentIssue = {
   installmentId: string;
@@ -49,33 +59,124 @@ type OverpaymentIssue = {
   extraAmount: number;
 };
 
-const getTagChipStyles = (
-  color: string | null | undefined
-): Record<string, unknown> => {
-  if (!color) {
-    return {
-      bgcolor: 'action.hover',
-      color: 'text.secondary',
-      borderColor: 'divider',
-    };
-  }
+interface AlertSectionProps {
+  title: string;
+  items: DueAlertItem[];
+  color: 'error.main' | 'warning.dark' | 'text.secondary';
+  canRegisterPayment: boolean;
+  isMobile: boolean;
+  onRegisterPayment: (alert: DueAlertItem) => void;
+  onViewAccount: (alert: DueAlertItem) => void;
+}
 
-  return {
-    bgcolor: alpha(color, 0.14),
-    color,
-    borderColor: alpha(color, 0.34),
-  };
-};
+function AlertSection({
+  title,
+  items,
+  color,
+  canRegisterPayment,
+  isMobile,
+  onRegisterPayment,
+  onViewAccount,
+}: AlertSectionProps) {
+  if (items.length === 0) return null;
+
+  const subtotal = sumPendingAmount(items);
+
+  return (
+    <Box component="section" sx={{ mb: 2.5 }}>
+      <Stack
+        direction="row"
+        justifyContent="space-between"
+        alignItems="baseline"
+        sx={{ mb: 1, px: 0.25 }}
+      >
+        <Typography
+          variant="subtitle2"
+          fontWeight={700}
+          sx={{ color, letterSpacing: '0.01em' }}
+        >
+          {title} ({items.length})
+        </Typography>
+        <Typography
+          variant="caption"
+          fontWeight={600}
+          sx={{
+            color,
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {formatCurrency(subtotal)}
+        </Typography>
+      </Stack>
+      <Stack spacing={1.25}>
+        {items.map(alert => (
+          <NotificationAlertCard
+            key={alert.notificationId}
+            alert={alert}
+            canRegisterPayment={canRegisterPayment}
+            isMobile={isMobile}
+            onRegisterPayment={onRegisterPayment}
+            onViewAccount={onViewAccount}
+          />
+        ))}
+      </Stack>
+    </Box>
+  );
+}
+
+function LoadingSkeletons() {
+  return (
+    <Stack spacing={1.5} aria-label="Carregando notificações">
+      {[0, 1, 2].map(index => (
+        <Box
+          key={index}
+          sx={{
+            border: 1,
+            borderColor: 'divider',
+            borderRadius: 2,
+            p: 1.5,
+          }}
+        >
+          <Stack spacing={1}>
+            <Stack direction="row" justifyContent="space-between">
+              <Skeleton variant="text" width="55%" height={22} />
+              <Skeleton variant="text" width="24%" height={22} />
+            </Stack>
+            <Skeleton variant="text" width="68%" height={16} />
+            <Skeleton variant="text" width="45%" height={16} />
+            <Stack direction="row" spacing={1} sx={{ pt: 0.5 }}>
+              <Skeleton variant="rounded" width={88} height={32} />
+              <Skeleton variant="rounded" width={96} height={32} />
+            </Stack>
+          </Stack>
+        </Box>
+      ))}
+    </Stack>
+  );
+}
 
 export function NotificationCenter() {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const navigate = useNavigate();
-  const organizationId = useAuthStore(
-    state => state.user?.currentOrganization?.id
-  );
-  const { data: alerts, isLoading, refetch } = useDueAlerts(100);
 
-  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+  const role = useAuthStore(state => state.user?.currentOrganization?.role);
+  const canRegisterPayment = role !== 'VIEWER';
+  const canOpenSettings = role === 'OWNER' || role === 'ADMIN';
+
+  const {
+    data: alerts = [],
+    total,
+    settings,
+    isLoading,
+    isFetching,
+    isError,
+    refetch,
+  } = useDueAlerts(100);
+
+  const [open, setOpen] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<AlertTypeFilter>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedNotificationId, setSelectedNotificationId] = useState<
     string | null
   >(null);
@@ -88,20 +189,6 @@ export function NotificationCenter() {
   const [overpaymentIssues, setOverpaymentIssues] = useState<
     OverpaymentIssue[]
   >([]);
-
-  useEffect(() => {
-    if (!organizationId) return;
-    const stored = getOrganizationStorage<string[]>(
-      organizationId,
-      DISMISSED_STORAGE_KEY
-    );
-    setDismissedIds(stored || []);
-  }, [organizationId]);
-
-  useEffect(() => {
-    if (!organizationId) return;
-    setOrganizationStorage(organizationId, DISMISSED_STORAGE_KEY, dismissedIds);
-  }, [organizationId, dismissedIds]);
 
   const { createMutation } = usePaymentOperations({
     onCreateSuccess: () => {
@@ -118,41 +205,45 @@ export function NotificationCenter() {
     if (!selectedNotificationId) return null;
 
     return (
-      (alerts || []).find(
-        item => item.notificationId === selectedNotificationId
-      ) ?? selectedAlertFallback
+      alerts.find(item => item.notificationId === selectedNotificationId) ??
+      selectedAlertFallback
     );
   }, [alerts, selectedNotificationId, selectedAlertFallback]);
 
-  const visibleAlerts = useMemo(
-    () =>
-      (alerts || []).filter(
-        item => !dismissedIds.includes(item.notificationId)
-      ),
-    [alerts, dismissedIds]
+  const summary = useMemo(() => computeAlertSummary(alerts), [alerts]);
+  const badgeColor = useMemo(() => getBadgeUrgencyColor(alerts), [alerts]);
+  const badgeCount = total > 0 ? total : alerts.length;
+
+  const filteredAlerts = useMemo(
+    () => filterDueAlerts(alerts, typeFilter, searchQuery),
+    [alerts, typeFilter, searchQuery]
   );
 
-  const overdueAlerts = useMemo(
-    () => visibleAlerts.filter(item => item.isOverdue),
-    [visibleAlerts]
+  const groupedAlerts = useMemo(
+    () => groupDueAlerts(filteredAlerts),
+    [filteredAlerts]
   );
 
-  const upcomingAlerts = useMemo(
-    () => visibleAlerts.filter(item => !item.isOverdue),
-    [visibleAlerts]
-  );
+  const hasActiveFilters =
+    typeFilter !== 'ALL' || searchQuery.trim().length > 0;
 
-  const handleOpen = (event: React.MouseEvent<HTMLElement>) => {
-    setAnchorEl(event.currentTarget);
+  const handleOpen = () => {
+    setOpen(true);
     void refetch();
   };
 
   const handleClose = () => {
-    setAnchorEl(null);
+    setOpen(false);
   };
 
-  const handleDismiss = (notificationId: string) => {
-    setDismissedIds(prev => [...prev, notificationId]);
+  const handleClearFilters = () => {
+    setTypeFilter('ALL');
+    setSearchQuery('');
+  };
+
+  const handleOpenSettings = () => {
+    handleClose();
+    navigate('/organization-settings');
   };
 
   const handleOpenQuickPayment = (alert: DueAlertItem) => {
@@ -201,10 +292,8 @@ export function NotificationCenter() {
 
   const handleViewAccount = (alert: DueAlertItem) => {
     handleClose();
-    navigate(alert.accountType === 'PAYABLE' ? '/payables' : '/receivables');
+    navigate(buildAccountNavigationUrl(alert));
   };
-
-  const open = Boolean(anchorEl);
 
   const selectedInstallment = useMemo(() => {
     if (!selectedAlert) return null;
@@ -221,7 +310,7 @@ export function NotificationCenter() {
         payable: {
           id: selectedAlert.accountId,
           vendor: {
-            id: selectedAlert.accountId,
+            id: selectedAlert.counterpartyId,
             name: selectedAlert.counterpartyName,
           },
         },
@@ -241,7 +330,7 @@ export function NotificationCenter() {
       receivable: {
         id: selectedAlert.accountId,
         customer: {
-          id: selectedAlert.accountId,
+          id: selectedAlert.counterpartyId,
           name: selectedAlert.counterpartyName,
         },
       },
@@ -250,212 +339,388 @@ export function NotificationCenter() {
     return receivableInstallment;
   }, [selectedAlert]);
 
-  const renderAlertItem = (alert: DueAlertItem) => (
-    <ListItem
-      key={alert.notificationId}
-      alignItems="flex-start"
-      sx={{
-        border: 1,
-        borderColor: alert.isOverdue ? 'error.light' : 'warning.light',
-        borderRadius: 1.5,
-        mb: 1,
-        bgcolor: alert.isOverdue ? 'error.50' : 'warning.50',
-        pr: 10,
-      }}
-      secondaryAction={
-        <Button
-          size="small"
-          color="inherit"
-          onClick={() => handleDismiss(alert.notificationId)}
-        >
-          Dispensar
-        </Button>
-      }
-    >
-      <ListItemText
-        primary={
-          <Stack spacing={1}>
-            <Stack direction="row" spacing={1} alignItems="center">
-              {alert.accountType === 'PAYABLE' ? (
-                <PayableIcon fontSize="small" color="error" />
-              ) : (
-                <ReceivableIcon fontSize="small" color="success" />
-              )}
-              <Typography variant="body2" fontWeight={700}>
-                {alert.counterpartyName}
-              </Typography>
-              <Chip
-                label={alert.isOverdue ? 'Vencida' : 'A vencer'}
-                size="small"
-                color={alert.isOverdue ? 'error' : 'warning'}
-                variant="outlined"
-                sx={{
-                  height: 22,
-                  '& .MuiChip-label': { px: 1, fontWeight: 600 },
-                }}
-              />
-            </Stack>
-
-            <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
-              <Chip
-                size="small"
-                variant="outlined"
-                label={
-                  alert.accountType === 'PAYABLE'
-                    ? 'Conta a pagar'
-                    : 'Conta a receber'
-                }
-                sx={{
-                  height: 20,
-                  bgcolor: 'background.paper',
-                  '& .MuiChip-label': { px: 0.9, fontSize: '0.7rem' },
-                }}
-              />
-              {alert.categoryName && (
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={`Categoria: ${alert.categoryName}`}
-                  sx={{
-                    height: 20,
-                    bgcolor: 'background.paper',
-                    '& .MuiChip-label': { px: 0.9, fontSize: '0.7rem' },
-                  }}
-                />
-              )}
-              {alert.tags.slice(0, 3).map(tag => (
-                <Chip
-                  key={tag.id}
-                  size="small"
-                  variant="outlined"
-                  label={tag.name}
-                  sx={{
-                    height: 20,
-                    '& .MuiChip-label': { px: 0.9, fontSize: '0.7rem' },
-                    ...getTagChipStyles(tag.color),
-                  }}
-                />
-              ))}
-              {alert.tags.length > 3 && (
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={`+${alert.tags.length - 3}`}
-                  sx={{
-                    height: 20,
-                    bgcolor: 'background.paper',
-                    '& .MuiChip-label': { px: 0.9, fontSize: '0.7rem' },
-                  }}
-                />
-              )}
-            </Stack>
-          </Stack>
-        }
-        secondary={
-          <Box sx={{ mt: 0.75 }}>
-            <Typography
-              variant="caption"
-              display="block"
-              color="text.secondary"
-            >
-              Vencimento: {formatLocalDate(alert.dueDate)}
-            </Typography>
-            <Typography
-              variant="caption"
-              display="block"
-              color="text.secondary"
-            >
-              Valor pendente: {formatCurrency(alert.pendingAmount)}
-            </Typography>
-            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-              <Button
-                size="small"
-                variant="contained"
-                color={alert.accountType === 'PAYABLE' ? 'error' : 'success'}
-                onClick={() => handleOpenQuickPayment(alert)}
-              >
-                Registrar
-              </Button>
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => handleViewAccount(alert)}
-              >
-                Ver conta
-              </Button>
-            </Stack>
-          </Box>
-        }
-      />
-    </ListItem>
-  );
+  const leadDaysLabel = settings?.notificationLeadDays
+    ? `Janela: próximos ${settings.notificationLeadDays} dias`
+    : null;
 
   return (
     <>
       <Tooltip title="Notificações de vencimento">
-        <IconButton onClick={handleOpen} color="inherit" sx={{ mr: 1 }}>
-          <Badge badgeContent={visibleAlerts.length} color="error">
+        <IconButton
+          onClick={handleOpen}
+          color="inherit"
+          aria-label={`Notificações de vencimento (${badgeCount})`}
+          sx={{ mr: { xs: 0.5, md: 1 } }}
+        >
+          <Badge
+            badgeContent={badgeCount}
+            color={badgeColor}
+            max={99}
+            data-testid="notification-badge"
+            data-urgency={badgeColor}
+          >
             <NotificationsIcon />
           </Badge>
         </IconButton>
       </Tooltip>
 
-      <Popover
+      <Drawer
+        anchor={isMobile ? 'bottom' : 'right'}
         open={open}
-        anchorEl={anchorEl}
         onClose={handleClose}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        PaperProps={{
+          sx: {
+            display: 'flex',
+            flexDirection: 'column',
+            bgcolor: 'background.default',
+            ...(isMobile
+              ? {
+                  width: '100%',
+                  height: '92dvh',
+                  maxHeight: '100dvh',
+                  borderTopLeftRadius: 16,
+                  borderTopRightRadius: 16,
+                }
+              : {
+                  width: 460,
+                  maxWidth: '100vw',
+                  height: '100dvh',
+                  borderRadius: 0,
+                  borderLeft: 1,
+                  borderColor: 'divider',
+                }),
+          },
+        }}
       >
-        <Paper sx={{ width: 440, maxWidth: '92vw', p: 2 }}>
-          <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>
-            Alertas de vencimento
-          </Typography>
+        <Box
+          sx={{
+            px: 2,
+            pt: isMobile ? 1.25 : 2,
+            pb: 1.5,
+            bgcolor: 'background.paper',
+            borderBottom: 1,
+            borderColor: 'divider',
+            flexShrink: 0,
+          }}
+        >
+          {isMobile && (
+            <Box
+              sx={{
+                width: 36,
+                height: 4,
+                borderRadius: 2,
+                bgcolor: 'divider',
+                mx: 'auto',
+                mb: 1.25,
+              }}
+            />
+          )}
 
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="flex-start"
+            spacing={1}
+          >
+            <Box minWidth={0}>
+              <Typography variant="h6" fontWeight={700} component="h2">
+                Alertas de vencimento
+              </Typography>
+              {leadDaysLabel && (
+                <Typography variant="caption" color="text.secondary">
+                  {leadDaysLabel}
+                </Typography>
+              )}
+            </Box>
+
+            <Stack direction="row" spacing={0.25} alignItems="center">
+              <Tooltip title="Atualizar alertas">
+                <IconButton
+                  onClick={() => void refetch()}
+                  disabled={isFetching}
+                  aria-label="Atualizar alertas"
+                  size={isMobile ? 'medium' : 'small'}
+                  sx={isMobile ? { minWidth: 44, minHeight: 44 } : undefined}
+                >
+                  {isFetching ? (
+                    <CircularProgress size={18} color="inherit" />
+                  ) : (
+                    <RefreshIcon fontSize="small" />
+                  )}
+                </IconButton>
+              </Tooltip>
+
+              {canOpenSettings && (
+                <Tooltip title="Configurações de notificação">
+                  <IconButton
+                    onClick={handleOpenSettings}
+                    aria-label="Configurações de notificação"
+                    size={isMobile ? 'medium' : 'small'}
+                    sx={isMobile ? { minWidth: 44, minHeight: 44 } : undefined}
+                  >
+                    <SettingsIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
+
+              <Tooltip title="Fechar">
+                <IconButton
+                  onClick={handleClose}
+                  aria-label="Fechar notificações"
+                  size={isMobile ? 'medium' : 'small'}
+                  edge="end"
+                  sx={isMobile ? { minWidth: 44, minHeight: 44 } : undefined}
+                >
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Stack>
+          </Stack>
+
+          {alerts.length > 0 && !isLoading && (
+            <Stack spacing={1.25} sx={{ mt: 1.5 }}>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                {summary.overdueTotal > 0 && (
+                  <Box
+                    sx={{
+                      px: 1,
+                      py: 0.5,
+                      borderRadius: 1.5,
+                      bgcolor: 'error.lighter',
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      fontWeight={600}
+                      sx={{
+                        color: 'error.main',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      Vencidas: {formatCurrency(summary.overdueTotal)}
+                    </Typography>
+                  </Box>
+                )}
+                {summary.dueTodayTotal > 0 && (
+                  <Box
+                    sx={{
+                      px: 1,
+                      py: 0.5,
+                      borderRadius: 1.5,
+                      bgcolor: 'warning.lighter',
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      fontWeight={600}
+                      sx={{
+                        color: 'warning.dark',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      Hoje: {formatCurrency(summary.dueTodayTotal)}
+                    </Typography>
+                  </Box>
+                )}
+                {summary.overdueTotal === 0 && summary.dueTodayTotal === 0 && (
+                  <Box
+                    sx={{
+                      px: 1,
+                      py: 0.5,
+                      borderRadius: 1.5,
+                      bgcolor: theme => alpha(theme.palette.primary.main, 0.08),
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      fontWeight={600}
+                      sx={{
+                        color: 'primary.main',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      Próximas: {formatCurrency(summary.upcomingTotal)}
+                    </Typography>
+                  </Box>
+                )}
+              </Stack>
+
+              <ToggleButtonGroup
+                exclusive
+                fullWidth
+                size="small"
+                value={typeFilter}
+                onChange={(_, value: AlertTypeFilter | null) => {
+                  if (value) setTypeFilter(value);
+                }}
+                aria-label="Filtrar alertas por tipo"
+              >
+                <ToggleButton
+                  value="ALL"
+                  sx={{ minHeight: isMobile ? 40 : 32, fontSize: '0.8125rem' }}
+                >
+                  Todas ({alerts.length})
+                </ToggleButton>
+                <ToggleButton
+                  value="PAYABLE"
+                  sx={{ minHeight: isMobile ? 40 : 32, fontSize: '0.8125rem' }}
+                >
+                  A pagar ({summary.payableCount})
+                </ToggleButton>
+                <ToggleButton
+                  value="RECEIVABLE"
+                  sx={{ minHeight: isMobile ? 40 : 32, fontSize: '0.8125rem' }}
+                >
+                  A receber ({summary.receivableCount})
+                </ToggleButton>
+              </ToggleButtonGroup>
+
+              <TextField
+                size="small"
+                fullWidth
+                placeholder="Buscar credor, devedor, categoria ou tag..."
+                value={searchQuery}
+                onChange={event => setSearchQuery(event.target.value)}
+                inputProps={{
+                  'aria-label': 'Buscar alertas de vencimento',
+                }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" color="action" />
+                    </InputAdornment>
+                  ),
+                  endAdornment: searchQuery ? (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        aria-label="Limpar busca"
+                        onClick={() => setSearchQuery('')}
+                      >
+                        <ClearIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null,
+                }}
+              />
+            </Stack>
+          )}
+        </Box>
+
+        <Box
+          sx={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            px: 2,
+            pt: 2,
+            pb: isMobile ? 'max(20px, env(safe-area-inset-bottom))' : 2,
+          }}
+        >
           {isLoading ? (
-            <Typography variant="body2" color="text.secondary">
-              Carregando notificações...
-            </Typography>
-          ) : visibleAlerts.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
-              Nenhum alerta ativo.
-            </Typography>
+            <LoadingSkeletons />
+          ) : isError && alerts.length === 0 ? (
+            <Alert
+              severity="error"
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => void refetch()}
+                >
+                  Tentar novamente
+                </Button>
+              }
+            >
+              Não foi possível carregar os alertas de vencimento.
+            </Alert>
+          ) : alerts.length === 0 ? (
+            <Stack
+              spacing={1}
+              alignItems="center"
+              justifyContent="center"
+              sx={{ py: 6, textAlign: 'center' }}
+            >
+              <CheckCircleOutlineIcon
+                sx={{ fontSize: 40, color: 'success.main', opacity: 0.85 }}
+              />
+              <Typography variant="subtitle2" fontWeight={600}>
+                Nenhum alerta ativo.
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Todas as parcelas dentro da janela configurada estão em dia.
+              </Typography>
+            </Stack>
+          ) : filteredAlerts.length === 0 ? (
+            <Stack
+              spacing={1.5}
+              alignItems="center"
+              justifyContent="center"
+              sx={{ py: 6, textAlign: 'center' }}
+            >
+              <Typography variant="body2" color="text.secondary">
+                Nenhum alerta encontrado para os filtros aplicados.
+              </Typography>
+              {hasActiveFilters && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={handleClearFilters}
+                >
+                  Limpar filtros
+                </Button>
+              )}
+            </Stack>
           ) : (
             <>
-              {overdueAlerts.length > 0 && (
-                <>
-                  <Typography
-                    variant="subtitle2"
-                    color="error.main"
-                    sx={{ mt: 1, mb: 1 }}
-                  >
-                    Vencidas ({overdueAlerts.length})
-                  </Typography>
-                  <List dense disablePadding>
-                    {overdueAlerts.map(renderAlertItem)}
-                  </List>
-                </>
-              )}
-
-              {upcomingAlerts.length > 0 && (
-                <>
-                  <Divider sx={{ my: 1 }} />
-                  <Typography
-                    variant="subtitle2"
-                    color="warning.dark"
-                    sx={{ mt: 1, mb: 1 }}
-                  >
-                    Próximas ({upcomingAlerts.length})
-                  </Typography>
-                  <List dense disablePadding>
-                    {upcomingAlerts.map(renderAlertItem)}
-                  </List>
-                </>
-              )}
+              <AlertSection
+                title="Vencidas"
+                items={groupedAlerts.overdue}
+                color="error.main"
+                canRegisterPayment={canRegisterPayment}
+                isMobile={isMobile}
+                onRegisterPayment={handleOpenQuickPayment}
+                onViewAccount={handleViewAccount}
+              />
+              <AlertSection
+                title="Vence hoje"
+                items={groupedAlerts.dueToday}
+                color="warning.dark"
+                canRegisterPayment={canRegisterPayment}
+                isMobile={isMobile}
+                onRegisterPayment={handleOpenQuickPayment}
+                onViewAccount={handleViewAccount}
+              />
+              <AlertSection
+                title="Próximas"
+                items={groupedAlerts.upcoming}
+                color="text.secondary"
+                canRegisterPayment={canRegisterPayment}
+                isMobile={isMobile}
+                onRegisterPayment={handleOpenQuickPayment}
+                onViewAccount={handleViewAccount}
+              />
             </>
           )}
-        </Paper>
-      </Popover>
+        </Box>
+
+        {total > alerts.length && (
+          <Box
+            sx={{
+              px: 2,
+              py: 1,
+              bgcolor: 'background.paper',
+              borderTop: 1,
+              borderColor: 'divider',
+              flexShrink: 0,
+            }}
+          >
+            <Typography variant="caption" color="text.secondary">
+              Exibindo {alerts.length} de {total} alertas ativos.
+            </Typography>
+          </Box>
+        )}
+      </Drawer>
 
       <QuickPaymentDialog
         open={quickPaymentDialogOpen}

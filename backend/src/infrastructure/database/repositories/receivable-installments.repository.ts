@@ -32,7 +32,7 @@ export type ReceivableInstallmentDueAlert =
       receivable: {
         select: {
           id: true;
-          customer: { select: { name: true } };
+          customer: { select: { id: true; name: true } };
           category: { select: { name: true } };
           tags: { include: { tag: true } };
         };
@@ -206,7 +206,7 @@ export class ReceivableInstallmentsRepository {
         receivable: {
           select: {
             id: true,
-            customer: { select: { name: true } },
+            customer: { select: { id: true, name: true } },
             category: { select: { name: true } },
             tags: { include: { tag: true } },
           },
