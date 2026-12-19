@@ -117,9 +117,13 @@ export function setupRefreshInterceptor(instance: AxiosInstance) {
 
       try {
         const response = await refreshPromise;
-        const { accessToken } = response.data;
+        const { accessToken, user } = response.data;
 
-        useAuthStore.getState().setAccessToken(accessToken);
+        if (user) {
+          useAuthStore.getState().setAuth(user, accessToken);
+        } else {
+          useAuthStore.getState().setAccessToken(accessToken);
+        }
 
         originalRequest.headers.Authorization = `Bearer ${accessToken}`;
         return instance(originalRequest);

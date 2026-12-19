@@ -1,6 +1,10 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore, isAuthenticated } from './lib/stores/authStore';
+import {
+  resolvePostAuthRoute,
+  sanitizeReturnPath,
+} from './features/auth/utils/resolvePostAuthRoute';
 import { useAuthBootstrap } from './lib/hooks/useAuthBootstrap';
 import { useServerKeepAlive } from './lib/hooks/useServerKeepAlive';
 import { useOrganizationChangeHandler } from './lib/hooks/useOrganizationChangeHandler';
@@ -139,14 +143,36 @@ const OrganizationSettingsPage = lazy(() =>
 );
 
 function PrivateRoute({ children }: Readonly<{ children: React.ReactNode }>) {
+  const location = useLocation();
   const isBootstrapping = useAuthStore(state => state.isBootstrapping);
   const authenticated = useAuthStore(isAuthenticated);
+  const user = useAuthStore(state => state.user);
 
   if (isBootstrapping) {
     return <LoadingOverlay open />;
   }
 
-  return authenticated ? <>{children}</> : <Navigate to="/login" />;
+  if (!authenticated || !user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!user.currentOrganization) {
+    const destination = resolvePostAuthRoute(user);
+    const intendedPath = sanitizeReturnPath(
+      `${location.pathname}${location.search}`,
+      ''
+    );
+
+    return (
+      <Navigate
+        to={destination}
+        replace
+        state={intendedPath ? { from: intendedPath } : undefined}
+      />
+    );
+  }
+
+  return <>{children}</>;
 }
 
 function AdminRoute({ children }: Readonly<{ children: React.ReactNode }>) {

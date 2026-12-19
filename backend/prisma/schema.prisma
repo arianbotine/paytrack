@@ -70,6 +70,7 @@ model Organization {
 
   // Relations
   users                 UserOrganization[]
+  lastAccessedByUsers   User[] @relation("UserLastOrganization")
   customers             Customer[]
   vendors               Vendor[]
   categories            Category[]
@@ -91,13 +92,15 @@ model User {
   email         String    @unique
   password      String?
   name          String
-  isSystemAdmin Boolean   @default(false) @map("is_system_admin")
-  isActive      Boolean   @default(true) @map("is_active")
-  lastLoginAt   DateTime? @map("last_login_at")
-  createdAt     DateTime  @default(now()) @map("created_at")
-  updatedAt     DateTime  @updatedAt @map("updated_at")
+  isSystemAdmin      Boolean   @default(false) @map("is_system_admin")
+  isActive           Boolean   @default(true) @map("is_active")
+  lastLoginAt        DateTime? @map("last_login_at")
+  lastOrganizationId String?   @map("last_organization_id")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
 
   // Relations
+  lastOrganization   Organization? @relation("UserLastOrganization", fields: [lastOrganizationId], references: [id], onDelete: SetNull)
   organizations      UserOrganization[]
   identities         UserIdentity[]
   refreshSessions    RefreshSession[]
@@ -105,6 +108,7 @@ model User {
   createdInviteCodes OrganizationInviteCode[] @relation("InviteCodeCreatedBy")
   usedInviteCodes    OrganizationInviteCode[] @relation("InviteCodeUsedBy")
 
+  @@index([lastOrganizationId])
   @@map("users")
 }
 

@@ -125,6 +125,7 @@ export class FederatedAuthService {
         return {
           ...createdUser,
           password: null,
+          lastOrganizationId: null,
           organizations: [],
         };
       });

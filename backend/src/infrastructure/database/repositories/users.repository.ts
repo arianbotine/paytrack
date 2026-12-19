@@ -228,6 +228,18 @@ export class UsersRepository {
     });
   }
 
+  async updateLastOrganization(
+    id: string,
+    lastOrganizationId: string | null,
+    tx?: TransactionContext
+  ): Promise<void> {
+    const db = resolveDbClient(this.prisma, tx);
+    await db.user.update({
+      where: { id },
+      data: { lastOrganizationId },
+    });
+  }
+
   async countActiveSystemAdmins(tx?: TransactionContext): Promise<number> {
     const db = resolveDbClient(this.prisma, tx);
     return db.user.count({

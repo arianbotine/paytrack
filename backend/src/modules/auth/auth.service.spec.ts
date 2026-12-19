@@ -24,6 +24,7 @@ describe('AuthService', () => {
     findByEmail: Mock;
     create: Mock;
     updateLastLogin: Mock;
+    updateLastOrganization: Mock;
   };
   let organizationsRepository: {
     findSummaryById: Mock;
@@ -64,6 +65,7 @@ describe('AuthService', () => {
       findByEmail: vi.fn(),
       create: vi.fn(),
       updateLastLogin: vi.fn(),
+      updateLastOrganization: vi.fn(),
     };
     organizationsRepository = {
       findSummaryById: vi.fn(),
@@ -176,7 +178,7 @@ describe('AuthService', () => {
   });
 
   describe('refreshTokens', () => {
-    it('clears organizationId and role when user was removed from token organization', async () => {
+    it('auto-selects single remaining active organization when user was removed from token organization', async () => {
       jwtService.verifyAsync.mockResolvedValue({
         sub: 'user-1',
         email: 'user@empresa.com',
@@ -190,6 +192,7 @@ describe('AuthService', () => {
         name: 'Usuário',
         isSystemAdmin: false,
         isActive: true,
+        lastOrganizationId: 'org-removed',
         organizations: [
           {
             role: UserRole.VIEWER,
@@ -204,10 +207,65 @@ describe('AuthService', () => {
 
       const result = await service.refreshTokens('refresh-token');
 
-      expect(result.user.currentOrganization).toBeUndefined();
+      expect(result.user.currentOrganization).toEqual({
+        id: 'org-remaining',
+        name: 'Org Restante',
+        role: UserRole.VIEWER,
+      });
       expect(result.user.availableOrganizations).toEqual([
         { id: 'org-remaining', name: 'Org Restante', role: UserRole.VIEWER },
       ]);
+      expect(usersRepository.updateLastOrganization).toHaveBeenCalledWith(
+        'user-1',
+        'org-remaining'
+      );
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        {
+          sub: 'user-1',
+          email: 'user@empresa.com',
+          organizationId: 'org-remaining',
+          role: UserRole.VIEWER,
+          isSystemAdmin: false,
+        },
+        expect.any(Object)
+      );
+    });
+
+    it('clears organizationId and stale lastOrganizationId when user loses access and has multiple remaining organizations', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-1',
+        email: 'user@empresa.com',
+        organizationId: 'org-removed',
+        role: UserRole.ADMIN,
+        isSystemAdmin: false,
+      });
+      usersRepository.findByIdWithActiveOrganizations.mockResolvedValue({
+        id: 'user-1',
+        email: 'user@empresa.com',
+        name: 'Usuário',
+        isSystemAdmin: false,
+        isActive: true,
+        lastOrganizationId: 'org-removed',
+        organizations: [
+          {
+            role: UserRole.ADMIN,
+            organization: { id: 'org-a', name: 'Org A', isActive: true },
+          },
+          {
+            role: UserRole.VIEWER,
+            organization: { id: 'org-b', name: 'Org B', isActive: true },
+          },
+        ],
+      });
+
+      const result = await service.refreshTokens('refresh-token');
+
+      expect(result.user.currentOrganization).toBeUndefined();
+      expect(result.user.availableOrganizations).toHaveLength(2);
+      expect(usersRepository.updateLastOrganization).toHaveBeenCalledWith(
+        'user-1',
+        null
+      );
       expect(jwtService.signAsync).toHaveBeenCalledWith(
         {
           sub: 'user-1',
@@ -218,6 +276,89 @@ describe('AuthService', () => {
         },
         expect.any(Object)
       );
+    });
+
+    it('recovers lastOrganizationId when refresh token has no organizationId', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'user-1',
+        email: 'user@empresa.com',
+        isSystemAdmin: false,
+      });
+      usersRepository.findByIdWithActiveOrganizations.mockResolvedValue({
+        id: 'user-1',
+        email: 'user@empresa.com',
+        name: 'Usuário Multi-Org',
+        isSystemAdmin: false,
+        isActive: true,
+        lastOrganizationId: 'org-2',
+        organizations: [
+          {
+            role: UserRole.OWNER,
+            organization: { id: 'org-1', name: 'Org 1', isActive: true },
+          },
+          {
+            role: UserRole.ADMIN,
+            organization: { id: 'org-2', name: 'Org 2', isActive: true },
+          },
+        ],
+      });
+
+      const result = await service.refreshTokens('refresh-token');
+
+      expect(result.user.currentOrganization).toEqual({
+        id: 'org-2',
+        name: 'Org 2',
+        role: UserRole.ADMIN,
+      });
+      expect(usersRepository.updateLastOrganization).not.toHaveBeenCalled();
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        {
+          sub: 'user-1',
+          email: 'user@empresa.com',
+          organizationId: 'org-2',
+          role: UserRole.ADMIN,
+          isSystemAdmin: false,
+        },
+        expect.any(Object)
+      );
+    });
+
+    it('recovers active lastOrganizationId with OWNER role for system admin on refresh', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        sub: 'admin-1',
+        email: 'admin@sistema.com',
+        isSystemAdmin: true,
+      });
+      refreshSessionsRepository.findByTokenHash.mockResolvedValue({
+        id: 'sess-admin',
+        userId: 'admin-1',
+        familyId: 'fam-admin',
+        tokenHash: hashRefreshToken('refresh-token'),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null,
+        replacedBySessionId: null,
+      });
+      usersRepository.findByIdWithActiveOrganizations.mockResolvedValue({
+        id: 'admin-1',
+        email: 'admin@sistema.com',
+        name: 'System Admin',
+        isSystemAdmin: true,
+        isActive: true,
+        lastOrganizationId: 'org-2',
+        organizations: [],
+      });
+      organizationsRepository.findAllActiveSummaries.mockResolvedValue([
+        { id: 'org-1', name: 'Org 1' },
+        { id: 'org-2', name: 'Org 2' },
+      ]);
+
+      const result = await service.refreshTokens('refresh-token');
+
+      expect(result.user.currentOrganization).toEqual({
+        id: 'org-2',
+        name: 'Org 2',
+        role: 'OWNER',
+      });
     });
 
     it('clears organizationId and role when token organization is inactive', async () => {
@@ -588,6 +729,10 @@ describe('AuthService', () => {
         name: 'Organização Alfa',
         role: UserRole.ACCOUNTANT,
       });
+      expect(usersRepository.updateLastOrganization).toHaveBeenCalledWith(
+        'user-1',
+        'org-1'
+      );
     });
 
     it('rejects malformed, missing, expired, revoked, used, or inactive-org codes with generic BadRequestException', async () => {
@@ -665,6 +810,83 @@ describe('AuthService', () => {
         service.redeemInviteCode('user-2', { code: 'AB23CD' })
       ).rejects.toThrow(BadRequestException);
       expect(userOrganizationsRepository.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('session creation and organization persistence', () => {
+    it('pre-selects valid lastOrganizationId on login for multi-organization user', async () => {
+      const result = await service.createSessionForUser({
+        id: 'user-1',
+        email: 'multi@empresa.com',
+        password: null,
+        name: 'Usuário Multi',
+        isSystemAdmin: false,
+        isActive: true,
+        lastLoginAt: null,
+        lastOrganizationId: 'org-2',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        organizations: [
+          {
+            id: 'uo-1',
+            userId: 'user-1',
+            organizationId: 'org-1',
+            role: UserRole.OWNER,
+            isActive: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            organization: { id: 'org-1', name: 'Org 1', isActive: true },
+          },
+          {
+            id: 'uo-2',
+            userId: 'user-1',
+            organizationId: 'org-2',
+            role: UserRole.ACCOUNTANT,
+            isActive: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            organization: { id: 'org-2', name: 'Org 2', isActive: true },
+          },
+        ],
+      });
+
+      expect(result.user.currentOrganization).toEqual({
+        id: 'org-2',
+        name: 'Org 2',
+        role: UserRole.ACCOUNTANT,
+      });
+      expect(usersRepository.updateLastOrganization).not.toHaveBeenCalled();
+    });
+
+    it('persists lastOrganizationId when selectOrganization succeeds', async () => {
+      usersRepository.findByIdWithActiveOrganizations.mockResolvedValue({
+        id: 'user-1',
+        email: 'multi@empresa.com',
+        name: 'Usuário Multi',
+        isSystemAdmin: false,
+        isActive: true,
+        lastOrganizationId: null,
+        organizations: [
+          {
+            role: UserRole.ADMIN,
+            organization: { id: 'org-2', name: 'Org 2', isActive: true },
+          },
+        ],
+      });
+
+      const result = await service.selectOrganization('user-1', {
+        organizationId: 'org-2',
+      });
+
+      expect(result.user.currentOrganization).toEqual({
+        id: 'org-2',
+        name: 'Org 2',
+        role: UserRole.ADMIN,
+      });
+      expect(usersRepository.updateLastOrganization).toHaveBeenCalledWith(
+        'user-1',
+        'org-2'
+      );
     });
   });
 });

@@ -5,6 +5,7 @@ import { Box, CircularProgress, Typography, useTheme } from '@mui/material';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { saveLastUser } from '@/lib/lastUserStorage';
+import { resolvePostAuthRoute } from '../utils/resolvePostAuthRoute';
 
 export const isGoogleAuthConfigured = Boolean(
   import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim()
@@ -62,15 +63,7 @@ export function GoogleSignInButton({
           organizationName: user.currentOrganization?.name,
         });
 
-        if (user.currentOrganization) {
-          navigate('/dashboard');
-        } else if (user.availableOrganizations.length > 0) {
-          navigate('/select-organization');
-        } else if (user.isSystemAdmin) {
-          navigate('/admin');
-        } else {
-          navigate('/select-organization');
-        }
+        navigate(resolvePostAuthRoute(user));
       } catch (err: any) {
         const message = err.response?.data?.message;
         onErrorRef.current(

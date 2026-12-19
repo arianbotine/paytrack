@@ -27,6 +27,7 @@ import {
   GoogleSignInButton,
   isGoogleAuthConfigured,
 } from '../components/GoogleSignInButton';
+import { resolvePostAuthRoute } from '../utils/resolvePostAuthRoute';
 
 const registerSchema = z
   .object({
@@ -81,7 +82,7 @@ export function RegisterPage() {
         name: user.name,
         organizationName: user.currentOrganization?.name,
       });
-      navigate('/select-organization');
+      navigate(resolvePostAuthRoute(user));
     } catch (err: any) {
       const message = err.response?.data?.message;
       setError(

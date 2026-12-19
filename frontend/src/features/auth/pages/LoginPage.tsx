@@ -34,6 +34,7 @@ import {
   GoogleSignInButton,
   isGoogleAuthConfigured,
 } from '../components/GoogleSignInButton';
+import { resolvePostAuthRoute } from '../utils/resolvePostAuthRoute';
 
 const loginSchema = z.object({
   email: z.string().email('Email inválido'),
@@ -89,22 +90,7 @@ export function LoginPage() {
         organizationName: user.currentOrganization?.name,
       });
 
-      if (user.currentOrganization) {
-        navigate('/dashboard');
-        return;
-      }
-
-      if (user.availableOrganizations.length > 0) {
-        navigate('/select-organization');
-        return;
-      }
-
-      if (user.isSystemAdmin) {
-        navigate('/admin');
-        return;
-      }
-
-      navigate('/select-organization');
+      navigate(resolvePostAuthRoute(user));
     } catch (err: any) {
       setError(err.response?.data?.message || 'Erro ao fazer login');
     } finally {

@@ -117,6 +117,7 @@ export class AuthService {
     return this.buildAuthSessionResponse({
       ...createdUser,
       password: hashedPassword,
+      lastOrganizationId: null,
       organizations: [],
     });
   }
@@ -237,6 +238,10 @@ export class AuthService {
       );
 
       await this.persistRefreshSession(user.id, tokens.refreshToken);
+      await this.usersRepository.updateLastOrganization(
+        user.id,
+        organizationId
+      );
 
       return {
         ...tokens,
@@ -277,6 +282,7 @@ export class AuthService {
     );
 
     await this.persistRefreshSession(user.id, tokens.refreshToken);
+    await this.usersRepository.updateLastOrganization(user.id, organizationId);
 
     return {
       ...tokens,
@@ -330,36 +336,13 @@ export class AuthService {
     }
 
     const availableOrganizations = await this.getAvailableOrganizations(user);
-
-    let currentOrganization = undefined;
-    let organizationId = undefined;
-    let role = undefined;
-
-    if (payload.organizationId) {
-      if (user.isSystemAdmin) {
-        const selectedOrg = availableOrganizations.find(
-          org => org.id === payload.organizationId
-        );
-        if (selectedOrg) {
-          currentOrganization = selectedOrg;
-          organizationId = selectedOrg.id;
-          role = selectedOrg.role;
-        }
-      } else {
-        const orgAssoc = user.organizations.find(
-          uo => uo.organization.id === payload.organizationId
-        );
-        if (orgAssoc && orgAssoc.organization.isActive) {
-          currentOrganization = {
-            id: orgAssoc.organization.id,
-            name: orgAssoc.organization.name,
-            role: orgAssoc.role,
-          };
-          organizationId = orgAssoc.organization.id;
-          role = orgAssoc.role;
-        }
-      }
-    }
+    const currentOrganization = this.resolveSessionOrganization(
+      user,
+      availableOrganizations,
+      payload.organizationId
+    );
+    const organizationId = currentOrganization?.id;
+    const role = currentOrganization?.role;
 
     const tokens = await this.generateTokens(
       user,
@@ -402,6 +385,8 @@ export class AuthService {
       );
     }
 
+    await this.syncLastOrganization(user, currentOrganization?.id ?? null);
+
     return {
       ...tokens,
       user: {
@@ -440,25 +425,13 @@ export class AuthService {
   ): Promise<AuthResponseDto> {
     await this.usersRepository.updateLastLogin(user.id);
 
-    const activeOrgs = user.organizations.filter(
-      uo => uo.organization.isActive
-    );
     const availableOrganizations = await this.getAvailableOrganizations(user);
-
-    let currentOrganization = undefined;
-    let organizationId = undefined;
-    let role = undefined;
-
-    if (activeOrgs.length === 1) {
-      const selectedOrg = activeOrgs[0];
-      currentOrganization = {
-        id: selectedOrg.organization.id,
-        name: selectedOrg.organization.name,
-        role: selectedOrg.role,
-      };
-      organizationId = selectedOrg.organization.id;
-      role = selectedOrg.role;
-    }
+    const currentOrganization = this.resolveSessionOrganization(
+      user,
+      availableOrganizations
+    );
+    const organizationId = currentOrganization?.id;
+    const role = currentOrganization?.role;
 
     const tokens = await this.generateTokens(
       user,
@@ -468,6 +441,7 @@ export class AuthService {
     );
 
     await this.persistRefreshSession(user.id, tokens.refreshToken);
+    await this.syncLastOrganization(user, currentOrganization?.id ?? null);
 
     return {
       ...tokens,
@@ -480,6 +454,76 @@ export class AuthService {
         availableOrganizations,
       },
     };
+  }
+
+  private resolveSessionOrganization(
+    user: UserWithActiveOrganizations,
+    availableOrganizations: Array<{ id: string; name: string; role: string }>,
+    preferredOrganizationId?: string
+  ): { id: string; name: string; role: string } | undefined {
+    const findEligibleOrganization = (targetId?: string | null) => {
+      if (!targetId) {
+        return undefined;
+      }
+
+      if (user.isSystemAdmin) {
+        return availableOrganizations.find(org => org.id === targetId);
+      }
+
+      const orgAssoc = user.organizations.find(
+        uo => uo.organization.id === targetId && uo.organization.isActive
+      );
+
+      if (!orgAssoc) {
+        return undefined;
+      }
+
+      return {
+        id: orgAssoc.organization.id,
+        name: orgAssoc.organization.name,
+        role: orgAssoc.role,
+      };
+    };
+
+    const fromPreferred = findEligibleOrganization(preferredOrganizationId);
+    if (fromPreferred) {
+      return fromPreferred;
+    }
+
+    const fromLastOrganization = findEligibleOrganization(
+      user.lastOrganizationId
+    );
+    if (fromLastOrganization) {
+      return fromLastOrganization;
+    }
+
+    const activeOrgs = user.organizations.filter(
+      uo => uo.organization.isActive
+    );
+    if (activeOrgs.length === 1) {
+      const selectedOrg = activeOrgs[0];
+      return {
+        id: selectedOrg.organization.id,
+        name: selectedOrg.organization.name,
+        role: selectedOrg.role,
+      };
+    }
+
+    return undefined;
+  }
+
+  private async syncLastOrganization(
+    user: UserWithActiveOrganizations,
+    nextLastOrganizationId: string | null
+  ): Promise<void> {
+    if (nextLastOrganizationId === (user.lastOrganizationId ?? null)) {
+      return;
+    }
+
+    await this.usersRepository.updateLastOrganization(
+      user.id,
+      nextLastOrganizationId
+    );
   }
 
   async getProfile(userId: string) {

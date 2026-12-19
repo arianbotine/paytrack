@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -25,9 +25,10 @@ import ArrowForward from '@mui/icons-material/ArrowForward';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ExpandLess from '@mui/icons-material/ExpandLess';
 import { api } from '@/lib/api';
-import { useAuthStore } from '@/lib/stores/authStore';
+import { isAuthenticated, useAuthStore } from '@/lib/stores/authStore';
 import { useUIStore } from '@/lib/stores/uiStore';
 import { saveLastUser } from '@/lib/lastUserStorage';
+import { LoadingOverlay } from '@/shared/components';
 import { inviteCodesApi } from '@/features/invite-codes/inviteCodesApi';
 import {
   INVITE_CODE_LENGTH,
@@ -36,10 +37,14 @@ import {
   getRoleLabel,
   sanitizeInviteCodeInput,
 } from '@/features/invite-codes/inviteCodeUtils';
+import { sanitizeReturnPath } from '../utils/resolvePostAuthRoute';
 
 export function SelectOrganizationPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, setAuth, logout } = useAuthStore();
+  const isBootstrapping = useAuthStore(state => state.isBootstrapping);
+  const authenticated = useAuthStore(isAuthenticated);
   const showNotification = useUIStore(state => state.showNotification);
 
   const [loading, setLoading] = useState(false);
@@ -53,9 +58,18 @@ export function SelectOrganizationPage() {
   );
   const [showJoinByCode, setShowJoinByCode] = useState(false);
 
-  if (!user) {
+  if (isBootstrapping) {
+    return <LoadingOverlay open />;
+  }
+
+  if (!authenticated || !user) {
     return <Navigate to="/login" replace />;
   }
+
+  const returnPath = sanitizeReturnPath(
+    (location.state as { from?: unknown } | null)?.from,
+    '/dashboard'
+  );
 
   const organizations = user.availableOrganizations || [];
   const isEmptyOnboarding = organizations.length === 0 && !user.isSystemAdmin;
@@ -79,7 +93,7 @@ export function SelectOrganizationPage() {
         name: updatedUser.name,
         organizationName: updatedUser.currentOrganization?.name,
       });
-      navigate('/dashboard');
+      navigate(returnPath, { replace: true });
     } catch (err: any) {
       setError(err.response?.data?.message || 'Erro ao selecionar organização');
     } finally {
@@ -128,7 +142,7 @@ export function SelectOrganizationPage() {
           : `Você entrou em ${orgName}.`,
         'success'
       );
-      navigate('/dashboard');
+      navigate(returnPath, { replace: true });
     } catch (err: any) {
       const status = err.response?.status;
       const message = err.response?.data?.message;
