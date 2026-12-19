@@ -185,7 +185,10 @@ test.describe('Mobile Web UX (Mocked)', () => {
     await expect(page.getByText('Parcela 1/2')).toBeVisible();
     await expect(page.getByText('Parcela 2/2')).toBeVisible();
 
-    await page.getByRole('heading', { name: /Filtros/i }).click();
+    await page
+      .locator('button[aria-expanded]')
+      .filter({ hasText: 'Filtros' })
+      .click();
     await expect(
       page.getByRole('button', { name: 'Recebimentos', exact: true })
     ).toBeVisible();

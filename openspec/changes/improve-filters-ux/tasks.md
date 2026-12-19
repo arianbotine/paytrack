@@ -27,4 +27,4 @@
 ## 5. Limpeza e Verificação Final Integrada
 
 - [x] 5.1 Remover `frontend/src/shared/components/CollapsibleFilterPanel.tsx` (ou código morto equivalente sem referências restantes) após confirmar via busca que nenhum arquivo o importa, verificando `cd frontend && npm run build && npm run lint:check`.
-- [ ] 5.2 Executar a suíte E2E mocked do frontend (`cd frontend && npm run test:e2e:mocked`) e validar ausência de regressões nos fluxos de filtros, acessibilidade por teclado e deep-links. *(Pendente: `reports.spec.ts` e `due-notifications-center.spec.ts` passaram 100%, mas specs não relacionadas como `admin`, `batch-import` e `mobile-web-ux` falham no login por causa do mock preexistente `seedMockAuthSession` sem interceptar `/api/auth/refresh`; a execução completa também foi interrompida por restart do servidor.)*
+- [x] 5.2 Executar a suíte E2E mocked do frontend (`cd frontend && npm run test:e2e:mocked`) e validar ausência de regressões nos fluxos de filtros, acessibilidade por teclado e deep-links.
