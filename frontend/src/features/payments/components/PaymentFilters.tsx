@@ -1,19 +1,24 @@
 import React from 'react';
 import {
-  Autocomplete,
-  TextField,
-  Chip,
-  Stack,
-  Typography,
   Grid,
   ToggleButton,
   ToggleButtonGroup,
+  Typography,
 } from '@mui/material';
 import PayableIcon from '@mui/icons-material/AccountBalance';
 import ReceivableIcon from '@mui/icons-material/RequestQuote';
-
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
+import { format, isValid, parse } from 'date-fns';
 import { PAYMENT_METHODS } from '../types';
-import { CollapsibleFilterPanel } from '../../../shared/components/CollapsibleFilterPanel';
+import {
+  FilterChipGroup,
+  FilterDateRangeField,
+  FilterEntityField,
+  FilterPanel,
+  type ActiveFilterChip,
+} from '../../../shared/components/filters';
+
+export type PaymentTypeFilter = 'ALL' | 'payable' | 'receivable';
 
 interface Vendor {
   id: string;
@@ -26,29 +31,31 @@ interface Customer {
 }
 
 interface PaymentFiltersProps {
-  // Payment Method
   methodFilter: string[];
   onMethodChange: (methods: string[]) => void;
 
-  // Type (payable/receivable)
-  typeFilter: string | null;
-  onTypeChange: (type: string | null) => void;
+  typeFilter: PaymentTypeFilter;
+  onTypeChange: (type: PaymentTypeFilter) => void;
 
-  // Vendor
   vendorFilter: string | null;
   onVendorChange: (vendorId: string | null) => void;
   vendors: Vendor[];
 
-  // Customer
   customerFilter: string | null;
   onCustomerChange: (customerId: string | null) => void;
   customers: Customer[];
 
-  // Date Range
   dateFromFilter: string | null;
   onDateFromChange: (date: string | null) => void;
   dateToFilter: string | null;
   onDateToChange: (date: string | null) => void;
+
+  onClearAll?: () => void;
+}
+
+function formatDateBr(value: string): string {
+  const parsed = parse(value, 'yyyy-MM-dd', new Date());
+  return isValid(parsed) ? format(parsed, 'dd/MM/yyyy') : value;
 }
 
 export const PaymentFilters: React.FC<PaymentFiltersProps> = ({
@@ -66,78 +73,145 @@ export const PaymentFilters: React.FC<PaymentFiltersProps> = ({
   onDateFromChange,
   dateToFilter,
   onDateToChange,
+  onClearAll,
 }) => {
+  const normalizedType: PaymentTypeFilter =
+    typeFilter === 'payable' || typeFilter === 'receivable'
+      ? typeFilter
+      : 'ALL';
+
   const activeFiltersCount =
     methodFilter.length +
-    (typeFilter ? 1 : 0) +
+    (normalizedType !== 'ALL' ? 1 : 0) +
     (vendorFilter ? 1 : 0) +
     (customerFilter ? 1 : 0) +
     (dateFromFilter ? 1 : 0) +
     (dateToFilter ? 1 : 0);
 
-  const handleMethodToggle = (value: string) => {
-    if (value === 'ALL') {
-      onMethodChange([]);
-    } else {
-      const newMethods = methodFilter.includes(value)
-        ? methodFilter.filter(m => m !== value)
-        : [...methodFilter, value];
-      onMethodChange(newMethods);
-    }
-  };
-
   const handleClearAll = () => {
+    if (onClearAll) {
+      onClearAll();
+      return;
+    }
     onMethodChange([]);
-    onTypeChange(null);
+    onTypeChange('ALL');
     onVendorChange(null);
     onCustomerChange(null);
     onDateFromChange(null);
     onDateToChange(null);
   };
 
-  const selectedVendor = vendors.find(v => v.id === vendorFilter);
-  const selectedCustomer = customers.find(c => c.id === customerFilter);
+  const selectedVendor = vendors.find(vendor => vendor.id === vendorFilter);
+  const selectedCustomer = customers.find(
+    customer => customer.id === customerFilter
+  );
+
+  const activeChips: ActiveFilterChip[] = [];
+
+  if (normalizedType !== 'ALL') {
+    activeChips.push({
+      id: `type-${normalizedType}`,
+      label: `Tipo: ${normalizedType === 'payable' ? 'Pagamentos' : 'Recebimentos'}`,
+      color: 'primary',
+      onDelete: () => onTypeChange('ALL'),
+    });
+  }
+
+  for (const method of methodFilter) {
+    const methodOption = PAYMENT_METHODS.find(item => item.value === method);
+    activeChips.push({
+      id: `method-${method}`,
+      label: methodOption?.label ?? method,
+      color: 'primary',
+      onDelete: () => onMethodChange(methodFilter.filter(m => m !== method)),
+    });
+  }
+
+  if (vendorFilter) {
+    activeChips.push({
+      id: `vendor-${vendorFilter}`,
+      label: `Credor: ${selectedVendor?.name ?? vendorFilter}`,
+      color: 'primary',
+      onDelete: () => onVendorChange(null),
+    });
+  }
+
+  if (customerFilter) {
+    activeChips.push({
+      id: `customer-${customerFilter}`,
+      label: `Devedor: ${selectedCustomer?.name ?? customerFilter}`,
+      color: 'primary',
+      onDelete: () => onCustomerChange(null),
+    });
+  }
+
+  if (dateFromFilter) {
+    activeChips.push({
+      id: 'dateFrom',
+      label: `A partir de: ${formatDateBr(dateFromFilter)}`,
+      color: 'primary',
+      icon: <CalendarMonthIcon fontSize="small" />,
+      onDelete: () => onDateFromChange(null),
+    });
+  }
+
+  if (dateToFilter) {
+    activeChips.push({
+      id: 'dateTo',
+      label: `Até: ${formatDateBr(dateToFilter)}`,
+      color: 'primary',
+      icon: <CalendarMonthIcon fontSize="small" />,
+      onDelete: () => onDateToChange(null),
+    });
+  }
 
   return (
-    <CollapsibleFilterPanel
+    <FilterPanel
+      mode="instant"
       activeFiltersCount={activeFiltersCount}
+      activeChips={activeChips}
       onClearAll={handleClearAll}
     >
-      <Grid container spacing={3}>
-        {/* Type Filter */}
+      <Grid container spacing={2.5}>
         <Grid item xs={12}>
           <Typography
-            variant="subtitle2"
+            variant="caption"
             fontWeight={600}
             color="text.secondary"
-            gutterBottom
+            sx={{ mb: 1, display: 'block' }}
           >
             Tipo
           </Typography>
           <ToggleButtonGroup
-            value={typeFilter}
+            value={normalizedType}
             exclusive
-            onChange={(_e, newType) => onTypeChange(newType)}
+            aria-label="Tipo de pagamento"
+            onChange={(_e, newType: PaymentTypeFilter | null) =>
+              onTypeChange(newType ?? 'ALL')
+            }
             size="small"
             fullWidth
             sx={{
               '& .MuiToggleButton-root': {
                 px: { xs: 1, sm: 2 },
                 fontSize: { xs: '0.8rem', sm: '0.875rem' },
-                minHeight: 40,
+                minHeight: 38,
                 whiteSpace: 'nowrap',
+                textTransform: 'none',
               },
             }}
           >
-            <ToggleButton value="">Todos</ToggleButton>
+            <ToggleButton value="ALL">Todos</ToggleButton>
             <ToggleButton value="payable">
               <PayableIcon
+                fontSize="small"
                 sx={{ mr: 1, display: { xs: 'none', sm: 'inline-flex' } }}
               />
               Pagamentos
             </ToggleButton>
             <ToggleButton value="receivable">
               <ReceivableIcon
+                fontSize="small"
                 sx={{ mr: 1, display: { xs: 'none', sm: 'inline-flex' } }}
               />
               Recebimentos
@@ -145,100 +219,53 @@ export const PaymentFilters: React.FC<PaymentFiltersProps> = ({
           </ToggleButtonGroup>
         </Grid>
 
-        {/* Payment Method Filter */}
         <Grid item xs={12}>
-          <Typography
-            variant="subtitle2"
-            fontWeight={600}
-            color="text.secondary"
-            gutterBottom
-          >
-            Método de Pagamento
-          </Typography>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            <Chip
-              label="Todos"
-              onClick={() => handleMethodToggle('ALL')}
-              color={methodFilter.length === 0 ? 'primary' : 'default'}
-              variant={methodFilter.length === 0 ? 'filled' : 'outlined'}
-              sx={{ mb: 1 }}
-            />
-            {PAYMENT_METHODS.map(method => (
-              <Chip
-                key={method.value}
-                label={method.label}
-                onClick={() => handleMethodToggle(method.value)}
-                color={
-                  methodFilter.includes(method.value) ? 'primary' : 'default'
-                }
-                variant={
-                  methodFilter.includes(method.value) ? 'filled' : 'outlined'
-                }
-                sx={{ mb: 1 }}
-              />
-            ))}
-          </Stack>
-        </Grid>
-
-        {/* Vendor/Customer Filter (conditional based on type) */}
-        {typeFilter !== 'receivable' && (
-          <Grid item xs={12} md={6}>
-            <Autocomplete
-              value={selectedVendor || null}
-              onChange={(_e, newValue) => onVendorChange(newValue?.id || null)}
-              options={vendors}
-              getOptionLabel={option => option.name}
-              isOptionEqualToValue={(option, value) => option.id === value.id}
-              renderInput={params => (
-                <TextField {...params} label="Credor" size="small" />
-              )}
-              disabled={typeFilter === 'receivable'}
-            />
-          </Grid>
-        )}
-
-        {typeFilter !== 'payable' && (
-          <Grid item xs={12} md={6}>
-            <Autocomplete
-              value={selectedCustomer || null}
-              onChange={(_e, newValue) =>
-                onCustomerChange(newValue?.id || null)
-              }
-              options={customers}
-              getOptionLabel={option => option.name}
-              isOptionEqualToValue={(option, value) => option.id === value.id}
-              renderInput={params => (
-                <TextField {...params} label="Devedor" size="small" />
-              )}
-              disabled={typeFilter === 'payable'}
-            />
-          </Grid>
-        )}
-
-        {/* Date Range Filter */}
-        <Grid item xs={12} md={6}>
-          <TextField
-            label="Data de Pagamento - De"
-            type="date"
-            value={dateFromFilter || ''}
-            onChange={e => onDateFromChange(e.target.value || null)}
-            size="small"
-            fullWidth
-            InputLabelProps={{ shrink: true }}
+          <FilterChipGroup
+            label="Método de Pagamento"
+            options={PAYMENT_METHODS}
+            selectedValues={methodFilter}
+            onChange={onMethodChange}
+            allOptionLabel="Todos"
           />
         </Grid>
-        <Grid item xs={12} md={6}>
-          <TextField
-            label="Data de Pagamento - Até"
-            type="date"
-            value={dateToFilter || ''}
-            onChange={e => onDateToChange(e.target.value || null)}
-            size="small"
-            fullWidth
-            InputLabelProps={{ shrink: true }}
+
+        {normalizedType !== 'receivable' && (
+          <Grid item xs={12} md={6}>
+            <FilterEntityField
+              label="Credor"
+              placeholder="Selecione um credor"
+              options={vendors}
+              value={vendorFilter}
+              onChange={onVendorChange}
+              noOptionsText="Nenhum credor encontrado"
+            />
+          </Grid>
+        )}
+
+        {normalizedType !== 'payable' && (
+          <Grid item xs={12} md={6}>
+            <FilterEntityField
+              label="Devedor"
+              placeholder="Selecione um devedor"
+              options={customers}
+              value={customerFilter}
+              onChange={onCustomerChange}
+              noOptionsText="Nenhum devedor encontrado"
+            />
+          </Grid>
+        )}
+
+        <Grid item xs={12}>
+          <FilterDateRangeField
+            startDate={dateFromFilter}
+            endDate={dateToFilter}
+            onStartDateChange={onDateFromChange}
+            onEndDateChange={onDateToChange}
+            startLabel="Data de Pagamento - De"
+            endLabel="Data de Pagamento - Até"
           />
         </Grid>
       </Grid>
-    </CollapsibleFilterPanel>
+    </FilterPanel>
   );
 };

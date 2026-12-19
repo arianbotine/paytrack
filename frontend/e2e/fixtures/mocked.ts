@@ -45,6 +45,34 @@ export async function seedMockAuthSession(
   await page.addInitScript(serialized => {
     window.localStorage.setItem('paytrack-auth', serialized);
   }, JSON.stringify(authState));
+
+  await page.route('**/api/auth/refresh', async route => {
+    await fulfillJson(route, {
+      accessToken: 'mock-access-token',
+      user: {
+        id: 'mock-user-id',
+        email: isSystemAdmin ? 'admin@paytrack.test' : 'usuario@paytrack.test',
+        name: isSystemAdmin ? 'Admin Mock' : 'Usuário Mock',
+        isSystemAdmin,
+        currentOrganization: isSystemAdmin
+          ? undefined
+          : {
+              id: 'mock-org-id',
+              name: organizationName,
+              role,
+            },
+        availableOrganizations: isSystemAdmin
+          ? []
+          : [
+              {
+                id: 'mock-org-id',
+                name: organizationName,
+                role,
+              },
+            ],
+      },
+    });
+  });
 }
 
 export async function fulfillJson(

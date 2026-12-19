@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Alert,
   Box,
   Button,
   Chip,
@@ -40,6 +39,19 @@ import {
   type PendingAccountsPeriodPreset,
 } from '../utils/period-calculator';
 import type { PendingAccountType, PendingAccountsDueStatus } from '../types';
+import {
+  FilterDateRangeField,
+  FilterPanel,
+} from '../../../shared/components/filters';
+import { useStagedFilters } from '../../../shared/hooks/useStagedFilters';
+
+interface PendingAccountsFilterState {
+  type: PendingAccountType;
+  dueStatus: PendingAccountsDueStatus;
+  startDate: string;
+  endDate: string;
+  periodShortcut: PendingAccountsPeriodPreset | '';
+}
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 const UPCOMING_PRESETS: {
@@ -64,23 +76,43 @@ const OVERDUE_PRESETS: { value: PendingAccountsPeriodPreset; label: string }[] =
 export default function PendingAccountsReportPage() {
   const theme = useTheme();
   const showNotification = useUIStore(state => state.showNotification);
-  const [type, setType] = useState<PendingAccountType>('ALL');
-  const [dueStatus, setDueStatus] =
-    useState<PendingAccountsDueStatus>('UPCOMING');
-  const [dateRange, setDateRange] = useState(() =>
-    calculatePendingAccountsDateRange('next30')
-  );
-  const [periodShortcut, setPeriodShortcut] = useState<
-    PendingAccountsPeriodPreset | ''
-  >('next30');
+  const [appliedFilters, setAppliedFilters] =
+    useState<PendingAccountsFilterState>(() => {
+      const initialRange = calculatePendingAccountsDateRange('next30');
+      return {
+        type: 'ALL',
+        dueStatus: 'UPCOMING',
+        startDate: initialRange.startDate,
+        endDate: initialRange.endDate,
+        periodShortcut: 'next30',
+      };
+    });
+  const {
+    draft,
+    hasPendingChanges,
+    pendingCount,
+    setDraft,
+    updateDraft,
+    apply,
+    discard,
+  } = useStagedFilters<PendingAccountsFilterState>({
+    applied: appliedFilters,
+    onApply: next => {
+      setAppliedFilters(next);
+      setPage(0);
+    },
+  });
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [isExporting, setIsExporting] = useState(false);
 
-  const { startDate, endDate } = dateRange;
+  const { type, dueStatus, startDate, endDate } = appliedFilters;
   const periodPresets =
-    dueStatus === 'UPCOMING' ? UPCOMING_PRESETS : OVERDUE_PRESETS;
+    draft.dueStatus === 'UPCOMING' ? UPCOMING_PRESETS : OVERDUE_PRESETS;
   const invalidDateRange = Boolean(startDate && endDate && startDate > endDate);
+  const draftInvalidDateRange = Boolean(
+    draft.startDate && draft.endDate && draft.startDate > draft.endDate
+  );
   const filters = {
     type,
     dueStatus,
@@ -120,28 +152,37 @@ export default function PendingAccountsReportPage() {
   }
 
   function updateType(value: PendingAccountType) {
-    setType(value);
-    setPage(0);
+    updateDraft('type', value);
   }
 
   function updateDate(field: 'startDate' | 'endDate', value: string) {
-    setDateRange(current => ({ ...current, [field]: value }));
-    setPeriodShortcut('');
-    setPage(0);
+    setDraft(current => ({
+      ...current,
+      [field]: value,
+      periodShortcut: '',
+    }));
   }
 
   function applyDueStatus(value: PendingAccountsDueStatus) {
-    setDueStatus(value);
     const defaultPreset = value === 'UPCOMING' ? 'next30' : 'allOverdue';
-    setDateRange(calculatePendingAccountsDateRange(defaultPreset));
-    setPeriodShortcut(defaultPreset);
-    setPage(0);
+    const nextRange = calculatePendingAccountsDateRange(defaultPreset);
+    setDraft(current => ({
+      ...current,
+      dueStatus: value,
+      startDate: nextRange.startDate,
+      endDate: nextRange.endDate,
+      periodShortcut: defaultPreset,
+    }));
   }
 
   function applyPeriodShortcut(preset: PendingAccountsPeriodPreset) {
-    setDateRange(calculatePendingAccountsDateRange(preset));
-    setPeriodShortcut(preset);
-    setPage(0);
+    const nextRange = calculatePendingAccountsDateRange(preset);
+    setDraft(current => ({
+      ...current,
+      startDate: nextRange.startDate,
+      endDate: nextRange.endDate,
+      periodShortcut: preset,
+    }));
   }
 
   return (
@@ -173,14 +214,23 @@ export default function PendingAccountsReportPage() {
           </Button>
         </Box>
 
-        <Paper sx={{ p: 2 }}>
-          <Grid container spacing={2} alignItems="center">
-            <Grid item xs={12} sm={6} md={3}>
+        <FilterPanel
+          mode="staged"
+          collapsible={false}
+          hasPendingChanges={hasPendingChanges}
+          pendingCount={pendingCount}
+          onApply={apply}
+          onDiscard={discard}
+          applyDisabled={!hasPendingChanges || draftInvalidDateRange}
+          sx={{ mb: 0 }}
+        >
+          <Grid container spacing={2} alignItems="center" sx={{ mb: 2 }}>
+            <Grid item xs={12} sm={6} md={4}>
               <ToggleButtonGroup
                 exclusive
                 fullWidth
                 size="small"
-                value={dueStatus}
+                value={draft.dueStatus}
                 aria-label="Situação do vencimento"
                 onChange={(_, value: PendingAccountsDueStatus | null) => {
                   if (value) applyDueStatus(value);
@@ -194,13 +244,13 @@ export default function PendingAccountsReportPage() {
                 </ToggleButton>
               </ToggleButtonGroup>
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid item xs={12} sm={6} md={4}>
               <TextField
                 select
                 fullWidth
                 size="small"
                 label="Tipo de conta"
-                value={type}
+                value={draft.type}
                 onChange={event =>
                   updateType(event.target.value as PendingAccountType)
                 }
@@ -210,58 +260,25 @@ export default function PendingAccountsReportPage() {
                 <MenuItem value="RECEIVABLE">A receber</MenuItem>
               </TextField>
             </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="date"
-                label="Vencimento a partir de"
-                value={startDate}
-                onChange={event => updateDate('startDate', event.target.value)}
-                InputLabelProps={{ shrink: true }}
-              />
-            </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                type="date"
-                label="Vencimento até"
-                value={endDate}
-                onChange={event => updateDate('endDate', event.target.value)}
-                InputLabelProps={{ shrink: true }}
-              />
-            </Grid>
           </Grid>
-          <Box sx={{ mt: 2 }}>
-            <Typography variant="subtitle2" color="text.secondary" mb={1}>
-              Períodos rápidos
-            </Typography>
-            <Box sx={{ overflowX: 'auto' }}>
-              <ToggleButtonGroup
-                exclusive
-                size="small"
-                value={periodShortcut}
-                aria-label="Período de vencimento"
-                onChange={(_, value: PendingAccountsPeriodPreset | null) => {
-                  if (value) applyPeriodShortcut(value);
-                }}
-                sx={{ whiteSpace: 'nowrap' }}
-              >
-                {periodPresets.map(preset => (
-                  <ToggleButton key={preset.value} value={preset.value}>
-                    {preset.label}
-                  </ToggleButton>
-                ))}
-              </ToggleButtonGroup>
-            </Box>
-          </Box>
-          {invalidDateRange && (
-            <Alert severity="error" sx={{ mt: 2 }}>
-              A data inicial não pode ser posterior à data final.
-            </Alert>
-          )}
-        </Paper>
+          <FilterDateRangeField
+            startDate={draft.startDate || null}
+            endDate={draft.endDate || null}
+            onStartDateChange={value => updateDate('startDate', value || '')}
+            onEndDateChange={value => updateDate('endDate', value || '')}
+            startLabel="Vencimento a partir de"
+            endLabel="Vencimento até"
+            presets={periodPresets.map(preset => ({
+              key: preset.value,
+              label: preset.label,
+            }))}
+            activePresetKey={draft.periodShortcut || null}
+            onSelectPreset={key =>
+              applyPeriodShortcut(key as PendingAccountsPeriodPreset)
+            }
+            invalidRangeMessage="A data inicial não pode ser posterior à data final."
+          />
+        </FilterPanel>
 
         {data && (
           <Grid container spacing={2}>

@@ -1,38 +1,15 @@
-import { useState, useEffect, useMemo } from 'react';
-import {
-  Paper,
-  Box,
-  Grid,
-  TextField,
-  MenuItem,
-  Button,
-  Checkbox,
-  Collapse,
-  IconButton,
-  Typography,
-  Stack,
-  Autocomplete,
-  Chip,
-  Badge,
-  Divider,
-  Tooltip,
-} from '@mui/material';
-import FilterListIcon from '@mui/icons-material/FilterList';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import SearchIcon from '@mui/icons-material/Search';
-import ClearIcon from '@mui/icons-material/Clear';
+import { useMemo } from 'react';
+import { Grid, MenuItem, TextField, Tooltip } from '@mui/material';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import CategoryIcon from '@mui/icons-material/Category';
 import LabelIcon from '@mui/icons-material/Label';
-import StoreIcon from '@mui/icons-material/Store';
 import PersonIcon from '@mui/icons-material/Person';
-import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import StoreIcon from '@mui/icons-material/Store';
 import {
   useReportCategories,
+  useReportCustomers,
   useReportTags,
   useReportVendors,
-  useReportCustomers,
 } from '../hooks/useReports';
 import {
   calculateDateRange,
@@ -43,6 +20,14 @@ import type {
   ReportFilters as ReportFiltersType,
   ReportGroupBy,
 } from '../types';
+import { useStagedFilters } from '../../../shared/hooks/useStagedFilters';
+import {
+  FilterDateRangeField,
+  FilterEntityField,
+  FilterPanel,
+  type ActiveFilterChip,
+  type FilterDatePreset,
+} from '../../../shared/components/filters';
 
 interface ReportFiltersProps {
   readonly filters: ReportFiltersType;
@@ -56,37 +41,38 @@ const GROUP_BY_OPTIONS: { value: ReportGroupBy; label: string }[] = [
   { value: 'month', label: 'Por mês' },
 ];
 
-const PERIOD_SHORTCUTS = [
-  {
-    group: 'Últimos dias',
-    items: [
-      { key: 'last7' as PeriodShortcut, label: 'Últimos 7 dias' },
-      { key: 'last15' as PeriodShortcut, label: 'Últimos 15 dias' },
-      { key: 'last30' as PeriodShortcut, label: 'Últimos 30 dias' },
-    ],
-  },
-  {
-    group: 'Semanas',
-    items: [
-      { key: 'thisWeek' as PeriodShortcut, label: 'Esta semana' },
-      { key: 'lastWeek' as PeriodShortcut, label: 'Semana passada' },
-    ],
-  },
-  {
-    group: 'Meses',
-    items: [
-      { key: 'thisMonth' as PeriodShortcut, label: 'Este mês' },
-      { key: 'lastMonth' as PeriodShortcut, label: 'Mês passado' },
-    ],
-  },
+const PERIOD_PRESETS: readonly FilterDatePreset[] = [
+  { key: 'last7', label: 'Últimos 7 dias' },
+  { key: 'last15', label: 'Últimos 15 dias' },
+  { key: 'last30', label: 'Últimos 30 dias' },
+  { key: 'thisWeek', label: 'Esta semana' },
+  { key: 'lastWeek', label: 'Semana passada' },
+  { key: 'thisMonth', label: 'Este mês' },
+  { key: 'lastMonth', label: 'Mês passado' },
 ];
 
-export function ReportFilters(props: ReportFiltersProps) {
-  const { filters, onFiltersChange, onRefresh } = props;
-  const [expanded, setExpanded] = useState(false);
+function detectActivePeriodPreset(
+  startDate?: string,
+  endDate?: string
+): string | null {
+  if (!startDate || !endDate) {
+    return null;
+  }
+  for (const preset of PERIOD_PRESETS) {
+    const range = calculateDateRange(preset.key as PeriodShortcut);
+    if (range.startDate === startDate && range.endDate === endDate) {
+      return preset.key;
+    }
+  }
+  return null;
+}
 
-  // Garantir que filters tem valores válidos
-  const validatedFilters = useMemo(() => {
+export function ReportFilters({
+  filters,
+  onFiltersChange,
+  onRefresh,
+}: ReportFiltersProps) {
+  const validatedFilters = useMemo<ReportFiltersType>(() => {
     if (!filters.startDate || !filters.endDate) {
       const { startDate, endDate } = calculateDateRange('last30');
       return {
@@ -99,725 +85,257 @@ export function ReportFilters(props: ReportFiltersProps) {
     return filters;
   }, [filters]);
 
-  const [localFilters, setLocalFilters] =
-    useState<ReportFiltersType>(validatedFilters);
+  const {
+    draft,
+    hasPendingChanges,
+    pendingCount,
+    setDraft,
+    updateDraft,
+    apply,
+    discard,
+    applyImmediate,
+  } = useStagedFilters<ReportFiltersType>({
+    applied: validatedFilters,
+    onApply: onFiltersChange,
+  });
 
-  // Sincronizar localFilters quando filters externos mudarem
-  useEffect(() => {
-    setLocalFilters(validatedFilters);
-  }, [validatedFilters]);
-
-  // Verificar se há mudanças pendentes
-  const hasChanges = useMemo(() => {
-    return JSON.stringify(localFilters) !== JSON.stringify(filters);
-  }, [localFilters, filters]);
-
-  // Fetch related data
   const { data: categories = [] } = useReportCategories();
   const { data: tags = [] } = useReportTags();
   const { data: vendors = [] } = useReportVendors();
   const { data: customers = [] } = useReportCustomers();
 
-  const getActiveFiltersCount = () => {
-    return (
-      [
-        localFilters.categoryIds?.length,
-        localFilters.tagIds?.length,
-        localFilters.vendorIds?.length,
-        localFilters.customerIds?.length,
-      ].reduce((acc, val) => (acc || 0) + (val || 0), 0) || 0
+  const isInvalidDateRange = Boolean(
+    draft.startDate && draft.endDate && draft.startDate > draft.endDate
+  );
+
+  const activePresetKey = useMemo(
+    () => detectActivePeriodPreset(draft.startDate, draft.endDate),
+    [draft.startDate, draft.endDate]
+  );
+
+  const activeFiltersCount =
+    (validatedFilters.categoryIds?.length ?? 0) +
+    (validatedFilters.tagIds?.length ?? 0) +
+    (validatedFilters.vendorIds?.length ?? 0) +
+    (validatedFilters.customerIds?.length ?? 0);
+
+  const handleSelectPreset = (presetKey: string) => {
+    const { startDate, endDate } = calculateDateRange(
+      presetKey as PeriodShortcut
     );
-  };
-
-  const activeFiltersCount = getActiveFiltersCount();
-
-  const applyFilters = () => {
-    onFiltersChange(localFilters);
-  };
-
-  const applyQuickDate = (period: PeriodShortcut) => {
-    const { startDate, endDate } = calculateDateRange(period);
-    setLocalFilters({
-      ...localFilters,
+    setDraft(prev => ({
+      ...prev,
       startDate,
       endDate,
-    });
+    }));
   };
-
-  const handleGroupByChange = (groupBy: ReportGroupBy) => {
-    setLocalFilters({ ...localFilters, groupBy });
-  };
-
-  const handleDateChange = (field: 'startDate' | 'endDate', value: string) => {
-    setLocalFilters({
-      ...localFilters,
-      [field]: value,
-    });
-  };
-
-  const handleMultiSelectChange = (
-    field: 'categoryIds' | 'tagIds' | 'vendorIds' | 'customerIds',
-    values: string[]
-  ) => {
-    setLocalFilters({
-      ...localFilters,
-      [field]: values.length > 0 ? values : undefined,
-    });
-  };
-
-  const handleClearFilter = (
-    field: 'categoryIds' | 'tagIds' | 'vendorIds' | 'customerIds'
-  ) => {
-    const newFilters = { ...localFilters };
-    delete newFilters[field];
-    setLocalFilters(newFilters);
-  };
-
-  const renderSelectionActions = (
-    field: 'categoryIds' | 'tagIds' | 'vendorIds' | 'customerIds',
-    options: readonly { id: string }[],
-    selectedIds: string[] | undefined,
-    allLabel: string,
-    selectedLabel: string,
-    selectAllLabel: string
-  ) => (
-    <Stack
-      direction={{ xs: 'column', sm: 'row' }}
-      alignItems={{ xs: 'flex-start', sm: 'center' }}
-      justifyContent="space-between"
-      sx={{ mt: 0.5, px: 0.5 }}
-    >
-      <Typography variant="caption" color="text.secondary">
-        {selectedIds?.length
-          ? `${selectedIds.length} de ${options.length} ${selectedLabel}`
-          : allLabel}
-      </Typography>
-      <Box display="flex" gap={0.5} alignSelf={{ xs: 'flex-end', sm: 'auto' }}>
-        <Button
-          size="small"
-          onClick={() =>
-            handleMultiSelectChange(
-              field,
-              options.map(option => option.id)
-            )
-          }
-          disabled={
-            options.length === 0 || selectedIds?.length === options.length
-          }
-        >
-          {selectAllLabel}
-        </Button>
-        <Button
-          size="small"
-          onClick={() => handleClearFilter(field)}
-          disabled={!selectedIds?.length}
-        >
-          Limpar
-        </Button>
-      </Box>
-    </Stack>
-  );
 
   const handleReset = () => {
     const { startDate, endDate } = calculateDateRange('last30');
-    const defaultFilters: ReportFiltersType = {
+    applyImmediate(() => ({
       startDate,
       endDate,
       groupBy: 'month',
-    };
-    setLocalFilters(defaultFilters);
-    onFiltersChange(defaultFilters);
+    }));
   };
 
-  return (
-    <Paper sx={{ p: 2 }}>
-      <Box
-        display="flex"
-        justifyContent="space-between"
-        alignItems="center"
-        mb={2}
-      >
-        <Box display="flex" alignItems="center" gap={1}>
-          <Badge badgeContent={activeFiltersCount} color="primary">
-            <FilterListIcon color="action" />
-          </Badge>
-          <Typography variant="h6">Filtros</Typography>
-          <Tooltip
-            title="Use os filtros para personalizar o relatório. Selecione período, categorias, tags e mais para refinar a análise dos seus dados financeiros."
-            arrow
-            placement="right"
-            enterDelay={300}
-          >
-            <IconButton
-              size="small"
-              sx={{
-                opacity: 0.5,
-                '&:hover': { opacity: 1 },
-                transition: 'opacity 0.2s',
-              }}
-            >
-              <HelpOutlineIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          {activeFiltersCount > 0 && !expanded && (
-            <Chip
-              label={`${activeFiltersCount} ${activeFiltersCount === 1 ? 'filtro ativo' : 'filtros ativos'}`}
-              size="small"
-              color="primary"
-              variant="outlined"
-            />
-          )}
-        </Box>
-        <Box display="flex" gap={1}>
-          <Button
-            variant="contained"
-            size="medium"
-            onClick={applyFilters}
-            disabled={!hasChanges}
-            startIcon={<SearchIcon />}
-            sx={{
-              minWidth: 140,
-              fontWeight: 600,
-              boxShadow: hasChanges ? 3 : 1,
-              animation: hasChanges ? 'pulse 2s infinite' : 'none',
-              '@keyframes pulse': {
-                '0%, 100%': {
-                  transform: 'scale(1)',
-                },
-                '50%': {
-                  transform: 'scale(1.02)',
-                },
-              },
-            }}
-          >
-            {hasChanges ? 'Aplicar Filtros' : 'Filtros Aplicados'}
-          </Button>
-          {onRefresh && (
-            <Tooltip title="Recarregar dados com os mesmos filtros">
-              <IconButton size="small" onClick={onRefresh}>
-                <RefreshIcon />
-              </IconButton>
-            </Tooltip>
-          )}
-          <IconButton
-            size="small"
-            onClick={() => setExpanded(!expanded)}
-            title={expanded ? 'Recolher filtros' : 'Expandir filtros'}
-          >
-            {expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-          </IconButton>
-        </Box>
-      </Box>
+  const removeAppliedId = (
+    field: 'categoryIds' | 'tagIds' | 'vendorIds' | 'customerIds',
+    idToRemove: string
+  ) => {
+    applyImmediate(prev => {
+      const nextIds = (prev[field] ?? []).filter(id => id !== idToRemove);
+      return {
+        ...prev,
+        [field]: nextIds.length > 0 ? nextIds : undefined,
+      };
+    });
+  };
 
-      {/* Filtros de Período - Sempre Visíveis */}
-      <Grid container spacing={2} sx={{ mb: 2 }}>
-        <Grid item xs={12} sm={6} md={4}>
-          <TextField
-            fullWidth
-            label="Data Início"
-            type="date"
-            value={localFilters.startDate || ''}
-            onChange={e => handleDateChange('startDate', e.target.value)}
-            size="small"
-            InputLabelProps={{ shrink: true }}
-          />
-        </Grid>
-        <Grid item xs={12} sm={6} md={4}>
-          <TextField
-            fullWidth
-            label="Data Fim"
-            type="date"
-            value={localFilters.endDate || ''}
-            onChange={e => handleDateChange('endDate', e.target.value)}
-            size="small"
-            InputLabelProps={{ shrink: true }}
-          />
-        </Grid>
-        <Grid item xs={12} sm={6} md={4}>
-          <Tooltip
-            title="Define como os dados serão agrupados no gráfico: por dia (detalhado), por semana (médio) ou por mês (visão geral)."
-            placement="top"
-            enterDelay={500}
-          >
-            <TextField
-              fullWidth
-              select
-              label="Agrupar por"
-              value={localFilters.groupBy || 'month'}
-              onChange={e =>
-                handleGroupByChange(e.target.value as ReportGroupBy)
-              }
-              size="small"
+  const activeChips: ActiveFilterChip[] = [];
+
+  if (validatedFilters.startDate && validatedFilters.endDate) {
+    activeChips.push({
+      id: 'period',
+      label: getPeriodSummary(
+        validatedFilters.startDate,
+        validatedFilters.endDate
+      ),
+      color: 'primary',
+      icon: <CalendarMonthIcon fontSize="small" />,
+    });
+  }
+
+  const groupLabel = GROUP_BY_OPTIONS.find(
+    option => option.value === (validatedFilters.groupBy || 'month')
+  )?.label;
+  if (groupLabel) {
+    activeChips.push({
+      id: 'groupBy',
+      label: groupLabel,
+      color: 'default',
+    });
+  }
+
+  for (const id of validatedFilters.categoryIds ?? []) {
+    const category = categories.find(item => item.id === id);
+    activeChips.push({
+      id: `category-${id}`,
+      label: `Categoria: ${category?.name ?? id}`,
+      color: 'primary',
+      dotColor: category?.color,
+      icon: category?.color ? undefined : <CategoryIcon fontSize="small" />,
+      onDelete: () => removeAppliedId('categoryIds', id),
+    });
+  }
+
+  for (const id of validatedFilters.tagIds ?? []) {
+    const tag = tags.find(item => item.id === id);
+    activeChips.push({
+      id: `tag-${id}`,
+      label: `Tag: ${tag?.name ?? id}`,
+      dotColor: tag?.color || '#64748b',
+      onDelete: () => removeAppliedId('tagIds', id),
+    });
+  }
+
+  for (const id of validatedFilters.vendorIds ?? []) {
+    const vendor = vendors.find(item => item.id === id);
+    activeChips.push({
+      id: `vendor-${id}`,
+      label: `Fornecedor: ${vendor?.name ?? id}`,
+      color: 'secondary',
+      icon: <StoreIcon fontSize="small" />,
+      onDelete: () => removeAppliedId('vendorIds', id),
+    });
+  }
+
+  for (const id of validatedFilters.customerIds ?? []) {
+    const customer = customers.find(item => item.id === id);
+    activeChips.push({
+      id: `customer-${id}`,
+      label: `Cliente: ${customer?.name ?? id}`,
+      color: 'info',
+      icon: <PersonIcon fontSize="small" />,
+      onDelete: () => removeAppliedId('customerIds', id),
+    });
+  }
+
+  return (
+    <FilterPanel
+      mode="staged"
+      title="Filtros"
+      activeFiltersCount={activeFiltersCount}
+      activeChips={activeChips}
+      onClearAll={activeFiltersCount > 0 ? handleReset : undefined}
+      hasPendingChanges={hasPendingChanges}
+      pendingCount={pendingCount}
+      onApply={apply}
+      onDiscard={discard}
+      applyDisabled={!hasPendingChanges || isInvalidDateRange}
+      onRefresh={onRefresh}
+      primaryContent={
+        <FilterDateRangeField
+          startDate={draft.startDate || null}
+          endDate={draft.endDate || null}
+          onStartDateChange={value => updateDraft('startDate', value || '')}
+          onEndDateChange={value => updateDraft('endDate', value || '')}
+          startLabel="Data Início"
+          endLabel="Data Fim"
+          presets={PERIOD_PRESETS}
+          activePresetKey={activePresetKey}
+          onSelectPreset={handleSelectPreset}
+          trailingContent={
+            <Tooltip
+              title="Define como os dados serão agrupados no gráfico: por dia, por semana ou por mês."
+              placement="top"
+              enterDelay={500}
             >
-              {GROUP_BY_OPTIONS.map(option => (
-                <MenuItem key={option.value} value={option.value}>
-                  {option.label}
-                </MenuItem>
-              ))}
-            </TextField>
-          </Tooltip>
+              <TextField
+                fullWidth
+                select
+                label="Agrupar por"
+                value={draft.groupBy || 'month'}
+                onChange={event =>
+                  updateDraft('groupBy', event.target.value as ReportGroupBy)
+                }
+                size="small"
+                sx={{
+                  '& .MuiOutlinedInput-root': { bgcolor: 'background.paper' },
+                }}
+              >
+                {GROUP_BY_OPTIONS.map(option => (
+                  <MenuItem key={option.value} value={option.value}>
+                    {option.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Tooltip>
+          }
+        />
+      }
+    >
+      <Grid container spacing={2}>
+        <Grid item xs={12} sm={6}>
+          <FilterEntityField
+            multiple
+            label="Categorias"
+            placeholder="Todas as categorias"
+            options={categories}
+            value={draft.categoryIds ?? []}
+            onChange={ids =>
+              updateDraft('categoryIds', ids.length > 0 ? ids : undefined)
+            }
+            startIcon={<CategoryIcon fontSize="small" />}
+            noOptionsText="Nenhuma categoria encontrada"
+          />
+        </Grid>
+
+        <Grid item xs={12} sm={6}>
+          <FilterEntityField
+            multiple
+            label="Tags"
+            placeholder="Todas as tags"
+            options={tags}
+            value={draft.tagIds ?? []}
+            onChange={ids =>
+              updateDraft('tagIds', ids.length > 0 ? ids : undefined)
+            }
+            startIcon={<LabelIcon fontSize="small" />}
+            noOptionsText="Nenhuma tag encontrada"
+          />
+        </Grid>
+
+        <Grid item xs={12} sm={6}>
+          <FilterEntityField
+            multiple
+            label="Fornecedores"
+            placeholder="Todos os fornecedores"
+            options={vendors}
+            value={draft.vendorIds ?? []}
+            onChange={ids =>
+              updateDraft('vendorIds', ids.length > 0 ? ids : undefined)
+            }
+            startIcon={<StoreIcon fontSize="small" />}
+            noOptionsText="Nenhum fornecedor encontrado"
+          />
+        </Grid>
+
+        <Grid item xs={12} sm={6}>
+          <FilterEntityField
+            multiple
+            label="Clientes/Devedores"
+            placeholder="Todos os clientes/devedores"
+            options={customers}
+            value={draft.customerIds ?? []}
+            onChange={ids =>
+              updateDraft('customerIds', ids.length > 0 ? ids : undefined)
+            }
+            startIcon={<PersonIcon fontSize="small" />}
+            noOptionsText="Nenhum cliente encontrado"
+          />
         </Grid>
       </Grid>
-
-      <Collapse in={expanded}>
-        <Stack spacing={3}>
-          {/* Atalhos de Período */}
-          <Box>
-            <Typography
-              variant="subtitle2"
-              color="text.secondary"
-              gutterBottom
-              sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}
-            >
-              📅 Atalhos de Período
-            </Typography>
-
-            <Grid container spacing={2}>
-              {PERIOD_SHORTCUTS.map(group => (
-                <Grid item xs={12} md={4} key={group.group}>
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ display: 'block', mb: 1, fontWeight: 500 }}
-                  >
-                    {group.group}
-                  </Typography>
-                  <Stack spacing={1}>
-                    {group.items.map(item => (
-                      <Button
-                        key={item.key}
-                        variant="outlined"
-                        size="small"
-                        fullWidth
-                        onClick={() => applyQuickDate(item.key)}
-                        sx={{
-                          justifyContent: 'flex-start',
-                          textTransform: 'none',
-                          borderColor: 'divider',
-                          '&:hover': {
-                            borderColor: 'primary.main',
-                            backgroundColor: 'primary.50',
-                          },
-                        }}
-                      >
-                        {item.label}
-                      </Button>
-                    ))}
-                  </Stack>
-                </Grid>
-              ))}
-            </Grid>
-          </Box>
-
-          <Divider />
-
-          {/* Filtros Avançados */}
-          <Box>
-            <Typography
-              variant="subtitle2"
-              color="text.secondary"
-              gutterBottom
-              sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
-            >
-              <FilterListIcon fontSize="small" />
-              Filtros Avançados
-            </Typography>
-
-            <Grid container spacing={2} sx={{ mt: 0.5 }}>
-              {/* Categorias */}
-              <Grid item xs={12} sm={6}>
-                <Autocomplete
-                  multiple
-                  size="small"
-                  limitTags={2}
-                  options={categories}
-                  getOptionLabel={option => option.name}
-                  value={categories.filter(cat =>
-                    localFilters.categoryIds?.includes(cat.id)
-                  )}
-                  onChange={(_, newValue) =>
-                    handleMultiSelectChange(
-                      'categoryIds',
-                      newValue.map(v => v.id)
-                    )
-                  }
-                  renderOption={(optionProps, option, { selected }) => (
-                    <li {...optionProps}>
-                      <Checkbox
-                        checked={selected}
-                        size="small"
-                        sx={{ mr: 1 }}
-                      />
-                      {option.name}
-                    </li>
-                  )}
-                  renderInput={params => (
-                    <TextField
-                      {...params}
-                      label="Categorias"
-                      placeholder="Todas as categorias"
-                      InputProps={{
-                        ...params.InputProps,
-                        startAdornment: (
-                          <>
-                            <CategoryIcon
-                              fontSize="small"
-                              sx={{ ml: 1, mr: 0.5, color: 'action.active' }}
-                            />
-                            {params.InputProps.startAdornment}
-                          </>
-                        ),
-                      }}
-                    />
-                  )}
-                  renderTags={(value, getTagProps) =>
-                    value.map((option, index) => {
-                      const { key, ...tagProps } = getTagProps({ index });
-                      return (
-                        <Chip
-                          key={key}
-                          {...tagProps}
-                          label={option.name}
-                          size="small"
-                          color="primary"
-                          variant="outlined"
-                        />
-                      );
-                    })
-                  }
-                  noOptionsText="Nenhuma categoria encontrada"
-                />
-                {renderSelectionActions(
-                  'categoryIds',
-                  categories,
-                  localFilters.categoryIds,
-                  'Todas as categorias',
-                  'categorias selecionadas',
-                  'Selecionar todas'
-                )}
-              </Grid>
-
-              {/* Tags */}
-              <Grid item xs={12} sm={6}>
-                <Autocomplete
-                  multiple
-                  size="small"
-                  limitTags={2}
-                  options={tags}
-                  getOptionLabel={option => option.name}
-                  value={tags.filter(tag =>
-                    localFilters.tagIds?.includes(tag.id)
-                  )}
-                  onChange={(_, newValue) =>
-                    handleMultiSelectChange(
-                      'tagIds',
-                      newValue.map(v => v.id)
-                    )
-                  }
-                  renderOption={(optionProps, option, { selected }) => (
-                    <li {...optionProps}>
-                      <Checkbox
-                        checked={selected}
-                        size="small"
-                        sx={{ mr: 1 }}
-                      />
-                      {option.name}
-                    </li>
-                  )}
-                  renderInput={params => (
-                    <TextField
-                      {...params}
-                      label="Tags"
-                      placeholder="Todas as tags"
-                      InputProps={{
-                        ...params.InputProps,
-                        startAdornment: (
-                          <>
-                            <LabelIcon
-                              fontSize="small"
-                              sx={{ ml: 1, mr: 0.5, color: 'action.active' }}
-                            />
-                            {params.InputProps.startAdornment}
-                          </>
-                        ),
-                      }}
-                    />
-                  )}
-                  renderTags={(value, getTagProps) =>
-                    value.map((option, index) => {
-                      const { key, ...tagProps } = getTagProps({ index });
-                      return (
-                        <Chip
-                          key={key}
-                          {...tagProps}
-                          label={option.name}
-                          size="small"
-                          sx={{
-                            bgcolor: option.color,
-                            color: 'white',
-                            '& .MuiChip-deleteIcon': { color: 'white' },
-                          }}
-                        />
-                      );
-                    })
-                  }
-                  noOptionsText="Nenhuma tag encontrada"
-                />
-                {renderSelectionActions(
-                  'tagIds',
-                  tags,
-                  localFilters.tagIds,
-                  'Todas as tags',
-                  'tags selecionadas',
-                  'Selecionar todas'
-                )}
-              </Grid>
-
-              {/* Fornecedores */}
-              <Grid item xs={12} sm={6}>
-                <Autocomplete
-                  multiple
-                  size="small"
-                  limitTags={2}
-                  options={vendors}
-                  getOptionLabel={option => option.name}
-                  value={vendors.filter(vendor =>
-                    localFilters.vendorIds?.includes(vendor.id)
-                  )}
-                  onChange={(_, newValue) =>
-                    handleMultiSelectChange(
-                      'vendorIds',
-                      newValue.map(v => v.id)
-                    )
-                  }
-                  renderOption={(optionProps, option, { selected }) => (
-                    <li {...optionProps}>
-                      <Checkbox
-                        checked={selected}
-                        size="small"
-                        sx={{ mr: 1 }}
-                      />
-                      {option.name}
-                    </li>
-                  )}
-                  renderInput={params => (
-                    <TextField
-                      {...params}
-                      label="Fornecedores"
-                      placeholder="Todos os fornecedores"
-                      InputProps={{
-                        ...params.InputProps,
-                        startAdornment: (
-                          <>
-                            <StoreIcon
-                              fontSize="small"
-                              sx={{ ml: 1, mr: 0.5, color: 'action.active' }}
-                            />
-                            {params.InputProps.startAdornment}
-                          </>
-                        ),
-                      }}
-                    />
-                  )}
-                  renderTags={(value, getTagProps) =>
-                    value.map((option, index) => {
-                      const { key, ...tagProps } = getTagProps({ index });
-                      return (
-                        <Chip
-                          key={key}
-                          {...tagProps}
-                          label={option.name}
-                          size="small"
-                          color="secondary"
-                          variant="outlined"
-                        />
-                      );
-                    })
-                  }
-                  noOptionsText="Nenhum fornecedor encontrado"
-                />
-                {renderSelectionActions(
-                  'vendorIds',
-                  vendors,
-                  localFilters.vendorIds,
-                  'Todos os fornecedores',
-                  'fornecedores selecionados',
-                  'Selecionar todos'
-                )}
-              </Grid>
-
-              {/* Clientes/Devedores */}
-              <Grid item xs={12} sm={6}>
-                <Autocomplete
-                  multiple
-                  size="small"
-                  limitTags={2}
-                  options={customers}
-                  getOptionLabel={option => option.name}
-                  value={customers.filter(customer =>
-                    localFilters.customerIds?.includes(customer.id)
-                  )}
-                  onChange={(_, newValue) =>
-                    handleMultiSelectChange(
-                      'customerIds',
-                      newValue.map(v => v.id)
-                    )
-                  }
-                  renderOption={(optionProps, option, { selected }) => (
-                    <li {...optionProps}>
-                      <Checkbox
-                        checked={selected}
-                        size="small"
-                        sx={{ mr: 1 }}
-                      />
-                      {option.name}
-                    </li>
-                  )}
-                  renderInput={params => (
-                    <TextField
-                      {...params}
-                      label="Clientes/Devedores"
-                      placeholder="Todos os clientes/devedores"
-                      InputProps={{
-                        ...params.InputProps,
-                        startAdornment: (
-                          <>
-                            <PersonIcon
-                              fontSize="small"
-                              sx={{ ml: 1, mr: 0.5, color: 'action.active' }}
-                            />
-                            {params.InputProps.startAdornment}
-                          </>
-                        ),
-                      }}
-                    />
-                  )}
-                  renderTags={(value, getTagProps) =>
-                    value.map((option, index) => {
-                      const { key, ...tagProps } = getTagProps({ index });
-                      return (
-                        <Chip
-                          key={key}
-                          {...tagProps}
-                          label={option.name}
-                          size="small"
-                          color="info"
-                          variant="outlined"
-                        />
-                      );
-                    })
-                  }
-                  noOptionsText="Nenhum cliente encontrado"
-                />
-                {renderSelectionActions(
-                  'customerIds',
-                  customers,
-                  localFilters.customerIds,
-                  'Todos os clientes/devedores',
-                  'clientes/devedores selecionados',
-                  'Selecionar todos'
-                )}
-              </Grid>
-            </Grid>
-          </Box>
-
-          <Divider />
-
-          {/* Ações */}
-          <Stack
-            direction="row"
-            spacing={1}
-            justifyContent="space-between"
-            alignItems="center"
-          >
-            <Box>
-              {activeFiltersCount > 0 && (
-                <Typography variant="caption" color="text.secondary">
-                  {activeFiltersCount}{' '}
-                  {activeFiltersCount === 1 ? 'filtro ativo' : 'filtros ativos'}
-                </Typography>
-              )}
-            </Box>
-            <Box display="flex" gap={1}>
-              {activeFiltersCount > 0 && (
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={handleReset}
-                  startIcon={<ClearIcon />}
-                >
-                  Limpar Tudo
-                </Button>
-              )}
-            </Box>
-          </Stack>
-        </Stack>
-      </Collapse>
-
-      {/* Resumo dos filtros quando recolhido */}
-      {!expanded && (
-        <Box mt={1}>
-          <Stack direction="row" spacing={1} flexWrap="wrap" gap={1}>
-            {filters.startDate && filters.endDate && (
-              <Chip
-                label={getPeriodSummary(filters.startDate, filters.endDate)}
-                size="small"
-                color="primary"
-                variant="outlined"
-              />
-            )}
-            <Chip
-              label={
-                GROUP_BY_OPTIONS.find(
-                  g => g.value === (filters.groupBy || 'month')
-                )?.label
-              }
-              size="small"
-              variant="outlined"
-            />
-            {filters.categoryIds && filters.categoryIds.length > 0 && (
-              <Chip
-                icon={<CategoryIcon />}
-                label={`${filters.categoryIds.length} ${filters.categoryIds.length === 1 ? 'categoria' : 'categorias'}`}
-                size="small"
-                color="primary"
-                variant="outlined"
-                onDelete={() => handleClearFilter('categoryIds')}
-              />
-            )}
-            {filters.tagIds && filters.tagIds.length > 0 && (
-              <Chip
-                icon={<LabelIcon />}
-                label={`${filters.tagIds.length} ${filters.tagIds.length === 1 ? 'tag' : 'tags'}`}
-                size="small"
-                color="primary"
-                variant="outlined"
-                onDelete={() => handleClearFilter('tagIds')}
-              />
-            )}
-            {filters.vendorIds && filters.vendorIds.length > 0 && (
-              <Chip
-                icon={<StoreIcon />}
-                label={`${filters.vendorIds.length} ${filters.vendorIds.length === 1 ? 'fornecedor' : 'fornecedores'}`}
-                size="small"
-                color="secondary"
-                variant="outlined"
-                onDelete={() => handleClearFilter('vendorIds')}
-              />
-            )}
-            {filters.customerIds && filters.customerIds.length > 0 && (
-              <Chip
-                icon={<PersonIcon />}
-                label={`${filters.customerIds.length} ${filters.customerIds.length === 1 ? 'cliente' : 'clientes'}`}
-                size="small"
-                color="info"
-                variant="outlined"
-                onDelete={() => handleClearFilter('customerIds')}
-              />
-            )}
-          </Stack>
-        </Box>
-      )}
-    </Paper>
+    </FilterPanel>
   );
 }

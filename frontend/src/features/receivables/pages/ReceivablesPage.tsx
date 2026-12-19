@@ -35,6 +35,12 @@ import type {
 import type { PaymentFormData } from '../../payments/types';
 import { getInstallmentSequenceLength } from '../../../shared/utils/installmentUtils';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
+import {
+  getLocalYesterdayDate,
+  parseAccountFiltersFromSearchParams,
+  serializeAccountFiltersToSearchParams,
+  type AccountListFilterState,
+} from '../../../shared/utils/filterSearchParams';
 
 type OverpaymentIssue = {
   installmentId: string;
@@ -68,56 +74,108 @@ export const ReceivablesPage: React.FC = () => {
     useState<Receivable | null>(null);
   const [selectedInstallment, setSelectedInstallment] =
     useState<ReceivableInstallment | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
-  const [customerFilter, setCustomerFilter] = useState<string | null>(null);
-  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
-  const [tagFilters, setTagFilters] = useState<string[]>([]);
-  const [showOverdueOnly, setShowOverdueOnly] = useState(false);
-  const [nextDueMonth, setNextDueMonth] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialFilters = parseAccountFiltersFromSearchParams(
+    searchParams,
+    'customerId'
+  );
+  const [statusFilter, setStatusFilter] = useState<string[]>(
+    initialFilters.status
+  );
+  const [customerFilter, setCustomerFilter] = useState<string | null>(
+    initialFilters.entityId
+  );
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(
+    initialFilters.categoryId
+  );
+  const [tagFilters, setTagFilters] = useState<string[]>(initialFilters.tagIds);
+  const [showOverdueOnly, setShowOverdueOnly] = useState(
+    initialFilters.showOverdueOnly
+  );
+  const [nextDueMonth, setNextDueMonth] = useState<string | null>(
+    initialFilters.nextDueMonth
+  );
   const [installmentTagFilters, setInstallmentTagFilters] = useState<string[]>(
-    []
+    initialFilters.installmentTagIds
   );
   const [editInstallmentDialogOpen, setEditInstallmentDialogOpen] =
     useState(false);
-  const [searchParams, setSearchParams] = useSearchParams();
   const [editingReceivable, setEditingReceivable] = useState<Receivable | null>(
     null
   );
-  const [focusedAccountId, setFocusedAccountId] = useState<string | null>(null);
+  const [focusedAccountId, setFocusedAccountId] = useState<string | null>(() =>
+    searchParams.get('accountId')
+  );
   const [focusedInstallmentId, setFocusedInstallmentId] = useState<
     string | null
-  >(null);
+  >(() => searchParams.get('installmentId'));
+
+  const syncFiltersToUrl = useCallback(
+    (nextPartial: Partial<AccountListFilterState>, clearFocus = false) => {
+      const merged: AccountListFilterState = {
+        status: nextPartial.status ?? statusFilter,
+        entityId:
+          nextPartial.entityId !== undefined
+            ? nextPartial.entityId
+            : customerFilter,
+        categoryId:
+          nextPartial.categoryId !== undefined
+            ? nextPartial.categoryId
+            : categoryFilter,
+        tagIds: nextPartial.tagIds ?? tagFilters,
+        installmentTagIds:
+          nextPartial.installmentTagIds ?? installmentTagFilters,
+        showOverdueOnly: nextPartial.showOverdueOnly ?? showOverdueOnly,
+        nextDueMonth:
+          nextPartial.nextDueMonth !== undefined
+            ? nextPartial.nextDueMonth
+            : nextDueMonth,
+      };
+
+      const nextParams = serializeAccountFiltersToSearchParams(
+        searchParams,
+        merged,
+        'customerId'
+      );
+
+      if (clearFocus) {
+        nextParams.delete('accountId');
+        nextParams.delete('installmentId');
+        setFocusedAccountId(null);
+        setFocusedInstallmentId(null);
+      }
+
+      setSearchParams(nextParams, { replace: true });
+    },
+    [
+      statusFilter,
+      customerFilter,
+      categoryFilter,
+      tagFilters,
+      installmentTagFilters,
+      showOverdueOnly,
+      nextDueMonth,
+      searchParams,
+      setSearchParams,
+    ]
+  );
 
   useEffect(() => {
-    const customerIdParam = searchParams.get('customerId');
     const accountIdParam = searchParams.get('accountId');
     const installmentIdParam = searchParams.get('installmentId');
+    const customerIdParam = searchParams.get('customerId');
 
-    if (!customerIdParam && !accountIdParam && !installmentIdParam) {
+    if (!accountIdParam && !installmentIdParam) {
       return;
     }
 
     if (customerIdParam) {
       setCustomerFilter(customerIdParam);
     }
-    setStatusFilter([]);
-    setCategoryFilter(null);
-    setTagFilters([]);
-    setInstallmentTagFilters([]);
-    setShowOverdueOnly(false);
-    setNextDueMonth(null);
     setFocusedAccountId(accountIdParam);
     setFocusedInstallmentId(installmentIdParam);
   }, [searchParams]);
 
-  // Helper para calcular data de ontem em formato YYYY-MM-DD
-  const getYesterdayDate = (): string => {
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    return yesterday.toISOString().split('T')[0];
-  };
-
-  // Queries
   const {
     data: receivables,
     isLoading,
@@ -131,7 +189,7 @@ export const ReceivablesPage: React.FC = () => {
     categoryId: categoryFilter,
     tagIds: tagFilters,
     installmentTagIds: installmentTagFilters,
-    installmentDueDateTo: showOverdueOnly ? getYesterdayDate() : undefined,
+    installmentDueDateTo: showOverdueOnly ? getLocalYesterdayDate() : undefined,
     nextDueMonth: nextDueMonth || undefined,
   });
 
@@ -277,41 +335,83 @@ export const ReceivablesPage: React.FC = () => {
     setOverpaymentIssues([]);
   }, []);
 
-  const handleStatusChange = useCallback((status: string[]) => {
-    setStatusFilter(status);
-  }, []);
-
-  const clearFocusParams = useCallback(() => {
-    setFocusedAccountId(null);
-    setFocusedInstallmentId(null);
-    if (
-      searchParams.has('customerId') ||
-      searchParams.has('accountId') ||
-      searchParams.has('installmentId')
-    ) {
-      setSearchParams({}, { replace: true });
-    }
-  }, [searchParams, setSearchParams]);
+  const handleStatusChange = useCallback(
+    (status: string[]) => {
+      setStatusFilter(status);
+      syncFiltersToUrl({ status });
+    },
+    [syncFiltersToUrl]
+  );
 
   const handleCustomerChange = useCallback(
     (customerId: string | null) => {
       setCustomerFilter(customerId);
-      clearFocusParams();
+      syncFiltersToUrl({ entityId: customerId }, true);
     },
-    [clearFocusParams]
+    [syncFiltersToUrl]
   );
 
-  const handleCategoryChange = useCallback((categoryId: string | null) => {
-    setCategoryFilter(categoryId);
-  }, []);
+  const handleCategoryChange = useCallback(
+    (categoryId: string | null) => {
+      setCategoryFilter(categoryId);
+      syncFiltersToUrl({ categoryId });
+    },
+    [syncFiltersToUrl]
+  );
 
-  const handleTagsChange = useCallback((tagIds: string[]) => {
-    setTagFilters(tagIds);
-  }, []);
+  const handleTagsChange = useCallback(
+    (tagIds: string[]) => {
+      setTagFilters(tagIds);
+      syncFiltersToUrl({ tagIds });
+    },
+    [syncFiltersToUrl]
+  );
 
-  const handleInstallmentTagsChange = useCallback((tagIds: string[]) => {
-    setInstallmentTagFilters(tagIds);
-  }, []);
+  const handleInstallmentTagsChange = useCallback(
+    (tagIds: string[]) => {
+      setInstallmentTagFilters(tagIds);
+      syncFiltersToUrl({ installmentTagIds: tagIds });
+    },
+    [syncFiltersToUrl]
+  );
+
+  const handleShowOverdueOnlyChange = useCallback(
+    (show: boolean) => {
+      setShowOverdueOnly(show);
+      syncFiltersToUrl({ showOverdueOnly: show });
+    },
+    [syncFiltersToUrl]
+  );
+
+  const handleNextDueMonthChange = useCallback(
+    (month: string | null) => {
+      setNextDueMonth(month);
+      syncFiltersToUrl({ nextDueMonth: month });
+    },
+    [syncFiltersToUrl]
+  );
+
+  const handleClearAllFilters = useCallback(() => {
+    setStatusFilter([]);
+    setCustomerFilter(null);
+    setCategoryFilter(null);
+    setTagFilters([]);
+    setInstallmentTagFilters([]);
+    setShowOverdueOnly(false);
+    setNextDueMonth(null);
+    syncFiltersToUrl(
+      {
+        status: [],
+        entityId: null,
+        categoryId: null,
+        tagIds: [],
+        installmentTagIds: [],
+        showOverdueOnly: false,
+        nextDueMonth: null,
+      },
+      true
+    );
+  }, [syncFiltersToUrl]);
 
   const handleSubmit = useCallback(
     (data: ReceivableFormData) => {
@@ -461,9 +561,10 @@ export const ReceivablesPage: React.FC = () => {
           onTagsChange={handleTagsChange}
           tags={tags}
           showOverdueOnly={showOverdueOnly}
-          onShowOverdueOnlyChange={setShowOverdueOnly}
+          onShowOverdueOnlyChange={handleShowOverdueOnlyChange}
           nextDueMonth={nextDueMonth}
-          onNextDueMonthChange={setNextDueMonth}
+          onNextDueMonthChange={handleNextDueMonthChange}
+          onClearAll={handleClearAllFilters}
           installmentTagFilters={installmentTagFilters}
           onInstallmentTagsChange={handleInstallmentTagsChange}
         />

@@ -6,8 +6,6 @@ import {
   Box,
   Button,
   Typography,
-  Autocomplete,
-  TextField,
   Chip,
   Table,
   TableBody,
@@ -87,6 +85,13 @@ function formatDate(dateString: string): string {
   });
 }
 
+import {
+  FilterEntityField,
+  FilterPanel,
+  type ActiveFilterChip,
+} from '../../../shared/components/filters';
+import { useStagedFilters } from '../../../shared/hooks/useStagedFilters';
+
 interface TagOption {
   id: string;
   name: string;
@@ -99,14 +104,35 @@ interface CategoryOption {
   color?: string;
 }
 
+interface InstallmentItemsFilterState {
+  tagIds: string[];
+  categoryIds: string[];
+}
+
 export default function InstallmentItemsReportPage() {
   const theme = useTheme();
-  const [selectedTags, setSelectedTags] = useState<TagOption[]>([]);
-  const [selectedCategories, setSelectedCategories] = useState<
-    CategoryOption[]
-  >([]);
-  const [appliedTagIds, setAppliedTagIds] = useState<string[]>([]);
-  const [appliedCategoryIds, setAppliedCategoryIds] = useState<string[]>([]);
+  const [appliedFilters, setAppliedFilters] =
+    useState<InstallmentItemsFilterState>({
+      tagIds: [],
+      categoryIds: [],
+    });
+  const {
+    draft,
+    hasPendingChanges,
+    pendingCount,
+    updateDraft,
+    apply,
+    discard,
+    applyImmediate,
+  } = useStagedFilters<InstallmentItemsFilterState>({
+    applied: appliedFilters,
+    onApply: next => {
+      setPage(0);
+      setAppliedFilters(next);
+    },
+  });
+  const appliedTagIds = appliedFilters.tagIds;
+  const appliedCategoryIds = appliedFilters.categoryIds;
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(50);
   const [groupByDescription, setGroupByDescription] = useState(false);
@@ -153,12 +179,6 @@ export default function InstallmentItemsReportPage() {
       hasFilter
     );
 
-  function handleApply() {
-    setPage(0);
-    setAppliedTagIds(selectedTags.map(t => t.id));
-    setAppliedCategoryIds(selectedCategories.map(c => c.id));
-  }
-
   function handleToggleGroup(checked: boolean) {
     setGroupByDescription(checked);
     setPage(0);
@@ -166,11 +186,43 @@ export default function InstallmentItemsReportPage() {
 
   function handleExport() {
     if (!data) return;
-    exportInstallmentItemsReportToCSV(
-      data,
-      selectedTags.map(t => t.name)
-    );
+    const tagNames = tags
+      .filter(tag => appliedTagIds.includes(tag.id))
+      .map(tag => tag.name);
+    exportInstallmentItemsReportToCSV(data, tagNames);
   }
+
+  const activeChips: ActiveFilterChip[] = [
+    ...appliedTagIds.map(id => {
+      const tag = tags.find(item => item.id === id);
+      return {
+        id: `tag-${id}`,
+        label: `Tag: ${tag?.name ?? id}`,
+        dotColor: tag?.color || '#64748b',
+        onDelete: () =>
+          applyImmediate(prev => ({
+            ...prev,
+            tagIds: prev.tagIds.filter(tagId => tagId !== id),
+          })),
+      };
+    }),
+    ...appliedCategoryIds.map(id => {
+      const category = categories.find(item => item.id === id);
+      return {
+        id: `category-${id}`,
+        label: `Categoria: ${category?.name ?? id}`,
+        dotColor: category?.color || '#64748b',
+        onDelete: () =>
+          applyImmediate(prev => ({
+            ...prev,
+            categoryIds: prev.categoryIds.filter(catId => catId !== id),
+          })),
+      };
+    }),
+  ];
+
+  const draftHasCriteria =
+    draft.tagIds.length > 0 || draft.categoryIds.length > 0;
 
   const isQueryPending = !hasFilter;
   const activeLoading = groupByDescription
@@ -202,132 +254,54 @@ export default function InstallmentItemsReportPage() {
         </Box>
       </Box>
 
-      {/* Filtros */}
-      <Paper sx={{ p: 2.5, mb: 3, borderRadius: 2 }}>
-        <Typography variant="subtitle2" fontWeight={600} mb={2}>
-          Filtros
-        </Typography>
-        <Box display="flex" gap={2} alignItems="flex-start" flexWrap="wrap">
-          <Autocomplete
-            multiple
-            options={tags}
-            getOptionLabel={option => option.name}
-            isOptionEqualToValue={(a, b) => a.id === b.id}
-            value={selectedTags}
-            onChange={(_, newValue) => setSelectedTags(newValue)}
-            renderTags={(value, getTagProps) =>
-              value.map((option, index) => {
-                const { key, ...tagProps } = getTagProps({ index });
-                return (
-                  <Chip
-                    key={key}
-                    label={option.name}
-                    size="small"
-                    sx={{
-                      bgcolor: alpha(option.color, 0.15),
-                      borderColor: option.color,
-                      border: '1px solid',
-                      color: option.color,
-                    }}
-                    {...tagProps}
-                  />
-                );
-              })
-            }
-            renderOption={(props, option) => {
-              const { key, ...rest } =
-                props as React.HTMLAttributes<HTMLLIElement> & {
-                  key?: React.Key;
-                };
-              return (
-                <li key={key} {...rest}>
-                  <Box display="flex" alignItems="center" gap={1}>
-                    <Box
-                      sx={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: '50%',
-                        bgcolor: option.color,
-                        flexShrink: 0,
-                      }}
-                    />
-                    <Typography variant="body2">{option.name}</Typography>
-                  </Box>
-                </li>
-              );
-            }}
-            renderInput={params => (
-              <TextField
-                {...params}
-                label="Tags"
-                placeholder={
-                  selectedTags.length === 0 ? 'Selecione uma ou mais tags' : ''
-                }
-                size="small"
-              />
-            )}
-            sx={{ minWidth: 260, flex: 1 }}
-            noOptionsText="Nenhuma tag encontrada"
-          />
-          <Autocomplete
-            multiple
-            options={categories}
-            getOptionLabel={option => option.name}
-            isOptionEqualToValue={(a, b) => a.id === b.id}
-            value={selectedCategories}
-            onChange={(_, newValue) => setSelectedCategories(newValue)}
-            renderTags={(value, getTagProps) =>
-              value.map((option, index) => {
-                const { key, ...tagProps } = getTagProps({ index });
-                return (
-                  <Chip
-                    key={key}
-                    label={option.name}
-                    size="small"
-                    sx={{
-                      bgcolor: alpha(option.color ?? '#888', 0.15),
-                      borderColor: option.color ?? '#888',
-                      border: '1px solid',
-                      color: option.color ?? '#888',
-                    }}
-                    {...tagProps}
-                  />
-                );
-              })
-            }
-            renderInput={params => (
-              <TextField
-                {...params}
-                label="Categorias do Item"
-                placeholder={
-                  selectedCategories.length === 0 ? 'Selecione categorias' : ''
-                }
-                size="small"
-              />
-            )}
-            sx={{ minWidth: 260, flex: 1 }}
-            noOptionsText="Nenhuma categoria encontrada"
-          />
-          <Button
-            variant="contained"
-            onClick={handleApply}
-            disabled={
-              selectedTags.length === 0 && selectedCategories.length === 0
-            }
-            sx={{ height: 40 }}
-          >
-            Consultar
-          </Button>
-          {data && !groupByDescription && (
+      <FilterPanel
+        mode="staged"
+        collapsible={false}
+        activeFiltersCount={appliedTagIds.length + appliedCategoryIds.length}
+        activeChips={activeChips}
+        onClearAll={() =>
+          applyImmediate(() => ({ tagIds: [], categoryIds: [] }))
+        }
+        hasPendingChanges={hasPendingChanges}
+        pendingCount={pendingCount}
+        onApply={apply}
+        onDiscard={discard}
+        applyDisabled={!draftHasCriteria || !hasPendingChanges}
+        headerQuickActions={
+          data && !groupByDescription ? (
             <Button
+              size="small"
               variant="outlined"
-              startIcon={<FileDownloadIcon />}
+              startIcon={<FileDownloadIcon fontSize="small" />}
               onClick={handleExport}
-              sx={{ height: 40 }}
+              sx={{ textTransform: 'none' }}
             >
               Exportar CSV
             </Button>
-          )}
+          ) : undefined
+        }
+      >
+        <Box display="flex" gap={2} alignItems="flex-start" flexWrap="wrap">
+          <FilterEntityField
+            multiple
+            label="Tags"
+            placeholder="Selecione uma ou mais tags"
+            options={tags}
+            value={draft.tagIds}
+            onChange={ids => updateDraft('tagIds', ids)}
+            noOptionsText="Nenhuma tag encontrada"
+            sx={{ minWidth: 260, flex: 1 }}
+          />
+          <FilterEntityField
+            multiple
+            label="Categorias do Item"
+            placeholder="Selecione categorias"
+            options={categories}
+            value={draft.categoryIds}
+            onChange={ids => updateDraft('categoryIds', ids)}
+            noOptionsText="Nenhuma categoria encontrada"
+            sx={{ minWidth: 260, flex: 1 }}
+          />
         </Box>
         <Box mt={2}>
           <Tooltip title="Agrupa todos os itens com a mesma descrição somando seus valores, independentemente da parcela">
@@ -347,7 +321,7 @@ export default function InstallmentItemsReportPage() {
             />
           </Tooltip>
         </Box>
-      </Paper>
+      </FilterPanel>
 
       {/* Summary Cards */}
       {(activeLoading || (!groupByDescription ? data : groupedData)) &&

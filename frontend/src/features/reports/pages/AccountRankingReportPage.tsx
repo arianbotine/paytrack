@@ -170,15 +170,40 @@ function RankingSection({
   );
 }
 
+import { FilterPanel } from '../../../shared/components/filters';
+import { useStagedFilters } from '../../../shared/hooks/useStagedFilters';
+
+interface AccountRankingFilterState {
+  periodType: AccountRankingPeriodType;
+  year: number;
+  month: number;
+  sortOrder: AccountRankingSortOrder;
+  groupBy: AccountRankingGroupBy;
+}
+
 export default function AccountRankingReportPage() {
   const showNotification = useUIStore(state => state.showNotification);
   const currentDate = new Date();
-  const [periodType, setPeriodType] =
-    useState<AccountRankingPeriodType>('YEAR');
-  const [year, setYear] = useState(currentDate.getFullYear());
-  const [month, setMonth] = useState(currentDate.getMonth() + 1);
-  const [sortOrder, setSortOrder] = useState<AccountRankingSortOrder>('DESC');
-  const [groupBy, setGroupBy] = useState<AccountRankingGroupBy>('COUNTERPARTY');
+  const [appliedFilters, setAppliedFilters] =
+    useState<AccountRankingFilterState>({
+      periodType: 'YEAR',
+      year: currentDate.getFullYear(),
+      month: currentDate.getMonth() + 1,
+      sortOrder: 'DESC',
+      groupBy: 'COUNTERPARTY',
+    });
+  const {
+    draft,
+    hasPendingChanges,
+    pendingCount,
+    updateDraft,
+    apply,
+    discard,
+  } = useStagedFilters<AccountRankingFilterState>({
+    applied: appliedFilters,
+    onApply: setAppliedFilters,
+  });
+  const { periodType, year, month, sortOrder, groupBy } = appliedFilters;
   const [isExporting, setIsExporting] = useState(false);
 
   const periodFilters = {
@@ -204,7 +229,7 @@ export default function AccountRankingReportPage() {
     (payableReport.data?.total ?? 0) + (receivableReport.data?.total ?? 0);
 
   function updatePeriodType(value: AccountRankingPeriodType) {
-    setPeriodType(value);
+    updateDraft('periodType', value);
   }
 
   async function handleExport() {
@@ -270,14 +295,22 @@ export default function AccountRankingReportPage() {
           </Button>
         </Box>
 
-        <Paper sx={{ p: 2 }}>
+        <FilterPanel
+          mode="staged"
+          collapsible={false}
+          hasPendingChanges={hasPendingChanges}
+          pendingCount={pendingCount}
+          onApply={apply}
+          onDiscard={discard}
+          sx={{ mb: 0 }}
+        >
           <Grid container spacing={2} alignItems="center">
             <Grid item xs={12} sm={6} md={3}>
               <ToggleButtonGroup
                 exclusive
                 fullWidth
                 size="small"
-                value={periodType}
+                value={draft.periodType}
                 aria-label="Tipo de período"
                 onChange={(_, value: AccountRankingPeriodType | null) => {
                   if (value) updatePeriodType(value);
@@ -297,9 +330,9 @@ export default function AccountRankingReportPage() {
                 fullWidth
                 size="small"
                 label="Ano"
-                value={year}
+                value={draft.year}
                 onChange={event => {
-                  setYear(Number(event.target.value));
+                  updateDraft('year', Number(event.target.value));
                 }}
               >
                 {years.map(option => (
@@ -309,16 +342,16 @@ export default function AccountRankingReportPage() {
                 ))}
               </TextField>
             </Grid>
-            {periodType === 'MONTH' && (
+            {draft.periodType === 'MONTH' && (
               <Grid item xs={12} sm={6} md={3}>
                 <TextField
                   select
                   fullWidth
                   size="small"
                   label="Mês"
-                  value={month}
+                  value={draft.month}
                   onChange={event => {
-                    setMonth(Number(event.target.value));
+                    updateDraft('month', Number(event.target.value));
                   }}
                 >
                   {MONTHS.map((label, index) => (
@@ -329,16 +362,16 @@ export default function AccountRankingReportPage() {
                 </TextField>
               </Grid>
             )}
-            <Grid item xs={12} md={periodType === 'MONTH' ? 4 : 7}>
+            <Grid item xs={12} md={draft.periodType === 'MONTH' ? 4 : 7}>
               <ToggleButtonGroup
                 exclusive
                 fullWidth
                 size="small"
-                value={sortOrder}
+                value={draft.sortOrder}
                 aria-label="Ordenação do ranking"
                 onChange={(_, value: AccountRankingSortOrder | null) => {
                   if (value) {
-                    setSortOrder(value);
+                    updateDraft('sortOrder', value);
                   }
                 }}
               >
@@ -356,9 +389,12 @@ export default function AccountRankingReportPage() {
                 fullWidth
                 size="small"
                 label="Agrupar por"
-                value={groupBy}
+                value={draft.groupBy}
                 onChange={event => {
-                  setGroupBy(event.target.value as AccountRankingGroupBy);
+                  updateDraft(
+                    'groupBy',
+                    event.target.value as AccountRankingGroupBy
+                  );
                 }}
               >
                 <MenuItem value="COUNTERPARTY">Fornecedor / Cliente</MenuItem>
@@ -366,7 +402,7 @@ export default function AccountRankingReportPage() {
               </TextField>
             </Grid>
           </Grid>
-        </Paper>
+        </FilterPanel>
 
         <Grid container spacing={2}>
           <Grid item xs={12} lg={6} sx={{ minWidth: 0 }}>
