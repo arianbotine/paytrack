@@ -11,6 +11,8 @@ import {
   useAccounts,
   useRelatedData,
   useAccountOperations,
+  type AccountSortBy,
+  type AccountSortOrder,
   type UseAccountsConfig,
 } from '../../../shared/hooks/useAccounts';
 
@@ -58,6 +60,9 @@ interface UseReceivablesParams {
   installmentDueDateFrom?: string;
   installmentDueDateTo?: string;
   nextDueMonth?: string;
+  search?: string;
+  sortBy?: AccountSortBy;
+  sortOrder?: AccountSortOrder;
 }
 
 export const useReceivables = (params: UseReceivablesParams) => {

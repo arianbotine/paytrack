@@ -1,5 +1,9 @@
 import React from 'react';
 import { AccountsTable } from '../../../shared/components/AccountsTable';
+import type {
+  AccountSortBy,
+  AccountSortOrder,
+} from '../../../shared/hooks/useAccounts';
 import type { Payable, PayableInstallment } from '../types';
 
 interface PayablesTableProps {
@@ -41,6 +45,9 @@ interface PayablesTableProps {
   hasActiveFilters?: boolean;
   onClearFilters?: () => void;
   onCreateAccount?: () => void;
+  sortBy?: AccountSortBy;
+  sortOrder?: AccountSortOrder;
+  onSortChange?: (sortBy: AccountSortBy) => void;
 }
 
 export const PayablesTable: React.FC<PayablesTableProps> = ({

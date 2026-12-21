@@ -3,7 +3,31 @@ import { AccountStatus, Payable, Prisma } from '../prisma-client';
 import { PrismaService } from '../prisma.service';
 import { resolveDbClient } from '../transaction.manager';
 import { TransactionContext } from '../types/transaction.types';
-import { parseDateOnly } from '../../../shared/utils/date.utils';
+import {
+  getTodayWithoutTime,
+  parseDateOnly,
+} from '../../../shared/utils/date.utils';
+import {
+  AccountSortBy,
+  AccountSortOrder,
+} from '../../../shared/dto/account.dto';
+
+export interface AccountSummary {
+  totalAmount: number;
+  settledAmount: number;
+  pendingAmount: number;
+  overdueAmount: number;
+  overdueCount: number;
+}
+
+function toCents(value: Prisma.Decimal | number | null | undefined): number {
+  if (value === null || value === undefined) return 0;
+  return Math.round(Number(value) * 100);
+}
+
+function fromCents(cents: number): number {
+  return Math.round(cents) / 100;
+}
 
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 10;
@@ -191,6 +215,9 @@ export interface PayableQueryFilters {
   installmentDueDateTo?: string;
   installmentTagIds?: string[];
   nextDueMonth?: string;
+  search?: string;
+  sortBy?: AccountSortBy;
+  sortOrder?: AccountSortOrder;
   skip?: number;
   take?: number;
 }
@@ -223,26 +250,147 @@ export class PayablesRepository {
     organizationId: string,
     filters?: PayableQueryFilters,
     tx?: TransactionContext
-  ): Promise<{ data: PayableListItem[]; total: number }> {
+  ): Promise<{
+    data: PayableListItem[];
+    total: number;
+    summary: AccountSummary;
+  }> {
     const db = resolveDbClient(this.prisma, tx);
     const where = this.buildWhereClause(organizationId, filters);
     const take = filters?.take
       ? Math.min(filters.take, MAX_PAGE_SIZE)
       : DEFAULT_PAGE_SIZE;
     const skip = filters?.skip || 0;
+    const sortBy = filters?.sortBy ?? AccountSortBy.CREATED_AT;
+    const sortOrder =
+      filters?.sortOrder ??
+      (sortBy === AccountSortBy.NEXT_DUE_DATE
+        ? AccountSortOrder.ASC
+        : AccountSortOrder.DESC);
+    const todayUTC = getTodayWithoutTime();
 
-    const [data, total] = await Promise.all([
-      db.payable.findMany({
-        where,
-        include: PAYABLE_LIST_INCLUDE,
-        orderBy: [{ createdAt: 'desc' }],
-        skip,
-        take,
-      }),
-      db.payable.count({ where }),
-    ]);
+    const dataPromise =
+      sortBy === AccountSortBy.NEXT_DUE_DATE
+        ? this.findPaginatedByNextDueDate(db, where, sortOrder, skip, take)
+        : db.payable.findMany({
+            where,
+            include: PAYABLE_LIST_INCLUDE,
+            orderBy: this.buildOrderBy(sortBy, sortOrder),
+            skip,
+            take,
+          });
 
-    return { data, total };
+    const [data, total, totalsAggregate, overdueInstallments] =
+      await Promise.all([
+        dataPromise,
+        db.payable.count({ where }),
+        db.payable.aggregate({
+          where,
+          _sum: { amount: true, paidAmount: true },
+        }),
+        db.payableInstallment.findMany({
+          where: {
+            payable: where,
+            status: { not: AccountStatus.PAID },
+            dueDate: { lt: todayUTC },
+          },
+          select: { payableId: true, amount: true, paidAmount: true },
+        }),
+      ]);
+
+    const totalCents = toCents(totalsAggregate._sum.amount);
+    const settledCents = toCents(totalsAggregate._sum.paidAmount);
+    const pendingCents = Math.max(0, totalCents - settledCents);
+
+    let overdueCents = 0;
+    const overduePayableIds = new Set<string>();
+    for (const inst of overdueInstallments) {
+      const remaining = Math.max(
+        0,
+        toCents(inst.amount) - toCents(inst.paidAmount)
+      );
+      if (remaining > 0) {
+        overdueCents += remaining;
+        overduePayableIds.add(inst.payableId);
+      }
+    }
+
+    return {
+      data,
+      total,
+      summary: {
+        totalAmount: fromCents(totalCents),
+        settledAmount: fromCents(settledCents),
+        pendingAmount: fromCents(pendingCents),
+        overdueAmount: fromCents(overdueCents),
+        overdueCount: overduePayableIds.size,
+      },
+    };
+  }
+
+  private buildOrderBy(
+    sortBy: AccountSortBy,
+    sortOrder: AccountSortOrder
+  ): Prisma.PayableOrderByWithRelationInput[] {
+    switch (sortBy) {
+      case AccountSortBy.AMOUNT:
+        return [{ amount: sortOrder }, { createdAt: 'desc' }];
+      case AccountSortBy.COUNTERPARTY:
+        return [{ vendor: { name: sortOrder } }, { createdAt: 'desc' }];
+      case AccountSortBy.STATUS:
+        return [{ status: sortOrder }, { createdAt: 'desc' }];
+      case AccountSortBy.CREATED_AT:
+      default:
+        return [{ createdAt: sortOrder }];
+    }
+  }
+
+  private async findPaginatedByNextDueDate(
+    db: ReturnType<typeof resolveDbClient>,
+    where: Prisma.PayableWhereInput,
+    sortOrder: AccountSortOrder,
+    skip: number,
+    take: number
+  ): Promise<PayableListItem[]> {
+    const candidates = await db.payable.findMany({
+      where,
+      select: {
+        id: true,
+        createdAt: true,
+        installments: {
+          where: { status: { not: AccountStatus.PAID } },
+          select: { dueDate: true },
+          orderBy: { dueDate: 'asc' },
+          take: 1,
+        },
+      },
+    });
+
+    const direction = sortOrder === AccountSortOrder.DESC ? -1 : 1;
+    const sorted = [...candidates].sort((a, b) => {
+      const aDate = a.installments[0]?.dueDate?.getTime() ?? null;
+      const bDate = b.installments[0]?.dueDate?.getTime() ?? null;
+      if (aDate === null && bDate === null) {
+        return b.createdAt.getTime() - a.createdAt.getTime();
+      }
+      if (aDate === null) return 1;
+      if (bDate === null) return -1;
+      if (aDate !== bDate) return (aDate - bDate) * direction;
+      return b.createdAt.getTime() - a.createdAt.getTime();
+    });
+
+    const pageIds = sorted.slice(skip, skip + take).map(item => item.id);
+    if (pageIds.length === 0) return [];
+
+    const rows = await db.payable.findMany({
+      where: { ...where, id: { in: pageIds } },
+      include: PAYABLE_LIST_INCLUDE,
+    });
+
+    const byId = new Map(rows.map(row => [row.id, row]));
+    return pageIds
+      .map(id => byId.get(id))
+      .filter((row): row is PayableListItem => Boolean(row));
   }
 
   async findByIdForDetail(
@@ -499,12 +647,23 @@ export class PayablesRepository {
       };
     }
 
+    const trimmedSearch = filters?.search?.trim();
+
     return {
       organizationId,
       ...(filters?.vendorId && { vendorId: filters.vendorId }),
       ...(filters?.categoryId && { categoryId: filters.categoryId }),
       ...(filters?.status &&
         filters.status.length > 0 && { status: { in: filters.status } }),
+      ...(trimmedSearch
+        ? {
+            OR: [
+              { vendor: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+              { notes: { contains: trimmedSearch, mode: 'insensitive' } },
+              { category: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
       ...(filters?.tagIds && filters.tagIds.length > 0
         ? {
             tags: {

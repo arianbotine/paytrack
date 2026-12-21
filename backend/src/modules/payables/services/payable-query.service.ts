@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  AccountSummary,
   PayableListItem,
   PayableSingleDetail,
   PayablesRepository,
@@ -13,7 +14,11 @@ export class PayableQueryService {
   async findManyPaginated(
     organizationId: string,
     filters?: PayableFilterDto
-  ): Promise<{ data: PayableListItem[]; total: number }> {
+  ): Promise<{
+    data: PayableListItem[];
+    total: number;
+    summary: AccountSummary;
+  }> {
     return this.payablesRepository.findPaginated(organizationId, filters);
   }
 

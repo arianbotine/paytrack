@@ -13,7 +13,7 @@ export class ListPayablesUseCase {
   ) {}
 
   async execute(organizationId: string, filters?: PayableFilterDto) {
-    const { data, total } = await this.queryService.findManyPaginated(
+    const { data, total, summary } = await this.queryService.findManyPaginated(
       organizationId,
       filters
     );
@@ -29,7 +29,7 @@ export class ListPayablesUseCase {
         nextInstallmentInfo
       );
 
-    return { data: enrichedData, total };
+    return { data: enrichedData, total, summary };
   }
 }
 

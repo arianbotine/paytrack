@@ -639,4 +639,131 @@ describe('[Contas a Receber] GET /api/receivables', () => {
       expect(response.body.data[0].amount).toBe(100);
     });
   });
+
+  describe('Busca textual, ordenação e resumo agregado (summary)', () => {
+    it('deve retornar summary agregado sobre todo o recorte filtrado independente da paginação e isolado por organização', async () => {
+      const { organizationId, accessToken } = await createAuthenticatedUser(
+        app,
+        prisma
+      );
+      const { organizationId: otherOrgId } = await createAuthenticatedUser(
+        app,
+        prisma
+      );
+      const customerFactory = new CustomerFactory(prisma);
+      const receivableFactory = new ReceivableFactory(prisma);
+
+      const customer = await customerFactory.create({
+        organizationId,
+        name: 'Cliente Alfa SA',
+      });
+      const otherCustomer = await customerFactory.create({
+        organizationId: otherOrgId,
+        name: 'Cliente Alfa Outra Org',
+      });
+
+      const yesterday = new Date();
+      yesterday.setUTCDate(yesterday.getUTCDate() - 2);
+      yesterday.setUTCHours(0, 0, 0, 0);
+
+      await receivableFactory.create({
+        organizationId,
+        customerId: customer.id,
+        amount: 150.25,
+        dueDate: yesterday,
+        status: 'PENDING',
+        notes: 'Mensalidade atrasada',
+      });
+      await receivableFactory.create({
+        organizationId,
+        customerId: customer.id,
+        amount: 300.5,
+        status: 'PENDING',
+        notes: 'Contrato futuro',
+      });
+      const paidReceivable = await receivableFactory.create({
+        organizationId,
+        customerId: customer.id,
+        amount: 100.0,
+        status: 'PAID',
+        notes: 'Recebido',
+      });
+      await prisma.receivable.update({
+        where: { id: paidReceivable.id },
+        data: { receivedAmount: 100.0 },
+      });
+      await prisma.receivableInstallment.updateMany({
+        where: { receivableId: paidReceivable.id },
+        data: { receivedAmount: 100.0 },
+      });
+      await receivableFactory.create({
+        organizationId: otherOrgId,
+        customerId: otherCustomer.id,
+        amount: 888.88,
+        dueDate: yesterday,
+        status: 'PENDING',
+        notes: 'Alfa outra org',
+      });
+
+      const response = await request(app.getHttpServer())
+        .get('/api/receivables?search=Alfa&sortBy=amount&sortOrder=desc&take=1')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+
+      expect(response.body.total).toBe(3);
+      expect(response.body.data).toHaveLength(1);
+      expect(response.body.data[0].amount).toBe(300.5);
+      expect(response.body.summary).toEqual({
+        totalAmount: 550.75,
+        settledAmount: 100,
+        pendingAmount: 450.75,
+        overdueAmount: 150.25,
+        overdueCount: 1,
+      });
+    });
+
+    it('deve ordenar por próximo vencimento mantendo contas abertas antes das quitadas', async () => {
+      const { organizationId, accessToken } = await createAuthenticatedUser(
+        app,
+        prisma
+      );
+      const customerFactory = new CustomerFactory(prisma);
+      const receivableFactory = new ReceivableFactory(prisma);
+      const customer = await customerFactory.create({ organizationId });
+
+      const early = new Date('2027-01-15T00:00:00.000Z');
+      const late = new Date('2027-04-15T00:00:00.000Z');
+
+      await receivableFactory.create({
+        organizationId,
+        customerId: customer.id,
+        amount: 400,
+        dueDate: late,
+        status: 'PENDING',
+      });
+      await receivableFactory.create({
+        organizationId,
+        customerId: customer.id,
+        amount: 100,
+        dueDate: early,
+        status: 'PAID',
+      });
+      await receivableFactory.create({
+        organizationId,
+        customerId: customer.id,
+        amount: 250,
+        dueDate: early,
+        status: 'PENDING',
+      });
+
+      const response = await request(app.getHttpServer())
+        .get('/api/receivables?sortBy=nextDueDate&sortOrder=asc')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+
+      expect(
+        response.body.data.map((item: { amount: number }) => item.amount)
+      ).toEqual([250, 400, 100]);
+    });
+  });
 });

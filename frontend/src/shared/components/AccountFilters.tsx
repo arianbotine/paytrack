@@ -1,17 +1,27 @@
-import React from 'react';
-import { Grid } from '@mui/material';
+import React, { useEffect, useState } from 'react';
+import {
+  Box,
+  Chip,
+  Grid,
+  IconButton,
+  InputAdornment,
+  Stack,
+  TextField,
+} from '@mui/material';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { format, isValid, parse } from 'date-fns';
 import { ptBR } from 'date-fns/locale/pt-BR';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
+import SearchIcon from '@mui/icons-material/Search';
+import CloseIcon from '@mui/icons-material/Close';
 import {
   FilterChipGroup,
   FilterEntityField,
   FilterPanel,
-  FilterToggleChip,
   type ActiveFilterChip,
 } from './filters';
+import type { DueDatePreset } from '../utils/filterSearchParams';
 
 export interface AccountFilterEntity {
   id: string;
@@ -51,6 +61,12 @@ export interface AccountFiltersProps {
   showOverdueOnly?: boolean;
   onShowOverdueOnlyChange?: (show: boolean) => void;
 
+  duePreset?: DueDatePreset | null;
+  onDuePresetChange?: (preset: DueDatePreset | null) => void;
+
+  searchFilter?: string;
+  onSearchChange?: (search: string) => void;
+
   nextDueMonth?: string | null;
   onNextDueMonthChange?: (month: string | null) => void;
 
@@ -59,6 +75,17 @@ export interface AccountFiltersProps {
 
   onClearAll?: () => void;
 }
+
+const DUE_PRESET_OPTIONS: ReadonlyArray<{
+  value: DueDatePreset;
+  label: string;
+  color: 'error' | 'primary';
+}> = [
+  { value: 'overdue', label: 'Vencidas', color: 'error' },
+  { value: 'today', label: 'Hoje', color: 'primary' },
+  { value: 'next7', label: '7 dias', color: 'primary' },
+  { value: 'thisMonth', label: 'Este mês', color: 'primary' },
+];
 
 export type BaseAccountFiltersProps = Omit<
   AccountFiltersProps,
@@ -96,22 +123,58 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
   tags,
   showOverdueOnly = false,
   onShowOverdueOnlyChange,
+  duePreset = null,
+  onDuePresetChange,
+  searchFilter = '',
+  onSearchChange,
   nextDueMonth = null,
   onNextDueMonthChange,
   installmentTagFilters = [],
   onInstallmentTagsChange,
   onClearAll,
 }) => {
+  const [searchDraft, setSearchDraft] = useState(searchFilter);
+
+  useEffect(() => {
+    setSearchDraft(searchFilter);
+  }, [searchFilter]);
+
+  useEffect(() => {
+    if (!onSearchChange) return;
+    const trimmedDraft = searchDraft.trim();
+    if (trimmedDraft === searchFilter.trim()) return;
+    const timer = window.setTimeout(() => {
+      onSearchChange(trimmedDraft);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchDraft, searchFilter, onSearchChange]);
+
+  const effectivePreset: DueDatePreset | null =
+    duePreset ?? (showOverdueOnly ? 'overdue' : null);
+
+  const handleTogglePreset = (preset: DueDatePreset) => {
+    const nextPreset = effectivePreset === preset ? null : preset;
+    if (onDuePresetChange) {
+      onDuePresetChange(nextPreset);
+      return;
+    }
+    if (preset === 'overdue' && onShowOverdueOnlyChange) {
+      onShowOverdueOnlyChange(nextPreset === 'overdue');
+    }
+  };
+
   const activeFiltersCount =
     statusFilter.length +
     (entityFilter ? 1 : 0) +
     (categoryFilter ? 1 : 0) +
     tagFilters.length +
     installmentTagFilters.length +
-    (showOverdueOnly ? 1 : 0) +
-    (nextDueMonth ? 1 : 0);
+    (effectivePreset ? 1 : 0) +
+    (nextDueMonth ? 1 : 0) +
+    (searchFilter.trim() ? 1 : 0);
 
   const handleClearAll = () => {
+    setSearchDraft('');
     if (onClearAll) {
       onClearAll();
       return;
@@ -122,6 +185,8 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
     onTagsChange([]);
     onInstallmentTagsChange?.([]);
     onShowOverdueOnlyChange?.(false);
+    onDuePresetChange?.(null);
+    onSearchChange?.('');
     onNextDueMonthChange?.(null);
   };
 
@@ -136,13 +201,43 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
 
   const activeChips: ActiveFilterChip[] = [];
 
-  if (showOverdueOnly) {
+  if (searchFilter.trim()) {
     activeChips.push({
-      id: 'overdue',
-      label: 'Apenas vencidas',
-      color: 'error',
-      icon: <EventBusyIcon fontSize="small" />,
-      onDelete: () => onShowOverdueOnlyChange?.(false),
+      id: 'search',
+      label: `Busca: "${searchFilter.trim()}"`,
+      color: 'primary',
+      icon: <SearchIcon fontSize="small" />,
+      onDelete: () => {
+        setSearchDraft('');
+        onSearchChange?.('');
+      },
+    });
+  }
+
+  if (effectivePreset) {
+    const presetMeta = DUE_PRESET_OPTIONS.find(
+      option => option.value === effectivePreset
+    );
+    activeChips.push({
+      id: `preset-${effectivePreset}`,
+      label:
+        effectivePreset === 'overdue'
+          ? 'Apenas vencidas'
+          : `Vencimento: ${presetMeta?.label ?? effectivePreset}`,
+      color: effectivePreset === 'overdue' ? 'error' : 'primary',
+      icon:
+        effectivePreset === 'overdue' ? (
+          <EventBusyIcon fontSize="small" />
+        ) : (
+          <CalendarMonthIcon fontSize="small" />
+        ),
+      onDelete: () => {
+        if (onDuePresetChange) {
+          onDuePresetChange(null);
+        } else {
+          onShowOverdueOnlyChange?.(false);
+        }
+      },
     });
   }
 
@@ -213,28 +308,100 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
       activeFiltersCount={activeFiltersCount}
       activeChips={activeChips}
       onClearAll={handleClearAll}
-      headerQuickActions={
-        onShowOverdueOnlyChange ? (
-          <FilterToggleChip
-            label="Apenas vencidas"
-            checked={showOverdueOnly}
-            onChange={onShowOverdueOnlyChange}
-            color="error"
-            icon={<EventBusyIcon fontSize="small" />}
-          />
-        ) : undefined
-      }
-    >
-      <Grid container spacing={2}>
-        <Grid item xs={12}>
+      primaryContent={
+        <Stack spacing={1.5}>
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: { xs: 'column', md: 'row' },
+              gap: 1.5,
+              alignItems: { xs: 'stretch', md: 'center' },
+            }}
+          >
+            {onSearchChange && (
+              <TextField
+                size="small"
+                fullWidth
+                value={searchDraft}
+                onChange={event => setSearchDraft(event.target.value)}
+                placeholder={`Buscar por ${entityLabel.toLowerCase()}, observação ou categoria`}
+                inputProps={{
+                  'aria-label': `Buscar por ${entityLabel.toLowerCase()}, observação ou categoria`,
+                }}
+                sx={{
+                  maxWidth: { md: 420 },
+                  '& .MuiOutlinedInput-root': { bgcolor: 'background.paper' },
+                }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" color="action" />
+                    </InputAdornment>
+                  ),
+                  endAdornment: searchDraft ? (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        aria-label="Limpar busca"
+                        onClick={() => {
+                          setSearchDraft('');
+                          onSearchChange('');
+                        }}
+                      >
+                        <CloseIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null,
+                }}
+              />
+            )}
+
+            {(onDuePresetChange || onShowOverdueOnlyChange) && (
+              <Stack
+                direction="row"
+                spacing={0.75}
+                flexWrap="wrap"
+                useFlexGap
+                role="group"
+                aria-label="Atalhos rápidos de vencimento"
+              >
+                {DUE_PRESET_OPTIONS.filter(
+                  option => onDuePresetChange || option.value === 'overdue'
+                ).map(option => {
+                  const selected = effectivePreset === option.value;
+                  return (
+                    <Chip
+                      key={option.value}
+                      label={option.label}
+                      size="small"
+                      clickable
+                      color={selected ? option.color : 'default'}
+                      variant={selected ? 'filled' : 'outlined'}
+                      icon={
+                        option.value === 'overdue' ? (
+                          <EventBusyIcon fontSize="small" />
+                        ) : undefined
+                      }
+                      aria-pressed={selected}
+                      onClick={() => handleTogglePreset(option.value)}
+                      sx={{ minHeight: { xs: 36, sm: 30 } }}
+                    />
+                  );
+                })}
+              </Stack>
+            )}
+          </Box>
+
           <FilterChipGroup
             label="Status"
             options={statusOptions}
             selectedValues={statusFilter}
             onChange={onStatusChange}
           />
-        </Grid>
-
+        </Stack>
+      }
+    >
+      <Grid container spacing={2}>
         {onNextDueMonthChange && (
           <Grid item xs={12} md={6}>
             <DatePicker

@@ -625,4 +625,131 @@ describe('[Contas a Pagar] GET /api/payables', () => {
       expect(response.body.data[0].amount).toBe(100);
     });
   });
+
+  describe('Busca textual, ordenação e resumo agregado (summary)', () => {
+    it('deve retornar summary agregado sobre todo o recorte filtrado independente da paginação e isolado por organização', async () => {
+      const { organizationId, accessToken } = await createAuthenticatedUser(
+        app,
+        prisma
+      );
+      const { organizationId: otherOrgId } = await createAuthenticatedUser(
+        app,
+        prisma
+      );
+      const vendorFactory = new VendorFactory(prisma);
+      const payableFactory = new PayableFactory(prisma);
+
+      const vendor = await vendorFactory.create({
+        organizationId,
+        name: 'Energia Solar Ltda',
+      });
+      const otherVendor = await vendorFactory.create({
+        organizationId: otherOrgId,
+        name: 'Energia Solar Outra Org',
+      });
+
+      const yesterday = new Date();
+      yesterday.setUTCDate(yesterday.getUTCDate() - 2);
+      yesterday.setUTCHours(0, 0, 0, 0);
+
+      await payableFactory.create({
+        organizationId,
+        vendorId: vendor.id,
+        amount: 100.1,
+        dueDate: yesterday,
+        status: 'PENDING',
+        notes: 'Fatura mensal vencida',
+      });
+      await payableFactory.create({
+        organizationId,
+        vendorId: vendor.id,
+        amount: 200.2,
+        status: 'PENDING',
+        notes: 'Fatura futura',
+      });
+      const paidPayable = await payableFactory.create({
+        organizationId,
+        vendorId: vendor.id,
+        amount: 50.0,
+        status: 'PAID',
+        notes: 'Quitada',
+      });
+      await prisma.payable.update({
+        where: { id: paidPayable.id },
+        data: { paidAmount: 50.0 },
+      });
+      await prisma.payableInstallment.updateMany({
+        where: { payableId: paidPayable.id },
+        data: { paidAmount: 50.0 },
+      });
+      await payableFactory.create({
+        organizationId: otherOrgId,
+        vendorId: otherVendor.id,
+        amount: 999.99,
+        dueDate: yesterday,
+        status: 'PENDING',
+        notes: 'Energia outra org',
+      });
+
+      const response = await request(app.getHttpServer())
+        .get('/api/payables?search=Energia&sortBy=amount&sortOrder=desc&take=1')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+
+      expect(response.body.total).toBe(3);
+      expect(response.body.data).toHaveLength(1);
+      expect(response.body.data[0].amount).toBe(200.2);
+      expect(response.body.summary).toEqual({
+        totalAmount: 350.3,
+        settledAmount: 50,
+        pendingAmount: 300.3,
+        overdueAmount: 100.1,
+        overdueCount: 1,
+      });
+    });
+
+    it('deve ordenar por próximo vencimento mantendo contas abertas antes das quitadas', async () => {
+      const { organizationId, accessToken } = await createAuthenticatedUser(
+        app,
+        prisma
+      );
+      const vendorFactory = new VendorFactory(prisma);
+      const payableFactory = new PayableFactory(prisma);
+      const vendor = await vendorFactory.create({ organizationId });
+
+      const early = new Date('2027-01-10T00:00:00.000Z');
+      const late = new Date('2027-03-10T00:00:00.000Z');
+
+      await payableFactory.create({
+        organizationId,
+        vendorId: vendor.id,
+        amount: 300,
+        dueDate: late,
+        status: 'PENDING',
+      });
+      await payableFactory.create({
+        organizationId,
+        vendorId: vendor.id,
+        amount: 100,
+        dueDate: early,
+        status: 'PAID',
+      });
+      await payableFactory.create({
+        organizationId,
+        vendorId: vendor.id,
+        amount: 200,
+        dueDate: early,
+        status: 'PENDING',
+      });
+
+      const response = await request(app.getHttpServer())
+        .get('/api/payables?sortBy=nextDueDate&sortOrder=asc')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+
+      expect(
+        response.body.data.map((item: { amount: number }) => item.amount)
+      ).toEqual([200, 300, 100]);
+    });
+  });
 });

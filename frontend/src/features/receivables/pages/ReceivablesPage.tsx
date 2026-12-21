@@ -3,9 +3,14 @@ import { useSearchParams } from 'react-router-dom';
 import { Box, Alert, Button, Stack, Typography } from '@mui/material';
 import { AnimatedPage } from '../../../shared/components';
 import { PageHeader } from '../../../shared/components/PageHeader';
+import { AccountSummaryBar } from '../../../shared/components/AccountSummaryBar';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { PaymentHistoryDialog } from '../../../shared/components/PaymentHistoryDialog';
 import { useAccountPermissions } from '../../../shared/hooks/useAccountPermissions';
+import type {
+  AccountSortBy,
+  AccountSortOrder,
+} from '../../../shared/hooks/useAccounts';
 import {
   AppendInstallmentsDialog,
   type AppendInstallmentsPayload,
@@ -37,10 +42,11 @@ import type { PaymentFormData } from '../../payments/types';
 import { getInstallmentSequenceLength } from '../../../shared/utils/installmentUtils';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
 import {
-  getLocalYesterdayDate,
+  getDueDateRangeForPreset,
   parseAccountFiltersFromSearchParams,
   serializeAccountFiltersToSearchParams,
   type AccountListFilterState,
+  type DueDatePreset,
 } from '../../../shared/utils/filterSearchParams';
 
 type OverpaymentIssue = {
@@ -90,8 +96,15 @@ export const ReceivablesPage: React.FC = () => {
     initialFilters.categoryId
   );
   const [tagFilters, setTagFilters] = useState<string[]>(initialFilters.tagIds);
-  const [showOverdueOnly, setShowOverdueOnly] = useState(
-    initialFilters.showOverdueOnly
+  const [duePreset, setDuePreset] = useState<DueDatePreset | null>(
+    initialFilters.duePreset
+  );
+  const [searchFilter, setSearchFilter] = useState<string>(
+    initialFilters.search
+  );
+  const [sortBy, setSortBy] = useState<AccountSortBy>(initialFilters.sortBy);
+  const [sortOrder, setSortOrder] = useState<AccountSortOrder>(
+    initialFilters.sortOrder
   );
   const [nextDueMonth, setNextDueMonth] = useState<string | null>(
     initialFilters.nextDueMonth
@@ -113,6 +126,8 @@ export const ReceivablesPage: React.FC = () => {
 
   const syncFiltersToUrl = useCallback(
     (nextPartial: Partial<AccountListFilterState>, clearFocus = false) => {
+      const nextPreset =
+        nextPartial.duePreset !== undefined ? nextPartial.duePreset : duePreset;
       const merged: AccountListFilterState = {
         status: nextPartial.status ?? statusFilter,
         entityId:
@@ -126,11 +141,16 @@ export const ReceivablesPage: React.FC = () => {
         tagIds: nextPartial.tagIds ?? tagFilters,
         installmentTagIds:
           nextPartial.installmentTagIds ?? installmentTagFilters,
-        showOverdueOnly: nextPartial.showOverdueOnly ?? showOverdueOnly,
+        showOverdueOnly: nextPreset === 'overdue',
+        duePreset: nextPreset,
         nextDueMonth:
           nextPartial.nextDueMonth !== undefined
             ? nextPartial.nextDueMonth
             : nextDueMonth,
+        search:
+          nextPartial.search !== undefined ? nextPartial.search : searchFilter,
+        sortBy: nextPartial.sortBy ?? sortBy,
+        sortOrder: nextPartial.sortOrder ?? sortOrder,
       };
 
       const nextParams = serializeAccountFiltersToSearchParams(
@@ -154,8 +174,11 @@ export const ReceivablesPage: React.FC = () => {
       categoryFilter,
       tagFilters,
       installmentTagFilters,
-      showOverdueOnly,
+      duePreset,
       nextDueMonth,
+      searchFilter,
+      sortBy,
+      sortOrder,
       searchParams,
       setSearchParams,
     ]
@@ -185,9 +208,14 @@ export const ReceivablesPage: React.FC = () => {
     canManageInstallments,
   } = useAccountPermissions();
 
+  const dueRange = getDueDateRangeForPreset(duePreset);
+
   const {
     data: receivables,
+    total: totalReceivables,
+    summary: receivablesSummary,
     isLoading,
+    isFetching,
     error,
     refetch,
     hasNextPage,
@@ -199,8 +227,12 @@ export const ReceivablesPage: React.FC = () => {
     categoryId: categoryFilter,
     tagIds: tagFilters,
     installmentTagIds: installmentTagFilters,
-    installmentDueDateTo: showOverdueOnly ? getLocalYesterdayDate() : undefined,
-    nextDueMonth: nextDueMonth || undefined,
+    installmentDueDateFrom: dueRange.from,
+    installmentDueDateTo: dueRange.to,
+    nextDueMonth: !duePreset && nextDueMonth ? nextDueMonth : undefined,
+    search: searchFilter || undefined,
+    sortBy,
+    sortOrder,
   });
 
   const { data: customers = [] } = useCustomers();
@@ -388,20 +420,59 @@ export const ReceivablesPage: React.FC = () => {
     [syncFiltersToUrl]
   );
 
-  const handleShowOverdueOnlyChange = useCallback(
-    (show: boolean) => {
-      setShowOverdueOnly(show);
-      syncFiltersToUrl({ showOverdueOnly: show });
+  const handleDuePresetChange = useCallback(
+    (preset: DueDatePreset | null) => {
+      setDuePreset(preset);
+      if (preset) {
+        setNextDueMonth(null);
+      }
+      syncFiltersToUrl({
+        duePreset: preset,
+        showOverdueOnly: preset === 'overdue',
+        nextDueMonth: preset ? null : nextDueMonth,
+      });
+    },
+    [nextDueMonth, syncFiltersToUrl]
+  );
+
+  const handleSearchChange = useCallback(
+    (search: string) => {
+      setSearchFilter(search);
+      syncFiltersToUrl({ search });
     },
     [syncFiltersToUrl]
+  );
+
+  const handleSortChange = useCallback(
+    (column: AccountSortBy) => {
+      const nextOrder: AccountSortOrder =
+        sortBy === column
+          ? sortOrder === 'asc'
+            ? 'desc'
+            : 'asc'
+          : column === 'amount' || column === 'createdAt'
+            ? 'desc'
+            : 'asc';
+      setSortBy(column);
+      setSortOrder(nextOrder);
+      syncFiltersToUrl({ sortBy: column, sortOrder: nextOrder });
+    },
+    [sortBy, sortOrder, syncFiltersToUrl]
   );
 
   const handleNextDueMonthChange = useCallback(
     (month: string | null) => {
       setNextDueMonth(month);
-      syncFiltersToUrl({ nextDueMonth: month });
+      if (month) {
+        setDuePreset(null);
+      }
+      syncFiltersToUrl({
+        nextDueMonth: month,
+        duePreset: month ? null : duePreset,
+        showOverdueOnly: month ? false : duePreset === 'overdue',
+      });
     },
-    [syncFiltersToUrl]
+    [duePreset, syncFiltersToUrl]
   );
 
   const handleClearAllFilters = useCallback(() => {
@@ -410,7 +481,8 @@ export const ReceivablesPage: React.FC = () => {
     setCategoryFilter(null);
     setTagFilters([]);
     setInstallmentTagFilters([]);
-    setShowOverdueOnly(false);
+    setDuePreset(null);
+    setSearchFilter('');
     setNextDueMonth(null);
     syncFiltersToUrl(
       {
@@ -420,6 +492,8 @@ export const ReceivablesPage: React.FC = () => {
         tagIds: [],
         installmentTagIds: [],
         showOverdueOnly: false,
+        duePreset: null,
+        search: '',
         nextDueMonth: null,
       },
       true
@@ -558,7 +632,8 @@ export const ReceivablesPage: React.FC = () => {
     Boolean(categoryFilter) ||
     tagFilters.length > 0 ||
     installmentTagFilters.length > 0 ||
-    showOverdueOnly ||
+    Boolean(duePreset) ||
+    Boolean(searchFilter.trim()) ||
     Boolean(nextDueMonth);
 
   const receivableHasSettledAmount = Boolean(
@@ -578,6 +653,16 @@ export const ReceivablesPage: React.FC = () => {
           }
         />
 
+        <AccountSummaryBar
+          mode="receivable"
+          summary={receivablesSummary}
+          loadedCount={receivables.length}
+          totalCount={totalReceivables}
+          isLoading={isLoading}
+          isRefreshing={isFetching && !isLoading && !isFetchingNextPage}
+          onRefresh={() => void refetch()}
+        />
+
         <ReceivableFilters
           statusFilter={statusFilter}
           onStatusChange={handleStatusChange}
@@ -590,8 +675,10 @@ export const ReceivablesPage: React.FC = () => {
           tagFilters={tagFilters}
           onTagsChange={handleTagsChange}
           tags={tags}
-          showOverdueOnly={showOverdueOnly}
-          onShowOverdueOnlyChange={handleShowOverdueOnlyChange}
+          duePreset={duePreset}
+          onDuePresetChange={handleDuePresetChange}
+          searchFilter={searchFilter}
+          onSearchChange={handleSearchChange}
           nextDueMonth={nextDueMonth}
           onNextDueMonthChange={handleNextDueMonthChange}
           onClearAll={handleClearAllFilters}
@@ -639,6 +726,9 @@ export const ReceivablesPage: React.FC = () => {
           hasActiveFilters={hasActiveFilters}
           onClearFilters={handleClearAllFilters}
           onCreateAccount={canCreate ? () => handleOpenDialog() : undefined}
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          onSortChange={handleSortChange}
         />
 
         <ReceivableFormDialog

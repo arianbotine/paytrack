@@ -13,7 +13,7 @@ export class QueryReceivablesUseCase {
   ) {}
 
   async findAll(organizationId: string, filters?: ReceivableFilterDto) {
-    const { data, total } = await this.queryService.findManyPaginated(
+    const { data, total, summary } = await this.queryService.findManyPaginated(
       organizationId,
       filters
     );
@@ -31,7 +31,7 @@ export class QueryReceivablesUseCase {
         nextInstallmentInfo
       );
 
-    return { data: enrichedData, total };
+    return { data: enrichedData, total, summary };
   }
 
   async findOne(id: string, organizationId: string) {

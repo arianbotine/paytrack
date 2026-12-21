@@ -173,7 +173,47 @@ export class BaseCreateAccountDto {
   payment?: CreatePaymentOnAccountDto;
 }
 
+export enum AccountSortBy {
+  NEXT_DUE_DATE = 'nextDueDate',
+  AMOUNT = 'amount',
+  COUNTERPARTY = 'counterparty',
+  STATUS = 'status',
+  CREATED_AT = 'createdAt',
+}
+
+export enum AccountSortOrder {
+  ASC = 'asc',
+  DESC = 'desc',
+}
+
 export class BaseAccountFilterDto {
+  @ApiPropertyOptional({
+    example: 'Energia',
+    description: 'Busca textual por nome do fornecedor/cliente, observações ou categoria',
+  })
+  @IsString()
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value
+  )
+  search?: string;
+
+  @ApiPropertyOptional({
+    enum: AccountSortBy,
+    example: AccountSortBy.NEXT_DUE_DATE,
+  })
+  @IsEnum(AccountSortBy, { message: 'Campo de ordenação inválido' })
+  @IsOptional()
+  sortBy?: AccountSortBy;
+
+  @ApiPropertyOptional({
+    enum: AccountSortOrder,
+    example: AccountSortOrder.ASC,
+  })
+  @IsEnum(AccountSortOrder, { message: 'Direção de ordenação inválida' })
+  @IsOptional()
+  sortOrder?: AccountSortOrder;
+
   @ApiPropertyOptional({ example: 'uuid-da-categoria' })
   @IsUUID()
   @IsOptional()

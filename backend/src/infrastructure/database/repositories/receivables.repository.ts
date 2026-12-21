@@ -3,7 +3,24 @@ import { AccountStatus, Prisma, Receivable } from '../prisma-client';
 import { PrismaService } from '../prisma.service';
 import { resolveDbClient } from '../transaction.manager';
 import { TransactionContext } from '../types/transaction.types';
-import { parseDateOnly } from '../../../shared/utils/date.utils';
+import {
+  getTodayWithoutTime,
+  parseDateOnly,
+} from '../../../shared/utils/date.utils';
+import {
+  AccountSortBy,
+  AccountSortOrder,
+} from '../../../shared/dto/account.dto';
+import type { AccountSummary } from './payables.repository';
+
+function toCents(value: Prisma.Decimal | number | null | undefined): number {
+  if (value === null || value === undefined) return 0;
+  return Math.round(Number(value) * 100);
+}
+
+function fromCents(cents: number): number {
+  return Math.round(cents) / 100;
+}
 
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 10;
@@ -149,6 +166,9 @@ export interface ReceivableQueryFilters {
   installmentDueDateTo?: string;
   installmentTagIds?: string[];
   nextDueMonth?: string;
+  search?: string;
+  sortBy?: AccountSortBy;
+  sortOrder?: AccountSortOrder;
   skip?: number;
   take?: number;
 }
@@ -181,26 +201,147 @@ export class ReceivablesRepository {
     organizationId: string,
     filters?: ReceivableQueryFilters,
     tx?: TransactionContext
-  ): Promise<{ data: ReceivableListItem[]; total: number }> {
+  ): Promise<{
+    data: ReceivableListItem[];
+    total: number;
+    summary: AccountSummary;
+  }> {
     const db = resolveDbClient(this.prisma, tx);
     const where = this.buildWhereClause(organizationId, filters);
     const take = filters?.take
       ? Math.min(filters.take, MAX_PAGE_SIZE)
       : DEFAULT_PAGE_SIZE;
     const skip = filters?.skip || 0;
+    const sortBy = filters?.sortBy ?? AccountSortBy.CREATED_AT;
+    const sortOrder =
+      filters?.sortOrder ??
+      (sortBy === AccountSortBy.NEXT_DUE_DATE
+        ? AccountSortOrder.ASC
+        : AccountSortOrder.DESC);
+    const todayUTC = getTodayWithoutTime();
 
-    const [data, total] = await Promise.all([
-      db.receivable.findMany({
-        where,
-        include: RECEIVABLE_LIST_INCLUDE,
-        orderBy: [{ createdAt: 'desc' }],
-        skip,
-        take,
-      }),
-      db.receivable.count({ where }),
-    ]);
+    const dataPromise =
+      sortBy === AccountSortBy.NEXT_DUE_DATE
+        ? this.findPaginatedByNextDueDate(db, where, sortOrder, skip, take)
+        : db.receivable.findMany({
+            where,
+            include: RECEIVABLE_LIST_INCLUDE,
+            orderBy: this.buildOrderBy(sortBy, sortOrder),
+            skip,
+            take,
+          });
 
-    return { data, total };
+    const [data, total, totalsAggregate, overdueInstallments] =
+      await Promise.all([
+        dataPromise,
+        db.receivable.count({ where }),
+        db.receivable.aggregate({
+          where,
+          _sum: { amount: true, receivedAmount: true },
+        }),
+        db.receivableInstallment.findMany({
+          where: {
+            receivable: where,
+            status: { not: AccountStatus.PAID },
+            dueDate: { lt: todayUTC },
+          },
+          select: { receivableId: true, amount: true, receivedAmount: true },
+        }),
+      ]);
+
+    const totalCents = toCents(totalsAggregate._sum.amount);
+    const settledCents = toCents(totalsAggregate._sum.receivedAmount);
+    const pendingCents = Math.max(0, totalCents - settledCents);
+
+    let overdueCents = 0;
+    const overdueReceivableIds = new Set<string>();
+    for (const inst of overdueInstallments) {
+      const remaining = Math.max(
+        0,
+        toCents(inst.amount) - toCents(inst.receivedAmount)
+      );
+      if (remaining > 0) {
+        overdueCents += remaining;
+        overdueReceivableIds.add(inst.receivableId);
+      }
+    }
+
+    return {
+      data,
+      total,
+      summary: {
+        totalAmount: fromCents(totalCents),
+        settledAmount: fromCents(settledCents),
+        pendingAmount: fromCents(pendingCents),
+        overdueAmount: fromCents(overdueCents),
+        overdueCount: overdueReceivableIds.size,
+      },
+    };
+  }
+
+  private buildOrderBy(
+    sortBy: AccountSortBy,
+    sortOrder: AccountSortOrder
+  ): Prisma.ReceivableOrderByWithRelationInput[] {
+    switch (sortBy) {
+      case AccountSortBy.AMOUNT:
+        return [{ amount: sortOrder }, { createdAt: 'desc' }];
+      case AccountSortBy.COUNTERPARTY:
+        return [{ customer: { name: sortOrder } }, { createdAt: 'desc' }];
+      case AccountSortBy.STATUS:
+        return [{ status: sortOrder }, { createdAt: 'desc' }];
+      case AccountSortBy.CREATED_AT:
+      default:
+        return [{ createdAt: sortOrder }];
+    }
+  }
+
+  private async findPaginatedByNextDueDate(
+    db: ReturnType<typeof resolveDbClient>,
+    where: Prisma.ReceivableWhereInput,
+    sortOrder: AccountSortOrder,
+    skip: number,
+    take: number
+  ): Promise<ReceivableListItem[]> {
+    const candidates = await db.receivable.findMany({
+      where,
+      select: {
+        id: true,
+        createdAt: true,
+        installments: {
+          where: { status: { not: AccountStatus.PAID } },
+          select: { dueDate: true },
+          orderBy: { dueDate: 'asc' },
+          take: 1,
+        },
+      },
+    });
+
+    const direction = sortOrder === AccountSortOrder.DESC ? -1 : 1;
+    const sorted = [...candidates].sort((a, b) => {
+      const aDate = a.installments[0]?.dueDate?.getTime() ?? null;
+      const bDate = b.installments[0]?.dueDate?.getTime() ?? null;
+      if (aDate === null && bDate === null) {
+        return b.createdAt.getTime() - a.createdAt.getTime();
+      }
+      if (aDate === null) return 1;
+      if (bDate === null) return -1;
+      if (aDate !== bDate) return (aDate - bDate) * direction;
+      return b.createdAt.getTime() - a.createdAt.getTime();
+    });
+
+    const pageIds = sorted.slice(skip, skip + take).map(item => item.id);
+    if (pageIds.length === 0) return [];
+
+    const rows = await db.receivable.findMany({
+      where: { ...where, id: { in: pageIds } },
+      include: RECEIVABLE_LIST_INCLUDE,
+    });
+
+    const byId = new Map(rows.map(row => [row.id, row]));
+    return pageIds
+      .map(id => byId.get(id))
+      .filter((row): row is ReceivableListItem => Boolean(row));
   }
 
   async findByIdForDetail(
@@ -494,12 +635,23 @@ export class ReceivablesRepository {
       };
     }
 
+    const trimmedSearch = filters?.search?.trim();
+
     return {
       organizationId,
       ...(filters?.customerId && { customerId: filters.customerId }),
       ...(filters?.categoryId && { categoryId: filters.categoryId }),
       ...(filters?.status &&
         filters.status.length > 0 && { status: { in: filters.status } }),
+      ...(trimmedSearch
+        ? {
+            OR: [
+              { customer: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+              { notes: { contains: trimmedSearch, mode: 'insensitive' } },
+              { category: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
       ...(filters?.tagIds && filters.tagIds.length > 0
         ? {
             tags: {

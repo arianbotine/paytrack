@@ -13,6 +13,8 @@ import {
   useAccounts,
   useRelatedData,
   useAccountOperations,
+  type AccountSortBy,
+  type AccountSortOrder,
   type UseAccountsConfig,
 } from '../../../shared/hooks/useAccounts';
 
@@ -66,6 +68,9 @@ interface UsePayablesParams {
   installmentDueDateFrom?: string;
   installmentDueDateTo?: string;
   nextDueMonth?: string;
+  search?: string;
+  sortBy?: AccountSortBy;
+  sortOrder?: AccountSortOrder;
 }
 
 export const usePayables = (params: UsePayablesParams) => {

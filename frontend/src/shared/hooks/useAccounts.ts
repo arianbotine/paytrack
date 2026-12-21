@@ -12,10 +12,30 @@ import { useUIStore } from '../../lib/stores/uiStore';
 // ============================================================
 
 export type AccountType = 'payables' | 'receivables';
+export type AccountSortBy =
+  'nextDueDate' | 'amount' | 'counterparty' | 'status' | 'createdAt';
+export type AccountSortOrder = 'asc' | 'desc';
+
+export interface AccountSummary {
+  totalAmount: number;
+  settledAmount: number;
+  pendingAmount: number;
+  overdueAmount: number;
+  overdueCount: number;
+}
+
+export const EMPTY_ACCOUNT_SUMMARY: AccountSummary = {
+  totalAmount: 0,
+  settledAmount: 0,
+  pendingAmount: 0,
+  overdueAmount: 0,
+  overdueCount: 0,
+};
 
 interface BaseResponse<T> {
   data: T[];
   total: number;
+  summary?: AccountSummary;
 }
 
 interface ApiError {
@@ -75,6 +95,9 @@ interface UseAccountsParams {
   installmentDueDateFrom?: string;
   installmentDueDateTo?: string;
   nextDueMonth?: string;
+  search?: string;
+  sortBy?: AccountSortBy;
+  sortOrder?: AccountSortOrder;
 }
 
 const PAGE_SIZE = 20;
@@ -96,6 +119,9 @@ export const useAccounts = <T>(
       installmentDueDateFrom: params.installmentDueDateFrom,
       installmentDueDateTo: params.installmentDueDateTo,
       nextDueMonth: params.nextDueMonth,
+      search: params.search,
+      sortBy: params.sortBy,
+      sortOrder: params.sortOrder,
     }),
     initialPageParam: 0,
     queryFn: async ({ pageParam }): Promise<BaseResponse<T>> => {
@@ -129,6 +155,10 @@ export const useAccounts = <T>(
       if (params.installmentDueDateTo)
         queryParams.installmentDueDateTo = params.installmentDueDateTo;
       if (params.nextDueMonth) queryParams.nextDueMonth = params.nextDueMonth;
+      if (params.search && params.search.trim())
+        queryParams.search = params.search.trim();
+      if (params.sortBy) queryParams.sortBy = params.sortBy;
+      if (params.sortOrder) queryParams.sortOrder = params.sortOrder;
 
       const response = await api.get(config.endpoint, { params: queryParams });
       return response.data;
@@ -143,6 +173,7 @@ export const useAccounts = <T>(
     ...infiniteQuery,
     data: infiniteQuery.data?.pages.flatMap(p => p.data) ?? [],
     total: infiniteQuery.data?.pages[0]?.total ?? 0,
+    summary: infiniteQuery.data?.pages[0]?.summary ?? EMPTY_ACCOUNT_SUMMARY,
   };
 };
 

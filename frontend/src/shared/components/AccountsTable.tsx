@@ -8,6 +8,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
   Button,
   IconButton,
   Chip,
@@ -49,6 +50,7 @@ import { MobileAccountCardActions } from './MobileAccountCardActions';
 import { formatLocalDate } from '../utils/dateUtils';
 import { formatCurrency } from '../utils/currencyUtils';
 import { computeInstallmentProgress } from '../utils/installmentUtils';
+import type { AccountSortBy, AccountSortOrder } from '../hooks/useAccounts';
 
 export interface TableInstallmentLineItem {
   id: string;
@@ -123,6 +125,9 @@ interface AccountsTableProps<
   hasActiveFilters?: boolean;
   onClearFilters?: () => void;
   onCreateAccount?: () => void;
+  sortBy?: AccountSortBy;
+  sortOrder?: AccountSortOrder;
+  onSortChange?: (sortBy: AccountSortBy) => void;
 }
 
 const MotionTableRow = motion.create(TableRow);
@@ -201,6 +206,9 @@ export function AccountsTable<
   hasActiveFilters = false,
   onClearFilters,
   onCreateAccount,
+  sortBy,
+  sortOrder = 'asc',
+  onSortChange,
 }: AccountsTableProps<TAccount, TInstallment>) {
   const copy = MODE_COPY[mode];
   const theme = useTheme();
@@ -737,10 +745,58 @@ export function AccountsTable<
             <TableHead>
               <TableRow>
                 <TableCell width={48} />
-                <TableCell>{copy.counterpartyColumn}</TableCell>
-                <TableCell align="right">Valor</TableCell>
-                <TableCell>Próximo vencimento</TableCell>
-                <TableCell>Status</TableCell>
+                <TableCell>
+                  {onSortChange ? (
+                    <TableSortLabel
+                      active={sortBy === 'counterparty'}
+                      direction={sortBy === 'counterparty' ? sortOrder : 'asc'}
+                      onClick={() => onSortChange('counterparty')}
+                    >
+                      {copy.counterpartyColumn}
+                    </TableSortLabel>
+                  ) : (
+                    copy.counterpartyColumn
+                  )}
+                </TableCell>
+                <TableCell align="right">
+                  {onSortChange ? (
+                    <TableSortLabel
+                      active={sortBy === 'amount'}
+                      direction={sortBy === 'amount' ? sortOrder : 'desc'}
+                      onClick={() => onSortChange('amount')}
+                    >
+                      Valor
+                    </TableSortLabel>
+                  ) : (
+                    'Valor'
+                  )}
+                </TableCell>
+                <TableCell>
+                  {onSortChange ? (
+                    <TableSortLabel
+                      active={sortBy === 'nextDueDate'}
+                      direction={sortBy === 'nextDueDate' ? sortOrder : 'asc'}
+                      onClick={() => onSortChange('nextDueDate')}
+                    >
+                      Próximo vencimento
+                    </TableSortLabel>
+                  ) : (
+                    'Próximo vencimento'
+                  )}
+                </TableCell>
+                <TableCell>
+                  {onSortChange ? (
+                    <TableSortLabel
+                      active={sortBy === 'status'}
+                      direction={sortBy === 'status' ? sortOrder : 'asc'}
+                      onClick={() => onSortChange('status')}
+                    >
+                      Status
+                    </TableSortLabel>
+                  ) : (
+                    'Status'
+                  )}
+                </TableCell>
                 <TableCell align="right">Ações</TableCell>
               </TableRow>
             </TableHead>

@@ -1,4 +1,7 @@
-import { format, subDays } from 'date-fns';
+import { addDays, endOfMonth, format, startOfMonth, subDays } from 'date-fns';
+import type { AccountSortBy, AccountSortOrder } from '../hooks/useAccounts';
+
+export type DueDatePreset = 'overdue' | 'today' | 'next7' | 'thisMonth';
 
 export interface AccountListFilterState {
   status: string[];
@@ -7,7 +10,11 @@ export interface AccountListFilterState {
   tagIds: string[];
   installmentTagIds: string[];
   showOverdueOnly: boolean;
+  duePreset: DueDatePreset | null;
   nextDueMonth: string | null;
+  search: string;
+  sortBy: AccountSortBy;
+  sortOrder: AccountSortOrder;
 }
 
 export interface PaymentListFilterState {
@@ -24,6 +31,19 @@ export interface PaymentListFilterState {
 
 const VALID_MONTH_PATTERN = /^\d{4}-\d{2}$/;
 const VALID_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const VALID_DUE_PRESETS = new Set<DueDatePreset>([
+  'overdue',
+  'today',
+  'next7',
+  'thisMonth',
+]);
+const VALID_ACCOUNT_SORT_BY = new Set<AccountSortBy>([
+  'nextDueDate',
+  'amount',
+  'counterparty',
+  'status',
+  'createdAt',
+]);
 
 function parseCsvParam(value: string | null): string[] {
   if (!value) {
@@ -43,11 +63,59 @@ export function getLocalYesterdayDate(): string {
   return format(subDays(new Date(), 1), 'yyyy-MM-dd');
 }
 
+/**
+ * Calcula o intervalo `installmentDueDateFrom`/`installmentDueDateTo` em data local
+ * para os presets rápidos de vencimento das telas de contas.
+ */
+export function getDueDateRangeForPreset(preset: DueDatePreset | null): {
+  from?: string;
+  to?: string;
+} {
+  if (!preset) return {};
+  const today = new Date();
+  switch (preset) {
+    case 'overdue':
+      return { to: format(subDays(today, 1), 'yyyy-MM-dd') };
+    case 'today': {
+      const dateStr = format(today, 'yyyy-MM-dd');
+      return { from: dateStr, to: dateStr };
+    }
+    case 'next7':
+      return {
+        from: format(today, 'yyyy-MM-dd'),
+        to: format(addDays(today, 7), 'yyyy-MM-dd'),
+      };
+    case 'thisMonth':
+      return {
+        from: format(startOfMonth(today), 'yyyy-MM-dd'),
+        to: format(endOfMonth(today), 'yyyy-MM-dd'),
+      };
+  }
+}
+
 export function parseAccountFiltersFromSearchParams(
   searchParams: URLSearchParams,
   entityParamKey: 'vendorId' | 'customerId'
 ): AccountListFilterState {
   const nextDueMonthParam = searchParams.get('nextDueMonth');
+  const rawPreset = searchParams.get('duePreset') as DueDatePreset | null;
+  const legacyOverdue = searchParams.get('overdue') === '1';
+  const duePreset: DueDatePreset | null =
+    rawPreset && VALID_DUE_PRESETS.has(rawPreset)
+      ? rawPreset
+      : legacyOverdue
+        ? 'overdue'
+        : null;
+  const rawSortBy = searchParams.get('sortBy') as AccountSortBy | null;
+  const sortBy: AccountSortBy =
+    rawSortBy && VALID_ACCOUNT_SORT_BY.has(rawSortBy) ? rawSortBy : 'createdAt';
+  const rawSortOrder = searchParams.get('sortOrder');
+  const sortOrder: AccountSortOrder =
+    rawSortOrder === 'asc' || rawSortOrder === 'desc'
+      ? rawSortOrder
+      : sortBy === 'nextDueDate'
+        ? 'asc'
+        : 'desc';
 
   return {
     status: parseCsvParam(searchParams.get('status')),
@@ -55,11 +123,17 @@ export function parseAccountFiltersFromSearchParams(
     categoryId: searchParams.get('categoryId') || null,
     tagIds: parseCsvParam(searchParams.get('tagIds')),
     installmentTagIds: parseCsvParam(searchParams.get('installmentTagIds')),
-    showOverdueOnly: searchParams.get('overdue') === '1',
+    showOverdueOnly: duePreset === 'overdue',
+    duePreset,
     nextDueMonth:
-      nextDueMonthParam && VALID_MONTH_PATTERN.test(nextDueMonthParam)
+      !duePreset &&
+      nextDueMonthParam &&
+      VALID_MONTH_PATTERN.test(nextDueMonthParam)
         ? nextDueMonthParam
         : null,
+    search: searchParams.get('search')?.trim() || '',
+    sortBy,
+    sortOrder,
   };
 }
 
@@ -77,7 +151,11 @@ export function serializeAccountFiltersToSearchParams(
     'tagIds',
     'installmentTagIds',
     'overdue',
+    'duePreset',
     'nextDueMonth',
+    'search',
+    'sortBy',
+    'sortOrder',
   ];
   for (const key of managedKeys) {
     next.delete(key);
@@ -98,11 +176,24 @@ export function serializeAccountFiltersToSearchParams(
   if (filters.installmentTagIds.length > 0) {
     next.set('installmentTagIds', filters.installmentTagIds.join(','));
   }
-  if (filters.showOverdueOnly) {
+  const effectivePreset =
+    filters.duePreset ?? (filters.showOverdueOnly ? 'overdue' : null);
+  if (effectivePreset === 'overdue') {
     next.set('overdue', '1');
+  } else if (effectivePreset) {
+    next.set('duePreset', effectivePreset);
   }
-  if (filters.nextDueMonth) {
+  if (filters.nextDueMonth && !effectivePreset) {
     next.set('nextDueMonth', filters.nextDueMonth);
+  }
+  if (filters.search.trim()) {
+    next.set('search', filters.search.trim());
+  }
+  if (filters.sortBy !== 'createdAt') {
+    next.set('sortBy', filters.sortBy);
+  }
+  if (!(filters.sortBy === 'createdAt' && filters.sortOrder === 'desc')) {
+    next.set('sortOrder', filters.sortOrder);
   }
 
   return next;
