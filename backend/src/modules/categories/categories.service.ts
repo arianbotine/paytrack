@@ -10,6 +10,7 @@ import {
 } from '../../infrastructure/database';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto/category.dto';
 import { BaseEntityService } from '../shared/base-entity.service';
+import { pickLeastUsedColor } from '../../shared/utils/entity-colors';
 
 @Injectable()
 export class CategoriesService extends BaseEntityService<
@@ -23,6 +24,28 @@ export class CategoriesService extends BaseEntityService<
     private readonly receivablesRepository: ReceivablesRepository
   ) {
     super(categoriesRepository, 'Categoria');
+  }
+
+  async create(
+    organizationId: string,
+    createDto: CreateCategoryDto
+  ): Promise<Category> {
+    if (createDto.color?.trim()) {
+      return super.create(organizationId, createDto);
+    }
+
+    const existingCategories = await this.categoriesRepository.findAll(
+      organizationId,
+      false
+    );
+    const suggestedColor = pickLeastUsedColor(
+      existingCategories.map(category => category.color)
+    );
+
+    return super.create(organizationId, {
+      ...createDto,
+      color: suggestedColor,
+    });
   }
 
   async findAll(

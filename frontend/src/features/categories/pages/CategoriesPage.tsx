@@ -40,6 +40,10 @@ import { api } from '../../../lib/api';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { useUIStore } from '../../../lib/stores/uiStore';
+import {
+  ENTITY_COLOR_PALETTE,
+  pickLeastUsedColor,
+} from '../../../shared/utils/entityColors';
 
 const categorySchema = z.object({
   name: z.string().min(1, 'Nome é obrigatório').max(100),
@@ -64,19 +68,6 @@ interface Category {
 }
 
 type OrderByColumn = 'name' | 'type' | 'usage' | 'color';
-
-const COLORS = [
-  '#1976d2',
-  '#388e3c',
-  '#f57c00',
-  '#d32f2f',
-  '#7b1fa2',
-  '#0097a7',
-  '#455a64',
-  '#5d4037',
-  '#c2185b',
-  '#512da8',
-];
 
 interface SortableTableCellProps {
   column: OrderByColumn;
@@ -141,11 +132,19 @@ export const CategoriesPage: React.FC = () => {
       name: '',
       description: '',
       type: 'PAYABLE',
-      color: COLORS[0],
+      color: ENTITY_COLOR_PALETTE[0],
     },
   });
 
-  const { data: categories = [], isLoading } = useQuery({
+  const { data: allCategories = [] } = useQuery<Category[]>({
+    queryKey: ['categories', 'ALL'],
+    queryFn: async () => {
+      const response = await api.get('/categories');
+      return response.data;
+    },
+  });
+
+  const { data: categories = [], isLoading } = useQuery<Category[]>({
     queryKey: ['categories', typeFilter],
     queryFn: async () => {
       const params = typeFilter === 'ALL' ? {} : { type: typeFilter };
@@ -210,7 +209,7 @@ export const CategoriesPage: React.FC = () => {
         name: category.name,
         description: category.description || '',
         type: category.type,
-        color: category.color || COLORS[0],
+        color: category.color || ENTITY_COLOR_PALETTE[0],
       });
     } else {
       setSelectedCategory(null);
@@ -218,7 +217,7 @@ export const CategoriesPage: React.FC = () => {
         name: '',
         description: '',
         type: 'PAYABLE',
-        color: COLORS[0],
+        color: pickLeastUsedColor(allCategories.map(item => item.color)),
       });
     }
     setDialogOpen(true);
@@ -422,7 +421,8 @@ export const CategoriesPage: React.FC = () => {
                             width: 24,
                             height: 24,
                             borderRadius: '50%',
-                            backgroundColor: category.color || COLORS[0],
+                            backgroundColor:
+                              category.color || ENTITY_COLOR_PALETTE[0],
                           }}
                         />
                       </TableCell>
@@ -579,7 +579,7 @@ export const CategoriesPage: React.FC = () => {
                       Cor
                     </Typography>
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                      {COLORS.map(color => (
+                      {ENTITY_COLOR_PALETTE.map(color => (
                         <Box
                           key={color}
                           onClick={() => field.onChange(color)}
@@ -590,7 +590,7 @@ export const CategoriesPage: React.FC = () => {
                             backgroundColor: color,
                             cursor: 'pointer',
                             border:
-                              field.value === color
+                              field.value?.toUpperCase() === color
                                 ? '3px solid #000'
                                 : '3px solid transparent',
                             '&:hover': {

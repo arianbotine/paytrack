@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -16,6 +16,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { useUIStore } from '../../lib/stores/uiStore';
+import {
+  ENTITY_COLOR_PALETTE,
+  pickLeastUsedColor,
+} from '../utils/entityColors';
 
 interface QuickCreateColoredEntityProps {
   open: boolean;
@@ -29,7 +33,9 @@ interface QuickCreateColoredEntityProps {
   submitLabel: string;
   successMessage: string;
   errorMessage: string;
-  presetColors: string[];
+  presetColors?: readonly string[];
+  usedColors?: readonly (string | null | undefined)[];
+  isUsedColorsReady?: boolean;
   accentPalette: 'primary' | 'success';
   icon: React.ReactNode;
   selectedSwatchIcon?: React.ReactNode;
@@ -54,7 +60,9 @@ export const QuickCreateColoredEntity: React.FC<
   submitLabel,
   successMessage,
   errorMessage,
-  presetColors,
+  presetColors = ENTITY_COLOR_PALETTE,
+  usedColors = [],
+  isUsedColorsReady = true,
   accentPalette,
   icon,
   selectedSwatchIcon,
@@ -65,15 +73,48 @@ export const QuickCreateColoredEntity: React.FC<
   onCreated,
 }) => {
   const [name, setName] = useState('');
-  const [selectedColor, setSelectedColor] = useState(presetColors[0]);
+  const [selectedColor, setSelectedColor] = useState<string>(
+    presetColors[0] ?? ENTITY_COLOR_PALETTE[0]
+  );
   const [description, setDescription] = useState('');
+  const prevOpenRef = useRef(false);
+  const hasUserSelectedColorRef = useRef(false);
+  const hasAppliedReadyColorsRef = useRef(false);
   const queryClient = useQueryClient();
   const { showNotification } = useUIStore();
+
+  useEffect(() => {
+    const justOpened = !prevOpenRef.current && open;
+    prevOpenRef.current = open;
+
+    if (!open) {
+      hasUserSelectedColorRef.current = false;
+      hasAppliedReadyColorsRef.current = false;
+      return;
+    }
+
+    if (justOpened) {
+      hasUserSelectedColorRef.current = false;
+      hasAppliedReadyColorsRef.current = isUsedColorsReady;
+      setSelectedColor(pickLeastUsedColor(usedColors, presetColors));
+      return;
+    }
+
+    if (
+      isUsedColorsReady &&
+      !hasAppliedReadyColorsRef.current &&
+      !hasUserSelectedColorRef.current
+    ) {
+      hasAppliedReadyColorsRef.current = true;
+      setSelectedColor(pickLeastUsedColor(usedColors, presetColors));
+    }
+  }, [open, isUsedColorsReady, usedColors, presetColors]);
 
   const handleClose = () => {
     setName('');
     setDescription('');
-    setSelectedColor(presetColors[0]);
+    hasUserSelectedColorRef.current = false;
+    hasAppliedReadyColorsRef.current = false;
     onClose();
   };
 
@@ -194,7 +235,10 @@ export const QuickCreateColoredEntity: React.FC<
                   {presetColors.map(color => (
                     <Grid item key={color}>
                       <Box
-                        onClick={() => setSelectedColor(color)}
+                        onClick={() => {
+                          hasUserSelectedColorRef.current = true;
+                          setSelectedColor(color);
+                        }}
                         sx={{
                           width: 40,
                           height: 40,

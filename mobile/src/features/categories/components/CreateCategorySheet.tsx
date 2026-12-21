@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Alert } from 'react-native';
 import { CreateColoredEntitySheet } from '@shared/components/CreateColoredEntitySheet';
-import { useCreateCategory } from '../use-categories';
+import { useAllCategories, useCreateCategory } from '../use-categories';
 import type { Category, CategoryType } from '@lib/types';
 
 interface CreateCategorySheetProps {
@@ -20,6 +20,11 @@ export function CreateCategorySheet({
   onClose,
 }: CreateCategorySheetProps) {
   const { mutate, isPending } = useCreateCategory();
+  const { data: allCategoriesResponse, isSuccess } = useAllCategories();
+  const usedColors = useMemo(
+    () => (allCategoriesResponse?.items ?? []).map(category => category.color),
+    [allCategoriesResponse]
+  );
 
   const handleSubmit = (name: string, color: string) => {
     mutate(
@@ -43,6 +48,8 @@ export function CreateCategorySheet({
     <CreateColoredEntitySheet
       visible={visible}
       initialName={initialName}
+      usedColors={usedColors}
+      isUsedColorsReady={isSuccess}
       snapPoint="55%"
       icon="tag-outline"
       title="Nova Categoria"

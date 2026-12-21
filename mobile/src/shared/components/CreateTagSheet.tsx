@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Alert } from 'react-native';
 import { CreateColoredEntitySheet } from './CreateColoredEntitySheet';
 import { useCreateTag } from '../../features/tags/use-create-tag';
+import { useTags } from '../../features/tags/use-tags';
 import type { Tag } from '@lib/types';
 
 interface CreateTagSheetProps {
@@ -18,6 +19,11 @@ export function CreateTagSheet({
   onCreated,
 }: CreateTagSheetProps) {
   const { mutate, isPending } = useCreateTag();
+  const { data: tagsResponse, isSuccess } = useTags();
+  const usedColors = useMemo(
+    () => (tagsResponse?.items ?? []).map(tag => tag.color),
+    [tagsResponse]
+  );
 
   const handleSubmit = (name: string, color: string) => {
     mutate(
@@ -38,6 +44,8 @@ export function CreateTagSheet({
     <CreateColoredEntitySheet
       visible={visible}
       initialName={initialName}
+      usedColors={usedColors}
+      isUsedColorsReady={isSuccess}
       snapPoint="60%"
       icon="label-outline"
       title="Nova Tag"

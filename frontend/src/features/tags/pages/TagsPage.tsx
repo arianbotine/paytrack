@@ -31,6 +31,10 @@ import { api } from '../../../lib/api';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { useUIStore } from '../../../lib/stores/uiStore';
+import {
+  ENTITY_COLOR_PALETTE,
+  pickLeastUsedColor,
+} from '../../../shared/utils/entityColors';
 
 const tagSchema = z.object({
   name: z.string().min(1, 'Nome é obrigatório').max(50),
@@ -51,24 +55,6 @@ interface Tag {
 }
 
 type OrderByColumn = 'name' | 'payables' | 'receivables' | 'color';
-
-const COLORS = [
-  '#1976d2',
-  '#388e3c',
-  '#f57c00',
-  '#d32f2f',
-  '#7b1fa2',
-  '#0097a7',
-  '#455a64',
-  '#5d4037',
-  '#c2185b',
-  '#512da8',
-  '#00796b',
-  '#8d6e63',
-  '#78909c',
-  '#ff5722',
-  '#607d8b',
-];
 
 interface SortableTableCellProps {
   column: OrderByColumn;
@@ -126,11 +112,11 @@ export const TagsPage: React.FC = () => {
     resolver: zodResolver(tagSchema),
     defaultValues: {
       name: '',
-      color: COLORS[0],
+      color: ENTITY_COLOR_PALETTE[0],
     },
   });
 
-  const { data: tags = [], isLoading } = useQuery({
+  const { data: tags = [], isLoading } = useQuery<Tag[]>({
     queryKey: ['tags'],
     queryFn: async () => {
       const response = await api.get('/tags');
@@ -183,13 +169,13 @@ export const TagsPage: React.FC = () => {
       setSelectedTag(tag);
       reset({
         name: tag.name,
-        color: tag.color || COLORS[0],
+        color: tag.color || ENTITY_COLOR_PALETTE[0],
       });
     } else {
       setSelectedTag(null);
       reset({
         name: '',
-        color: COLORS[0],
+        color: pickLeastUsedColor(tags.map(item => item.color)),
       });
     }
     setDialogOpen(true);
@@ -321,7 +307,7 @@ export const TagsPage: React.FC = () => {
                           width: 24,
                           height: 24,
                           borderRadius: '4px',
-                          backgroundColor: tag.color || COLORS[0],
+                          backgroundColor: tag.color || ENTITY_COLOR_PALETTE[0],
                         }}
                       />
                     </TableCell>
@@ -420,7 +406,7 @@ export const TagsPage: React.FC = () => {
                       Cor
                     </Typography>
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                      {COLORS.map(color => (
+                      {ENTITY_COLOR_PALETTE.map(color => (
                         <Box
                           key={color}
                           onClick={() => field.onChange(color)}
@@ -431,7 +417,7 @@ export const TagsPage: React.FC = () => {
                             backgroundColor: color,
                             cursor: 'pointer',
                             border:
-                              field.value === color
+                              field.value?.toUpperCase() === color
                                 ? '3px solid #000'
                                 : '3px solid transparent',
                             '&:hover': {

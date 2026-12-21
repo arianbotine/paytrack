@@ -8,19 +8,22 @@ import type {
 } from '@lib/types';
 import { useAuthStore } from '@lib/auth-store';
 
-export function useCategories(type: CategoryType) {
+export function useCategories(type?: CategoryType) {
   const { accessToken } = useAuthStore();
   return useQuery<ListResponse<Category>>({
-    queryKey: ['categories', type],
+    queryKey: ['categories', type ?? 'ALL'],
     queryFn: async () => {
-      const res = await api.get<ListResponse<Category>>(
-        `/categories?type=${type}`
-      );
+      const url = type ? `/categories?type=${type}` : '/categories';
+      const res = await api.get<ListResponse<Category>>(url);
       return res.data;
     },
     enabled: !!accessToken,
     staleTime: 5 * 60_000,
   });
+}
+
+export function useAllCategories() {
+  return useCategories();
 }
 
 export function useCreateCategory() {
@@ -30,9 +33,9 @@ export function useCreateCategory() {
       const res = await api.post<Category>('/categories', data);
       return res.data;
     },
-    onSuccess: (_, variables) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ['categories', variables.type],
+        queryKey: ['categories'],
       });
     },
   });

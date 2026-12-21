@@ -15,21 +15,17 @@ import type { BottomSheetBackdropProps } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Text } from './Text';
 import { Button } from './Button';
-
-const PRESET_COLORS = [
-  { hex: '#3B82F6', label: 'Azul' },
-  { hex: '#10B981', label: 'Verde' },
-  { hex: '#F59E0B', label: 'Âmbar' },
-  { hex: '#EF4444', label: 'Vermelho' },
-  { hex: '#8B5CF6', label: 'Roxo' },
-  { hex: '#EC4899', label: 'Rosa' },
-  { hex: '#06B6D4', label: 'Ciano' },
-  { hex: '#84CC16', label: 'Lima' },
-];
+import {
+  ENTITY_COLOR_OPTIONS,
+  ENTITY_COLOR_PALETTE,
+  pickLeastUsedColor,
+} from '@lib/entity-colors';
 
 interface CreateColoredEntitySheetProps {
   visible: boolean;
   initialName?: string;
+  usedColors?: readonly (string | null | undefined)[];
+  isUsedColorsReady?: boolean;
   snapPoint?: string;
   icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
   title: string;
@@ -45,6 +41,8 @@ interface CreateColoredEntitySheetProps {
 export function CreateColoredEntitySheet({
   visible,
   initialName = '',
+  usedColors = [],
+  isUsedColorsReady = true,
   snapPoint = '55%',
   icon,
   title,
@@ -59,19 +57,44 @@ export function CreateColoredEntitySheet({
   const sheetRef = useRef<BottomSheetModal>(null);
   const snapPoints = useMemo(() => [snapPoint], [snapPoint]);
   const [name, setName] = useState(initialName);
-  const [selectedColor, setSelectedColor] = useState(PRESET_COLORS[0].hex);
+  const [selectedColor, setSelectedColor] = useState<string>(
+    ENTITY_COLOR_PALETTE[0]
+  );
   const [nameError, setNameError] = useState('');
+  const prevVisibleRef = useRef(false);
+  const hasUserSelectedColorRef = useRef(false);
+  const hasAppliedReadyColorsRef = useRef(false);
 
   useEffect(() => {
-    if (visible) {
-      setName(initialName);
-      setSelectedColor(PRESET_COLORS[0].hex);
-      setNameError('');
-      sheetRef.current?.present();
-    } else {
+    const justOpened = !prevVisibleRef.current && visible;
+    prevVisibleRef.current = visible;
+
+    if (!visible) {
+      hasUserSelectedColorRef.current = false;
+      hasAppliedReadyColorsRef.current = false;
       sheetRef.current?.dismiss();
+      return;
     }
-  }, [visible, initialName]);
+
+    if (justOpened) {
+      setName(initialName);
+      setNameError('');
+      hasUserSelectedColorRef.current = false;
+      hasAppliedReadyColorsRef.current = isUsedColorsReady;
+      setSelectedColor(pickLeastUsedColor(usedColors, ENTITY_COLOR_PALETTE));
+      sheetRef.current?.present();
+      return;
+    }
+
+    if (
+      isUsedColorsReady &&
+      !hasAppliedReadyColorsRef.current &&
+      !hasUserSelectedColorRef.current
+    ) {
+      hasAppliedReadyColorsRef.current = true;
+      setSelectedColor(pickLeastUsedColor(usedColors, ENTITY_COLOR_PALETTE));
+    }
+  }, [visible, initialName, isUsedColorsReady, usedColors]);
 
   const renderBackdrop = useCallback(
     (props: BottomSheetBackdropProps) => (
@@ -186,10 +209,15 @@ export function CreateColoredEntitySheet({
           Cor
         </Text>
         <View className="flex-row flex-wrap gap-3 mb-6">
-          {PRESET_COLORS.map(({ hex }) => (
+          {ENTITY_COLOR_OPTIONS.map(({ hex, label }) => (
             <TouchableOpacity
               key={hex}
-              onPress={() => setSelectedColor(hex)}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              onPress={() => {
+                hasUserSelectedColorRef.current = true;
+                setSelectedColor(hex);
+              }}
               activeOpacity={0.8}
               style={{
                 width: 36,

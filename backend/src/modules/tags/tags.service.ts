@@ -7,6 +7,7 @@ import {
 } from '../../infrastructure/database';
 import { CreateTagDto, UpdateTagDto } from './dto/tag.dto';
 import { BaseEntityService } from '../shared/base-entity.service';
+import { pickLeastUsedColor } from '../../shared/utils/entity-colors';
 
 @Injectable()
 export class TagsService extends BaseEntityService<
@@ -20,6 +21,22 @@ export class TagsService extends BaseEntityService<
     private readonly receivablesRepository: ReceivablesRepository
   ) {
     super(tagsRepository, 'Tag');
+  }
+
+  async create(organizationId: string, createDto: CreateTagDto): Promise<Tag> {
+    if (createDto.color?.trim()) {
+      return super.create(organizationId, createDto);
+    }
+
+    const existingTags = await this.tagsRepository.findAll(organizationId);
+    const suggestedColor = pickLeastUsedColor(
+      existingTags.map(tag => tag.color)
+    );
+
+    return super.create(organizationId, {
+      ...createDto,
+      color: suggestedColor,
+    });
   }
 
   async findAll(organizationId: string) {
