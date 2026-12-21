@@ -13,13 +13,14 @@ import {
   Alert,
   Stack,
   Chip,
-  Paper,
+  ButtonBase,
   Box,
   FormHelperText,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import PaymentIcon from '@mui/icons-material/Payment';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import ScheduleIcon from '@mui/icons-material/Schedule';
 import {
   Controller,
   Control,
@@ -107,6 +108,12 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
       installmentLabel: 'Selecione as parcelas a pagar',
       totalLabel: 'Valor total do pagamento',
       dateLabel: 'Data do pagamento',
+      methodLabel: 'Método de Pagamento',
+      notesPlaceholder: 'Informações adicionais sobre o pagamento...',
+      futureDateError: 'Data do pagamento não pode ser futura',
+      afterStatusLabel: 'Status após o pagamento:',
+      emptyInfo:
+        'Selecione as parcelas que deseja pagar agora. Você só pode pagar parcelas completas (não é permitido pagamento parcial durante a criação).',
       successMessage: 'parcelas ficarão pagas',
       pendingMessage: 'parcelas permanecerão pendentes',
     },
@@ -115,6 +122,12 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
       installmentLabel: 'Selecione as parcelas a receber',
       totalLabel: 'Valor total do recebimento',
       dateLabel: 'Data do recebimento',
+      methodLabel: 'Método de Recebimento',
+      notesPlaceholder: 'Informações adicionais sobre o recebimento...',
+      futureDateError: 'Data do recebimento não pode ser futura',
+      afterStatusLabel: 'Status após o recebimento:',
+      emptyInfo:
+        'Selecione as parcelas que deseja receber agora. Você só pode receber parcelas completas (não é permitido recebimento parcial durante a criação).',
       successMessage: 'parcelas ficarão recebidas',
       pendingMessage: 'parcelas permanecerão pendentes',
     },
@@ -215,7 +228,10 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
                         control={control}
                         defaultValue={[]}
                         render={({ field }) => (
-                          <Paper
+                          <ButtonBase
+                            role="checkbox"
+                            aria-checked={isSelected}
+                            aria-label={`Parcela ${preview.number} de ${installmentPreview.length}, ${formatCurrency(preview.amount)}`}
                             onClick={() =>
                               field.onChange(
                                 toggleInstallment(
@@ -225,7 +241,9 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
                               )
                             }
                             sx={{
+                              width: '100%',
                               p: 1.5,
+                              borderRadius: 1,
                               cursor: 'pointer',
                               border: 2,
                               borderColor: isSelected
@@ -234,14 +252,18 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
                               bgcolor: isSelected
                                 ? 'primary.lighter'
                                 : 'background.paper',
-                              transition: 'all 0.2s',
+                              transition:
+                                'border-color 0.2s, background-color 0.2s',
                               '&:hover': {
                                 borderColor: 'primary.main',
                                 bgcolor: isSelected
                                   ? 'primary.lighter'
                                   : 'action.hover',
-                                transform: 'translateY(-2px)',
-                                boxShadow: 2,
+                              },
+                              '&.Mui-focusVisible': {
+                                outline: '2px solid',
+                                outlineColor: 'primary.main',
+                                outlineOffset: 2,
                               },
                             }}
                           >
@@ -258,7 +280,11 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
                                   />
                                 )}
                                 <Chip
-                                  label={`${preview.number}/${installmentPreview.length}`}
+                                  label={
+                                    installmentPreview.length === 1
+                                      ? 'Única'
+                                      : `${preview.number}/${installmentPreview.length}`
+                                  }
                                   size="small"
                                   color={isSelected ? 'primary' : 'default'}
                                 />
@@ -266,11 +292,12 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
                               <Typography
                                 variant="body2"
                                 fontWeight={isSelected ? 600 : 400}
+                                sx={{ fontVariantNumeric: 'tabular-nums' }}
                               >
                                 {formatCurrency(preview.amount)}
                               </Typography>
                             </Stack>
-                          </Paper>
+                          </ButtonBase>
                         )}
                       />
                     </Grid>
@@ -305,8 +332,7 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
                     }
                     helperText={
                       errors?.payment?.paymentDate?.message ||
-                      (!isValidPaymentDate &&
-                        'Data do pagamento não pode ser futura')
+                      (!isValidPaymentDate && currentLabels.futureDateError)
                     }
                     InputLabelProps={{
                       shrink: true,
@@ -337,12 +363,12 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
                     disabled={paymentFieldsDisabled}
                   >
                     <InputLabel>
-                      Método de Pagamento
+                      {currentLabels.methodLabel}
                       {selectedInstallmentNumbers.length === 0 && ' (opcional)'}
                     </InputLabel>
                     <Select
                       {...field}
-                      label={`Método de Pagamento${selectedInstallmentNumbers.length === 0 ? ' (opcional)' : ''}`}
+                      label={`${currentLabels.methodLabel}${selectedInstallmentNumbers.length === 0 ? ' (opcional)' : ''}`}
                       disabled={paymentFieldsDisabled}
                     >
                       {PAYMENT_METHODS.map(method => (
@@ -390,7 +416,7 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
                     label="Observações (opcional)"
                     multiline
                     rows={2}
-                    placeholder="Informações adicionais sobre o pagamento..."
+                    placeholder={currentLabels.notesPlaceholder}
                     disabled={paymentFieldsDisabled}
                   />
                 )}
@@ -411,24 +437,51 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
               }}
             >
               <Stack spacing={1}>
-                <Typography variant="subtitle2" fontWeight={600}>
+                <Typography
+                  variant="subtitle2"
+                  fontWeight={600}
+                  sx={{ fontVariantNumeric: 'tabular-nums' }}
+                >
                   {currentLabels.totalLabel}:{' '}
                   {formatCurrency(totalPaymentAmount)}
                 </Typography>
                 <Stack direction="row" spacing={3} flexWrap="wrap">
                   {paidCount > 0 && (
-                    <Typography variant="body2">
-                      ✅ {paidCount} {currentLabels.successMessage}
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 0.5,
+                      }}
+                    >
+                      <CheckCircleIcon
+                        fontSize="small"
+                        color="success"
+                        aria-hidden="true"
+                      />
+                      {paidCount} {currentLabels.successMessage}
                     </Typography>
                   )}
                   {pendingCount > 0 && (
-                    <Typography variant="body2">
-                      ⏳ {pendingCount} {currentLabels.pendingMessage}
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 0.5,
+                      }}
+                    >
+                      <ScheduleIcon
+                        fontSize="small"
+                        color="action"
+                        aria-hidden="true"
+                      />
+                      {pendingCount} {currentLabels.pendingMessage}
                     </Typography>
                   )}
                 </Stack>
 
-                {/* Mini grid de status visual */}
                 {installmentPreview.length <= 12 && (
                   <Box sx={{ mt: 1.5 }}>
                     <Typography
@@ -436,7 +489,7 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
                       color="text.secondary"
                       gutterBottom
                     >
-                      Status após o pagamento:
+                      {currentLabels.afterStatusLabel}
                     </Typography>
                     <Grid container spacing={0.5} sx={{ mt: 0.5 }}>
                       {installmentPreview.map(preview => {
@@ -465,11 +518,7 @@ export const InlinePaymentForm = <TFieldValues extends FieldValues = any>({
           )}
 
           {selectedInstallmentNumbers.length === 0 && !expanded && (
-            <Alert severity="info">
-              Selecione as parcelas que deseja pagar agora. Você só pode pagar
-              parcelas completas (não é permitido pagamento parcial durante a
-              criação).
-            </Alert>
+            <Alert severity="info">{currentLabels.emptyInfo}</Alert>
           )}
         </Stack>
       </AccordionDetails>

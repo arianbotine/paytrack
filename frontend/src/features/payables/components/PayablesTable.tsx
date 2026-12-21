@@ -25,14 +25,22 @@ interface PayablesTableProps {
     payable: Payable,
     installment: PayableInstallment,
     newAmount: number
-  ) => void;
+  ) => Promise<unknown> | void;
   onUpdateInstallmentDueDate?: (
     payable: Payable,
     installment: PayableInstallment,
     newDueDate: string
-  ) => void;
+  ) => Promise<unknown> | void;
   focusedAccountId?: string | null;
   focusedInstallmentId?: string | null;
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  canRegisterPayment?: boolean;
+  canManageInstallments?: boolean;
+  hasActiveFilters?: boolean;
+  onClearFilters?: () => void;
+  onCreateAccount?: () => void;
 }
 
 export const PayablesTable: React.FC<PayablesTableProps> = ({

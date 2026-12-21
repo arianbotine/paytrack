@@ -20,12 +20,12 @@ interface ReceivablesTableProps {
     receivable: Receivable,
     installment: ReceivableInstallment,
     newAmount: number
-  ) => void;
+  ) => Promise<unknown> | void;
   onUpdateInstallmentDueDate?: (
     receivable: Receivable,
     installment: ReceivableInstallment,
     newDueDate: string
-  ) => void;
+  ) => Promise<unknown> | void;
   onEditInstallment?: (
     receivable: Receivable,
     installment: ReceivableInstallment
@@ -33,6 +33,14 @@ interface ReceivablesTableProps {
   onAppendInstallments?: (receivable: Receivable) => void;
   focusedAccountId?: string | null;
   focusedInstallmentId?: string | null;
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  canRegisterPayment?: boolean;
+  canManageInstallments?: boolean;
+  hasActiveFilters?: boolean;
+  onClearFilters?: () => void;
+  onCreateAccount?: () => void;
 }
 
 export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({

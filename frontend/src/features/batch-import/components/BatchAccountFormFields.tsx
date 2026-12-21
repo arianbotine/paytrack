@@ -115,7 +115,7 @@ export const BatchAccountFormFields: React.FC<BatchAccountFormFieldsProps> = ({
   const theme = useTheme();
   const entityId =
     accountType === 'payable' ? account.vendorId : account.customerId;
-  const latestEntityLabel = accountType === 'payable' ? 'credor' : 'devedor';
+  const latestEntityLabel = accountType === 'payable' ? 'fornecedor' : 'cliente';
   const categoryStatusMessage = isFetchingLatestEntityAccount
     ? 'Buscando a categoria mais recente...'
     : categoryAutoApplied

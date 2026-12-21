@@ -10,13 +10,13 @@ test.describe('Cadastros Base (Full-Stack)', () => {
 
     await masterData.gotoVendors();
     await masterData.createSimpleEntity(
-      /Novo Credor|Novo Fornecedor|Adicionar/i,
+      /Novo Fornecedor|Adicionar/i,
       `Fornecedor UI ${suffix}`
     );
 
     await masterData.gotoCustomers();
     await masterData.createSimpleEntity(
-      /Novo Devedor|Novo Cliente|Adicionar/i,
+      /Novo Cliente|Adicionar/i,
       `Cliente UI ${suffix}`
     );
 

@@ -30,8 +30,8 @@ export function useBatchAccountValidation(accountType: AccountType): {
           if (!value) {
             errors[field] =
               accountType === 'payable'
-                ? 'Credor é obrigatório'
-                : 'Devedor é obrigatório';
+                ? 'Fornecedor é obrigatório'
+                : 'Cliente é obrigatório';
           } else {
             delete errors[field];
           }

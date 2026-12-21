@@ -316,12 +316,23 @@ export const PaymentHistoryTimeline = ({
                         flexWrap="wrap"
                         useFlexGap
                       >
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          {item.allocations.length > 0 &&
-                            item.allocations[0].installmentNumber && (
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          alignItems="center"
+                          flexWrap="wrap"
+                          useFlexGap
+                        >
+                          {item.allocations
+                            .filter(allocation => allocation.installmentNumber)
+                            .map((allocation, allocIndex) => (
                               <Chip
+                                key={
+                                  allocation.id ??
+                                  `${allocation.installmentNumber}-${allocIndex}`
+                                }
                                 icon={<ReceiptIcon sx={{ fontSize: 15 }} />}
-                                label={`Parcela ${item.allocations[0].installmentNumber}`}
+                                label={`Parcela ${allocation.installmentNumber}`}
                                 size="small"
                                 variant="outlined"
                                 color="primary"
@@ -331,7 +342,7 @@ export const PaymentHistoryTimeline = ({
                                   height: 24,
                                 }}
                               />
-                            )}
+                            ))}
                           <Chip
                             label={
                               paymentMethodLabels[item.paymentMethod] ||

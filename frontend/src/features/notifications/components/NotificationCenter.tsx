@@ -578,7 +578,7 @@ export function NotificationCenter() {
               <TextField
                 size="small"
                 fullWidth
-                placeholder="Buscar credor, devedor, categoria ou tag..."
+                placeholder="Buscar fornecedor, cliente, categoria ou tag..."
                 value={searchQuery}
                 onChange={event => setSearchQuery(event.target.value)}
                 inputProps={{

@@ -47,7 +47,7 @@ export interface MobileInstallmentCardProps {
   accountType: 'payable' | 'receivable';
   installment: MobileInstallmentData;
   totalInstallments: number;
-  onPayment: () => void;
+  onPayment?: () => void;
   onEdit?: () => void;
   onViewPayments?: () => void;
   onDelete?: () => void;
@@ -102,9 +102,11 @@ export const MobileInstallmentCard: React.FC<MobileInstallmentCardProps> = ({
   const hasMetadata =
     visibleTags.length > 0 || lineItemsCount > 0 || Boolean(installment.notes);
 
+  const showPaymentAsPrimary = !isPaid && Boolean(onPayment);
   const showHistoryAsPrimary =
-    isPaid && Boolean(onViewPayments) && hasSettledAmount;
-  const showEditAsPrimary = isPaid && !showHistoryAsPrimary && Boolean(onEdit);
+    !showPaymentAsPrimary && Boolean(onViewPayments) && hasSettledAmount;
+  const showEditAsPrimary =
+    !showPaymentAsPrimary && !showHistoryAsPrimary && Boolean(onEdit);
 
   const showEditInMenu = Boolean(onEdit) && !showEditAsPrimary;
   const showHistoryInMenu =
@@ -114,7 +116,8 @@ export const MobileInstallmentCard: React.FC<MobileInstallmentCardProps> = ({
     installment.status === 'PENDING' &&
     totalInstallments > 1;
   const hasMenuItems = showEditInMenu || showHistoryInMenu || showDeleteInMenu;
-  const hasPrimaryAction = !isPaid || showHistoryAsPrimary || showEditAsPrimary;
+  const hasPrimaryAction =
+    showPaymentAsPrimary || showHistoryAsPrimary || showEditAsPrimary;
 
   const settledLabel = accountType === 'receivable' ? 'Recebido' : 'Pago';
   const primaryActionLabel = getPrimaryActionLabel(
@@ -185,6 +188,7 @@ export const MobileInstallmentCard: React.FC<MobileInstallmentCardProps> = ({
           sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
         >
           Venc. {formatLocalDate(installment.dueDate)}
+          {isOverdueOpen ? ' • Vencido' : ''}
         </Typography>
       </Box>
 
@@ -310,7 +314,7 @@ export const MobileInstallmentCard: React.FC<MobileInstallmentCardProps> = ({
             gap: 1,
           }}
         >
-          {!isPaid && (
+          {showPaymentAsPrimary && onPayment && (
             <Button
               fullWidth
               variant="contained"

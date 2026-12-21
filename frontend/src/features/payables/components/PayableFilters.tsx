@@ -21,8 +21,8 @@ export const PayableFilters: React.FC<PayableFiltersProps> = ({
   <AccountFilters
     {...rest}
     statusOptions={statusOptions}
-    entityLabel="Credor"
-    entityPlaceholder="Selecione um credor"
+    entityLabel="Fornecedor"
+    entityPlaceholder="Selecione um fornecedor"
     entityFilter={vendorFilter}
     onEntityChange={onVendorChange}
     entities={vendors}

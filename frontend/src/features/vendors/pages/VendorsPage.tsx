@@ -143,9 +143,9 @@ export function VendorsPage() {
   return (
     <Box>
       <PageHeader
-        title="Credores"
-        subtitle="Gerencie os credores para vincular às contas a pagar"
-        action={{ label: 'Novo Credor', onClick: () => handleOpenForm() }}
+        title="Fornecedores"
+        subtitle="Gerencie os fornecedores para vincular às contas a pagar"
+        action={{ label: 'Novo Fornecedor', onClick: () => handleOpenForm() }}
       />
 
       <Card>
@@ -165,7 +165,7 @@ export function VendorsPage() {
               {vendors?.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={6}>
-                    <Alert severity="info">Nenhum credor cadastrado</Alert>
+                    <Alert severity="info">Nenhum fornecedor cadastrado</Alert>
                   </TableCell>
                 </TableRow>
               )}
@@ -212,7 +212,7 @@ export function VendorsPage() {
       <Dialog open={openForm} onClose={handleCloseForm} maxWidth="sm" fullWidth>
         <form onSubmit={handleSubmit(onSubmit)}>
           <DialogTitle>
-            {editingVendor ? 'Editar Credor' : 'Novo Credor'}
+            {editingVendor ? 'Editar Fornecedor' : 'Novo Fornecedor'}
           </DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
@@ -273,8 +273,8 @@ export function VendorsPage() {
       {/* Delete Confirmation */}
       <ConfirmDialog
         open={!!deleteId}
-        title="Excluir Credor"
-        message="Tem certeza que deseja excluir este credor? Se houver contas vinculadas, ele será inativado."
+        title="Excluir Fornecedor"
+        message="Tem certeza que deseja excluir este fornecedor? Se houver contas vinculadas, ele será inativado."
         onConfirm={() => deleteId && deleteMutation.mutate(deleteId)}
         onCancel={() => setDeleteId(null)}
         isLoading={deleteMutation.isPending}

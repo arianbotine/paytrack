@@ -114,10 +114,10 @@ const batchAccountBaseSchema = z.object({
 const payableAccountSchema = batchAccountBaseSchema.extend({
   vendorId: z
     .string({
-      required_error: 'Selecione um credor para esta conta.',
-      invalid_type_error: 'Selecione um credor válido.',
+      required_error: 'Selecione um fornecedor para esta conta.',
+      invalid_type_error: 'Selecione um fornecedor válido.',
     })
-    .min(1, 'Selecione um credor para esta conta.'),
+    .min(1, 'Selecione um fornecedor para esta conta.'),
   customerId: z.undefined().optional(),
 });
 
@@ -125,17 +125,17 @@ const payableAccountSchema = batchAccountBaseSchema.extend({
 const receivableAccountSchema = batchAccountBaseSchema.extend({
   customerId: z
     .string({
-      required_error: 'Selecione um devedor para esta conta.',
-      invalid_type_error: 'Selecione um devedor válido.',
+      required_error: 'Selecione um cliente para esta conta.',
+      invalid_type_error: 'Selecione um cliente válido.',
     })
-    .min(1, 'Selecione um devedor para esta conta.'),
+    .min(1, 'Selecione um cliente para esta conta.'),
   vendorId: z.undefined().optional(),
 });
 
 const REQUIRED_FIELD_MESSAGES: Record<string, string> = {
   amount: 'Informe o valor total da conta.',
-  vendorId: 'Selecione um credor para esta conta.',
-  customerId: 'Selecione um devedor para esta conta.',
+  vendorId: 'Selecione um fornecedor para esta conta.',
+  customerId: 'Selecione um cliente para esta conta.',
   installmentCount: 'Informe o número de parcelas.',
   dueDates: 'Informe uma data de vencimento.',
   paymentDate: 'Informe a data do pagamento.',

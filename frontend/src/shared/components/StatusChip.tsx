@@ -30,19 +30,10 @@ export function StatusChip({
     color: 'default' as const,
   };
 
-  // Se estiver vencido e não estiver pago, mostrar como erro
   const effectiveColor =
     isOverdue && status !== 'PAID' ? 'error' : config.color;
 
   const label = type === 'receivable' ? config.labelReceivable : config.label;
-  const effectiveLabel = isOverdue && status !== 'PAID' ? 'Vencido' : label;
 
-  return (
-    <Chip
-      label={effectiveLabel}
-      color={effectiveColor}
-      size="small"
-      {...props}
-    />
-  );
+  return <Chip label={label} color={effectiveColor} size="small" {...props} />;
 }

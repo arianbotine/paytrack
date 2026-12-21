@@ -21,8 +21,8 @@ export const ReceivableFilters: React.FC<ReceivableFiltersProps> = ({
   <AccountFilters
     {...rest}
     statusOptions={statusOptions}
-    entityLabel="Devedor"
-    entityPlaceholder="Selecione um devedor"
+    entityLabel="Cliente"
+    entityPlaceholder="Selecione um cliente"
     entityFilter={customerFilter}
     onEntityChange={onCustomerChange}
     entities={customers}

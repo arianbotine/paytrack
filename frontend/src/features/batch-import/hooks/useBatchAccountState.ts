@@ -86,7 +86,7 @@ export function useBatchAccountState(
   );
 
   // Labels contextuais
-  const entityLabel = accountType === 'payable' ? 'Credor' : 'Devedor';
+  const entityLabel = accountType === 'payable' ? 'Fornecedor' : 'Cliente';
   const entityList = accountType === 'payable' ? vendors : customers;
 
   // Validação de conta completa

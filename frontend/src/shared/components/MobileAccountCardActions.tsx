@@ -23,9 +23,9 @@ export interface MobileAccountCardActionsProps {
   totalInstallments: number;
   nextOpenInstallmentNumber?: number | null;
   onPrimaryPayment?: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
   onViewPayments?: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }
 
 /**
@@ -57,11 +57,20 @@ export const MobileAccountCardActions: React.FC<
     accountStatus !== 'PAID' && Boolean(onPrimaryPayment);
   const showHistoryAsPrimary =
     !showPaymentAsPrimary && Boolean(onViewPayments) && settledAmount > 0;
-  const showEditAsPrimary = !showPaymentAsPrimary && !showHistoryAsPrimary;
+  const showEditAsPrimary =
+    !showPaymentAsPrimary && !showHistoryAsPrimary && Boolean(onEdit);
 
-  const showEditInMenu = !showEditAsPrimary;
+  const showEditInMenu = Boolean(onEdit) && !showEditAsPrimary;
   const showHistoryInMenu =
     Boolean(onViewPayments) && settledAmount > 0 && !showHistoryAsPrimary;
+  const showDeleteInMenu = Boolean(onDelete);
+  const hasMenuItems = showEditInMenu || showHistoryInMenu || showDeleteInMenu;
+  const hasPrimaryAction =
+    showPaymentAsPrimary || showHistoryAsPrimary || showEditAsPrimary;
+
+  if (!hasPrimaryAction && !hasMenuItems) {
+    return null;
+  }
 
   const primaryPaymentLabel =
     totalInstallments > 1 && nextOpenInstallmentNumber
@@ -104,7 +113,7 @@ export const MobileAccountCardActions: React.FC<
         </Button>
       )}
 
-      {showEditAsPrimary && (
+      {showEditAsPrimary && onEdit && (
         <Button
           fullWidth
           variant="outlined"
@@ -117,77 +126,85 @@ export const MobileAccountCardActions: React.FC<
         </Button>
       )}
 
-      <IconButton
-        aria-label={`Mais ações de ${entityName}`}
-        aria-controls={menuOpen ? menuId : undefined}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen ? 'true' : undefined}
-        onClick={handleOpenMenu}
-        sx={{
-          minWidth: 44,
-          minHeight: 44,
-          border: 1,
-          borderColor: 'divider',
-          borderRadius: 1.5,
-          flexShrink: 0,
-        }}
-      >
-        <MoreVertIcon fontSize="small" />
-      </IconButton>
-
-      <Menu
-        id={menuId}
-        anchorEl={menuAnchorEl}
-        open={menuOpen}
-        onClose={handleCloseMenu}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-      >
-        {showEditInMenu && (
-          <MenuItem
-            sx={{ minHeight: 44 }}
-            onClick={() => {
-              handleCloseMenu();
-              onEdit();
+      {hasMenuItems && (
+        <>
+          <IconButton
+            aria-label={`Mais ações de ${entityName}`}
+            aria-controls={menuOpen ? menuId : undefined}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen ? 'true' : undefined}
+            onClick={handleOpenMenu}
+            sx={{
+              minWidth: 44,
+              minHeight: 44,
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: 1.5,
+              flexShrink: 0,
             }}
           >
-            <ListItemIcon>
-              <EditIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText>Editar conta</ListItemText>
-          </MenuItem>
-        )}
+            <MoreVertIcon fontSize="small" />
+          </IconButton>
 
-        {showHistoryInMenu && onViewPayments && (
-          <MenuItem
-            sx={{ minHeight: 44 }}
-            onClick={() => {
-              handleCloseMenu();
-              onViewPayments();
-            }}
+          <Menu
+            id={menuId}
+            anchorEl={menuAnchorEl}
+            open={menuOpen}
+            onClose={handleCloseMenu}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'right' }}
           >
-            <ListItemIcon>
-              <HistoryIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText>Ver histórico</ListItemText>
-          </MenuItem>
-        )}
+            {showEditInMenu && onEdit && (
+              <MenuItem
+                sx={{ minHeight: 44 }}
+                onClick={() => {
+                  handleCloseMenu();
+                  onEdit();
+                }}
+              >
+                <ListItemIcon>
+                  <EditIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText>Editar conta</ListItemText>
+              </MenuItem>
+            )}
 
-        {(showEditInMenu || showHistoryInMenu) && <Divider />}
+            {showHistoryInMenu && onViewPayments && (
+              <MenuItem
+                sx={{ minHeight: 44 }}
+                onClick={() => {
+                  handleCloseMenu();
+                  onViewPayments();
+                }}
+              >
+                <ListItemIcon>
+                  <HistoryIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText>Ver histórico</ListItemText>
+              </MenuItem>
+            )}
 
-        <MenuItem
-          sx={{ minHeight: 44, color: 'error.main' }}
-          onClick={() => {
-            handleCloseMenu();
-            onDelete();
-          }}
-        >
-          <ListItemIcon sx={{ color: 'inherit' }}>
-            <DeleteIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText>Excluir conta</ListItemText>
-        </MenuItem>
-      </Menu>
+            {showDeleteInMenu && (showEditInMenu || showHistoryInMenu) && (
+              <Divider />
+            )}
+
+            {showDeleteInMenu && onDelete && (
+              <MenuItem
+                sx={{ minHeight: 44, color: 'error.main' }}
+                onClick={() => {
+                  handleCloseMenu();
+                  onDelete();
+                }}
+              >
+                <ListItemIcon sx={{ color: 'inherit' }}>
+                  <DeleteIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText>Excluir conta</ListItemText>
+              </MenuItem>
+            )}
+          </Menu>
+        </>
+      )}
     </CardActions>
   );
 };

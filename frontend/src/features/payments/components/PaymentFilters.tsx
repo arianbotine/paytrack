@@ -322,7 +322,7 @@ export const PaymentFilters: React.FC<PaymentFiltersProps> = ({
   if (vendorFilter) {
     activeChips.push({
       id: `vendor-${vendorFilter}`,
-      label: `Credor: ${selectedVendor?.name ?? vendorFilter}`,
+      label: `Fornecedor: ${selectedVendor?.name ?? vendorFilter}`,
       color: 'primary',
       onDelete: () => onVendorChange(null),
     });
@@ -331,7 +331,7 @@ export const PaymentFilters: React.FC<PaymentFiltersProps> = ({
   if (customerFilter) {
     activeChips.push({
       id: `customer-${customerFilter}`,
-      label: `Devedor: ${selectedCustomer?.name ?? customerFilter}`,
+      label: `Cliente: ${selectedCustomer?.name ?? customerFilter}`,
       color: 'primary',
       onDelete: () => onCustomerChange(null),
     });
@@ -366,7 +366,7 @@ export const PaymentFilters: React.FC<PaymentFiltersProps> = ({
             fullWidth
             value={searchDraft}
             onChange={event => setSearchDraft(event.target.value)}
-            placeholder="Buscar por referência, observação, credor ou devedor"
+            placeholder="Buscar por referência, observação, fornecedor ou cliente"
             aria-label="Buscar movimentações"
             InputProps={{
               startAdornment: (
@@ -562,12 +562,12 @@ export const PaymentFilters: React.FC<PaymentFiltersProps> = ({
         {normalizedType !== 'receivable' && (
           <Grid item xs={12} md={6}>
             <FilterEntityField
-              label="Credor"
-              placeholder="Selecione um credor"
+              label="Fornecedor"
+              placeholder="Selecione um fornecedor"
               options={vendors}
               value={vendorFilter}
               onChange={onVendorChange}
-              noOptionsText="Nenhum credor encontrado"
+              noOptionsText="Nenhum fornecedor encontrado"
             />
           </Grid>
         )}
@@ -575,12 +575,12 @@ export const PaymentFilters: React.FC<PaymentFiltersProps> = ({
         {normalizedType !== 'payable' && (
           <Grid item xs={12} md={6}>
             <FilterEntityField
-              label="Devedor"
-              placeholder="Selecione um devedor"
+              label="Cliente"
+              placeholder="Selecione um cliente"
               options={customers}
               value={customerFilter}
               onChange={onCustomerChange}
-              noOptionsText="Nenhum devedor encontrado"
+              noOptionsText="Nenhum cliente encontrado"
             />
           </Grid>
         )}

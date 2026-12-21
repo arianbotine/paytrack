@@ -14,7 +14,6 @@ import {
   Alert,
   IconButton,
   Tooltip,
-  Divider,
   Paper,
   Stack,
   CircularProgress,
@@ -378,707 +377,739 @@ export const EditInstallmentDialog: React.FC<EditInstallmentDialogProps> = ({
         maxWidth="md"
         onSubmit={handleFormSubmit}
         onClose={onClose}
-      >
-        <Grid item xs={12}>
-          <Divider sx={{ my: 1 }} />
-        </Grid>
-
-        {pendingAddAlert && (
-          <Grid item xs={12}>
-            <Alert severity="warning" onClose={() => setPendingAddAlert(null)}>
-              {pendingAddAlert}
-            </Alert>
-          </Grid>
-        )}
-
-        <Grid item xs={12}>
-          <Typography variant="subtitle1" fontWeight={600}>
-            Itens detalhados da parcela
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Os itens são opcionais e servem para detalhamento. Eles não alteram
-            automaticamente o valor da parcela.
-          </Typography>
-        </Grid>
-
-        <Grid item xs={12}>
-          {/* Budget Summary Bar */}
-          {(() => {
-            const usageRatio =
-              summary.installmentAmount > 0
-                ? summary.itemsTotal / summary.installmentAmount
-                : 0;
-            const isOver = summary.remainingAmountForItems < 0;
-            const isNear = usageRatio >= 0.85 && !isOver;
-            const barColor = isOver ? 'error' : isNear ? 'warning' : 'success';
-
-            return (
-              <Paper
-                variant="outlined"
-                sx={{
-                  p: 1.5,
-                  borderColor: isOver
-                    ? 'error.main'
-                    : isNear
-                      ? 'warning.main'
-                      : 'divider',
-                  borderRadius: 2,
-                  bgcolor: isOver
-                    ? 'error.50'
-                    : isNear
-                      ? 'warning.50'
-                      : 'background.paper',
-                }}
-              >
-                <Box
-                  sx={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    mb: 0.75,
-                    flexWrap: 'wrap',
-                    gap: 1,
-                  }}
-                >
-                  <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-                    <Box>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        display="block"
-                      >
-                        Parcela
-                      </Typography>
-                      <Typography variant="body2" fontWeight={600}>
-                        {formatCurrency(summary.installmentAmount)}
-                      </Typography>
-                    </Box>
-                    <Box>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        display="block"
-                      >
-                        Itens
-                      </Typography>
-                      <Typography
-                        variant="body2"
-                        fontWeight={600}
-                        color={isOver ? 'error.main' : 'text.primary'}
-                      >
-                        {formatCurrency(summary.itemsTotal)}
-                      </Typography>
-                    </Box>
-                    <Box>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        display="block"
-                      >
-                        Disponível
-                      </Typography>
-                      <Typography
-                        variant="body2"
-                        fontWeight={600}
-                        color={
-                          isOver
-                            ? 'error.main'
-                            : isNear
-                              ? 'warning.main'
-                              : 'success.main'
-                        }
-                      >
-                        {formatCurrency(summary.remainingAmountForItems)}
-                      </Typography>
-                    </Box>
-                  </Box>
-                  <Typography
-                    variant="caption"
-                    color={
-                      isOver
-                        ? 'error.main'
-                        : isNear
-                          ? 'warning.main'
-                          : 'text.secondary'
-                    }
-                    fontWeight={500}
+        secondaryTab={{
+          label:
+            installmentItems.length > 0
+              ? `Itens Detalhados (${installmentItems.length})`
+              : 'Itens Detalhados',
+          content: (
+            <>
+              {pendingAddAlert && (
+                <Grid item xs={12}>
+                  <Alert
+                    severity="warning"
+                    onClose={() => setPendingAddAlert(null)}
                   >
-                    {Math.min(Math.round(usageRatio * 100), 100)}% utilizado
-                  </Typography>
-                </Box>
-                <LinearProgress
-                  variant="determinate"
-                  value={Math.min(usageRatio * 100, 100)}
-                  color={barColor}
-                  sx={{ borderRadius: 1, height: 6 }}
-                />
-              </Paper>
-            );
-          })()}
-        </Grid>
-
-        <Grid item xs={12}>
-          {isLoadingItems ? (
-            <Box
-              sx={{
-                py: 3,
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                gap: 1,
-              }}
-            >
-              <CircularProgress size={18} />
-              <Typography variant="body2" color="text.secondary">
-                Carregando itens...
-              </Typography>
-            </Box>
-          ) : (
-            <Stack spacing={1}>
-              {installmentItems.length === 0 && !showAddForm && (
-                <Fade in>
-                  <Box
-                    sx={{
-                      py: 3,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: 1,
-                      color: 'text.secondary',
-                    }}
-                  >
-                    <LabelIcon sx={{ fontSize: 36, opacity: 0.3 }} />
-                    <Typography variant="body2" color="text.secondary">
-                      Nenhum item detalhado cadastrado para esta parcela.
-                    </Typography>
-                    <Button
-                      size="small"
-                      startIcon={<AddIcon />}
-                      variant="outlined"
-                      onClick={() => setShowAddForm(true)}
-                      disabled={isMutatingItems}
-                    >
-                      Adicionar primeiro item
-                    </Button>
-                  </Box>
-                </Fade>
+                    {pendingAddAlert}
+                  </Alert>
+                </Grid>
               )}
 
-              {installmentItems.map(item => {
-                const isEditing = editingItemId === item.id;
-                const isDeleting = deleteConfirmId === item.id;
-                return (
-                  <Fade in key={item.id}>
+              <Grid item xs={12}>
+                <Typography variant="subtitle1" fontWeight={600}>
+                  Itens detalhados da parcela
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Os itens são opcionais e servem para detalhamento. Eles não
+                  alteram automaticamente o valor da parcela.
+                </Typography>
+              </Grid>
+
+              <Grid item xs={12}>
+                {/* Budget Summary Bar */}
+                {(() => {
+                  const usageRatio =
+                    summary.installmentAmount > 0
+                      ? summary.itemsTotal / summary.installmentAmount
+                      : 0;
+                  const isOver = summary.remainingAmountForItems < 0;
+                  const isNear = usageRatio >= 0.85 && !isOver;
+                  const barColor = isOver
+                    ? 'error'
+                    : isNear
+                      ? 'warning'
+                      : 'success';
+
+                  return (
                     <Paper
                       variant="outlined"
                       sx={{
                         p: 1.5,
-                        borderColor: isEditing
-                          ? 'primary.main'
-                          : isDeleting
-                            ? 'error.main'
+                        borderColor: isOver
+                          ? 'error.main'
+                          : isNear
+                            ? 'warning.main'
                             : 'divider',
                         borderRadius: 2,
-                        transition: 'border-color 0.2s',
-                        opacity: isMutatingItems && !isEditing ? 0.6 : 1,
+                        bgcolor: isOver
+                          ? 'error.50'
+                          : isNear
+                            ? 'warning.50'
+                            : 'background.paper',
                       }}
                     >
-                      {isEditing ? (
-                        <>
-                          {item.splitTotal != null && item.splitTotal > 1 && (
-                            <Typography
-                              variant="caption"
-                              color="warning.dark"
-                              sx={{ display: 'block', mb: 1 }}
-                            >
-                              Item parcelado ({item.splitIndex}/
-                              {item.splitTotal}) — alterações serão aplicadas em
-                              todas as {item.splitTotal} parcelas do grupo.
-                            </Typography>
-                          )}
-                          <Grid container spacing={1.5} alignItems="flex-start">
-                            <Grid item xs={12} sm={4}>
-                              <TextField
-                                value={editingItemDescription}
-                                onChange={e =>
-                                  setEditingItemDescription(e.target.value)
-                                }
-                                label="Descrição"
-                                fullWidth
-                                size="small"
-                                autoFocus
-                                disabled={isMutatingItems}
-                              />
-                            </Grid>
-                            <Grid item xs={12} sm={2}>
-                              <CurrencyField
-                                label="Valor"
-                                value={editingItemAmount || 0}
-                                onChange={setEditingItemAmount}
-                                fullWidth
-                                size="small"
-                                disabled={isMutatingItems}
-                              />
-                            </Grid>
-                            <Grid item xs={12} sm={2}>
-                              <Autocomplete
-                                multiple
-                                options={tags}
-                                getOptionLabel={option => option.name}
-                                value={tags.filter(tag =>
-                                  editingItemTagIds.includes(tag.id)
-                                )}
-                                onChange={(_, newValue) => {
-                                  setEditingItemTagIds(
-                                    newValue.map(tag => tag.id)
-                                  );
-                                }}
-                                size="small"
-                                disabled={isMutatingItems}
-                                renderInput={params => (
-                                  <TextField
-                                    {...params}
-                                    label="Tags"
-                                    placeholder="Selecione"
-                                  />
-                                )}
-                              />
-                            </Grid>
-                            <Grid item xs={12} sm={2}>
-                              <Autocomplete
-                                options={categories}
-                                getOptionLabel={option => option.name}
-                                value={
-                                  categories.find(
-                                    c => c.id === editingItemCategoryId
-                                  ) ?? null
-                                }
-                                onChange={(_, newValue) => {
-                                  setEditingItemCategoryId(
-                                    newValue?.id ?? null
-                                  );
-                                }}
-                                size="small"
-                                disabled={isMutatingItems}
-                                renderInput={params => (
-                                  <TextField
-                                    {...params}
-                                    label="Categoria"
-                                    placeholder="Selecione"
-                                  />
-                                )}
-                              />
-                            </Grid>
-                            <Grid item xs={12} sm={2}>
-                              <Box
-                                sx={{
-                                  display: 'flex',
-                                  justifyContent: 'flex-end',
-                                  gap: 0.5,
-                                  mt: { xs: 0, sm: 0.5 },
-                                }}
-                              >
-                                <Tooltip title="Salvar" arrow>
-                                  <span>
-                                    <IconButton
-                                      color="success"
-                                      size="small"
-                                      onClick={handleSaveEditingItem}
-                                      disabled={isMutatingItems}
-                                    >
-                                      <CheckIcon fontSize="small" />
-                                    </IconButton>
-                                  </span>
-                                </Tooltip>
-                                <Tooltip title="Cancelar" arrow>
-                                  <span>
-                                    <IconButton
-                                      size="small"
-                                      onClick={handleCancelEditingItem}
-                                      disabled={isMutatingItems}
-                                    >
-                                      <CloseIcon fontSize="small" />
-                                    </IconButton>
-                                  </span>
-                                </Tooltip>
-                              </Box>
-                            </Grid>
-                          </Grid>
-                        </>
-                      ) : isDeleting ? (
-                        <Box
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 1,
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <Box>
-                            <Typography
-                              variant="body2"
-                              color="error.main"
-                              fontWeight={500}
-                            >
-                              Excluir "{item.description}"?
-                            </Typography>
-                            {item.splitTotal != null && item.splitTotal > 1 && (
-                              <Typography
-                                variant="caption"
-                                color="warning.dark"
-                              >
-                                Este é um item parcelado ({item.splitIndex}/
-                                {item.splitTotal}). Todas as {item.splitTotal}{' '}
-                                parcelas do grupo serão excluídas.
-                              </Typography>
-                            )}
-                          </Box>
-                          <Box sx={{ display: 'flex', gap: 1 }}>
-                            <Button
-                              size="small"
-                              color="error"
-                              variant="contained"
-                              onClick={handleConfirmDelete}
-                              disabled={isMutatingItems}
-                              startIcon={<DeleteIcon />}
-                            >
-                              Excluir
-                              {item.splitTotal != null && item.splitTotal > 1
-                                ? ' todas'
-                                : ''}
-                            </Button>
-                            <Button
-                              size="small"
-                              onClick={() => setDeleteConfirmId(null)}
-                              disabled={isMutatingItems}
-                            >
-                              Cancelar
-                            </Button>
-                          </Box>
-                        </Box>
-                      ) : (
-                        <Box
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 1,
-                          }}
-                        >
-                          <Box sx={{ flex: 1, minWidth: 0 }}>
-                            <Box
-                              sx={{
-                                display: 'flex',
-                                alignItems: 'baseline',
-                                gap: 1.5,
-                                flexWrap: 'wrap',
-                              }}
-                            >
-                              <Typography
-                                variant="body2"
-                                fontWeight={600}
-                                noWrap
-                                sx={{ maxWidth: 240 }}
-                              >
-                                {item.description}
-                              </Typography>
-                              <Typography
-                                variant="body2"
-                                color="primary.main"
-                                fontWeight={600}
-                                sx={{ whiteSpace: 'nowrap' }}
-                              >
-                                {formatCurrency(item.amount)}
-                              </Typography>
-                              {item.splitIndex != null &&
-                                item.splitTotal != null && (
-                                  <Chip
-                                    label={`${item.splitIndex}/${item.splitTotal}`}
-                                    size="small"
-                                    variant="outlined"
-                                    sx={{
-                                      height: 18,
-                                      fontSize: '0.68rem',
-                                      fontWeight: 700,
-                                      borderColor: 'warning.main',
-                                      color: 'warning.dark',
-                                      '& .MuiChip-label': { px: 0.75 },
-                                    }}
-                                  />
-                                )}
-                            </Box>
-                            {item.tags.length > 0 && (
-                              <Box
-                                sx={{
-                                  display: 'flex',
-                                  gap: 0.5,
-                                  flexWrap: 'wrap',
-                                  mt: 0.5,
-                                }}
-                              >
-                                {item.tags.map(tag => (
-                                  <Chip
-                                    key={tag.id}
-                                    label={tag.name}
-                                    size="small"
-                                    sx={{
-                                      bgcolor: tag.color || '#9e9e9e',
-                                      color: '#fff',
-                                      height: 20,
-                                      fontSize: '0.7rem',
-                                    }}
-                                  />
-                                ))}
-                              </Box>
-                            )}
-                            {item.category && (
-                              <Box sx={{ mt: 0.5 }}>
-                                <Chip
-                                  label={item.category.name}
-                                  size="small"
-                                  variant="outlined"
-                                  sx={{
-                                    borderColor:
-                                      item.category.color || '#9e9e9e',
-                                    color: item.category.color || '#9e9e9e',
-                                    height: 20,
-                                    fontSize: '0.7rem',
-                                  }}
-                                />
-                              </Box>
-                            )}
-                          </Box>
-                          <Box
-                            sx={{
-                              display: 'flex',
-                              gap: 0.5,
-                              flexShrink: 0,
-                            }}
-                          >
-                            <Tooltip title="Editar" arrow>
-                              <span>
-                                <IconButton
-                                  size="small"
-                                  onClick={() => handleStartEditingItem(item)}
-                                  disabled={isMutatingItems}
-                                >
-                                  <EditIcon fontSize="small" />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
-                            <Tooltip title="Excluir" arrow>
-                              <span>
-                                <IconButton
-                                  size="small"
-                                  color="error"
-                                  onClick={() => handleDeleteItem(item.id)}
-                                  disabled={isMutatingItems}
-                                >
-                                  <DeleteIcon fontSize="small" />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
-                          </Box>
-                        </Box>
-                      )}
-                    </Paper>
-                  </Fade>
-                );
-              })}
-
-              {/* Inline Add Form */}
-              <Collapse in={showAddForm}>
-                <Paper
-                  variant="outlined"
-                  sx={{
-                    p: 1.5,
-                    borderColor: 'primary.main',
-                    borderStyle: 'dashed',
-                    borderRadius: 2,
-                  }}
-                >
-                  <Grid container spacing={1.5} alignItems="flex-start">
-                    <Grid item xs={12} sm={4}>
-                      <TextField
-                        value={newItemDescription}
-                        onChange={e => setNewItemDescription(e.target.value)}
-                        label="Descrição"
-                        fullWidth
-                        size="small"
-                        autoFocus
-                        placeholder="Ex: Produto A"
-                        disabled={isMutatingItems || isSubmitting}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            void handleCreateItem();
-                          }
-                          if (e.key === 'Escape') {
-                            setShowAddForm(false);
-                          }
-                        }}
-                      />
-                    </Grid>
-                    <Grid item xs={6} sm={2}>
-                      <CurrencyField
-                        label="Valor"
-                        value={newItemAmount || 0}
-                        onChange={setNewItemAmount}
-                        fullWidth
-                        size="small"
-                        disabled={isMutatingItems || isSubmitting}
-                      />
-                    </Grid>
-                    <Grid item xs={6} sm={1}>
-                      <TextField
-                        label="Parcelas"
-                        type="number"
-                        value={newItemSplitCount}
-                        onChange={e => {
-                          const val = Number.parseInt(e.target.value, 10);
-                          setNewItemSplitCount(
-                            Number.isNaN(val) ? 1 : Math.max(1, val)
-                          );
-                          setSplitMissingAlert(null);
-                        }}
-                        inputProps={{ min: 1, step: 1 }}
-                        fullWidth
-                        size="small"
-                        disabled={isMutatingItems || isSubmitting}
-                      />
-                    </Grid>
-                    <Grid item xs={12} sm={2}>
-                      <Autocomplete
-                        multiple
-                        options={tags}
-                        getOptionLabel={option => option.name}
-                        value={tags.filter(tag =>
-                          newItemTagIds.includes(tag.id)
-                        )}
-                        onChange={(_, newValue) => {
-                          setNewItemTagIds(newValue.map(tag => tag.id));
-                        }}
-                        size="small"
-                        disabled={isMutatingItems || isSubmitting}
-                        renderInput={params => (
-                          <TextField
-                            {...params}
-                            label="Tags"
-                            placeholder="Selecione"
-                          />
-                        )}
-                      />
-                    </Grid>
-                    <Grid item xs={12} sm={2}>
-                      <Autocomplete
-                        options={categories}
-                        getOptionLabel={option => option.name}
-                        value={
-                          categories.find(c => c.id === newItemCategoryId) ??
-                          null
-                        }
-                        onChange={(_, newValue) => {
-                          setNewItemCategoryId(newValue?.id ?? null);
-                        }}
-                        size="small"
-                        disabled={isMutatingItems || isSubmitting}
-                        renderInput={params => (
-                          <TextField
-                            {...params}
-                            label="Categoria"
-                            placeholder="Selecione"
-                          />
-                        )}
-                      />
-                    </Grid>
-                    <Grid item xs={12} sm={2}>
                       <Box
                         sx={{
                           display: 'flex',
-                          justifyContent: 'flex-end',
-                          gap: 0.5,
-                          mt: { xs: 0, sm: 0.5 },
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          mb: 0.75,
+                          flexWrap: 'wrap',
+                          gap: 1,
                         }}
                       >
-                        <Tooltip title="Salvar item" arrow>
-                          <span>
-                            <IconButton
-                              color="primary"
-                              size="small"
-                              onClick={handleCreateItem}
-                              disabled={
-                                !canCreateItem ||
-                                isMutatingItems ||
-                                isSubmitting
+                        <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+                          <Box>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                            >
+                              Parcela
+                            </Typography>
+                            <Typography variant="body2" fontWeight={600}>
+                              {formatCurrency(summary.installmentAmount)}
+                            </Typography>
+                          </Box>
+                          <Box>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                            >
+                              Itens
+                            </Typography>
+                            <Typography
+                              variant="body2"
+                              fontWeight={600}
+                              color={isOver ? 'error.main' : 'text.primary'}
+                            >
+                              {formatCurrency(summary.itemsTotal)}
+                            </Typography>
+                          </Box>
+                          <Box>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                            >
+                              Disponível
+                            </Typography>
+                            <Typography
+                              variant="body2"
+                              fontWeight={600}
+                              color={
+                                isOver
+                                  ? 'error.main'
+                                  : isNear
+                                    ? 'warning.main'
+                                    : 'success.main'
                               }
                             >
-                              <CheckIcon fontSize="small" />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                        <Tooltip title="Cancelar" arrow>
-                          <span>
-                            <IconButton
-                              size="small"
-                              onClick={() => {
-                                setShowAddForm(false);
-                                setNewItemDescription('');
-                                setNewItemAmount(null);
-                                setNewItemTagIds([]);
-                                setNewItemCategoryId(null);
-                                setNewItemSplitCount(1);
-                                setSplitMissingAlert(null);
-                                setPendingAddAlert(null);
-                              }}
-                              disabled={isMutatingItems || isSubmitting}
-                            >
-                              <CloseIcon fontSize="small" />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
+                              {formatCurrency(summary.remainingAmountForItems)}
+                            </Typography>
+                          </Box>
+                        </Box>
+                        <Typography
+                          variant="caption"
+                          color={
+                            isOver
+                              ? 'error.main'
+                              : isNear
+                                ? 'warning.main'
+                                : 'text.secondary'
+                          }
+                          fontWeight={500}
+                        >
+                          {Math.min(Math.round(usageRatio * 100), 100)}%
+                          utilizado
+                        </Typography>
                       </Box>
-                    </Grid>
-                    {splitMissingAlert && (
-                      <Grid item xs={12}>
-                        <Alert
-                          severity="error"
-                          onClose={() => setSplitMissingAlert(null)}
-                        >
-                          {splitMissingAlert}
-                        </Alert>
-                      </Grid>
-                    )}
-                    {splitPaidAlert && (
-                      <Grid item xs={12}>
-                        <Alert
-                          severity="error"
-                          onClose={() => setSplitPaidAlert(null)}
-                        >
-                          {splitPaidAlert}
-                        </Alert>
-                      </Grid>
-                    )}
-                  </Grid>
-                </Paper>
-              </Collapse>
+                      <LinearProgress
+                        variant="determinate"
+                        value={Math.min(usageRatio * 100, 100)}
+                        color={barColor}
+                        sx={{ borderRadius: 1, height: 6 }}
+                      />
+                    </Paper>
+                  );
+                })()}
+              </Grid>
 
-              {installmentItems.length > 0 && !showAddForm && (
-                <Button
-                  size="small"
-                  startIcon={<AddIcon />}
-                  variant="text"
-                  onClick={() => setShowAddForm(true)}
-                  disabled={isMutatingItems}
-                  sx={{ alignSelf: 'flex-start' }}
-                >
-                  Adicionar item
-                </Button>
-              )}
-            </Stack>
-          )}
-        </Grid>
-      </InstallmentEditDialog>
+              <Grid item xs={12}>
+                {isLoadingItems ? (
+                  <Box
+                    sx={{
+                      py: 3,
+                      display: 'flex',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      gap: 1,
+                    }}
+                  >
+                    <CircularProgress size={18} />
+                    <Typography variant="body2" color="text.secondary">
+                      Carregando itens...
+                    </Typography>
+                  </Box>
+                ) : (
+                  <Stack spacing={1}>
+                    {installmentItems.length === 0 && !showAddForm && (
+                      <Fade in>
+                        <Box
+                          sx={{
+                            py: 3,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 1,
+                            color: 'text.secondary',
+                          }}
+                        >
+                          <LabelIcon sx={{ fontSize: 36, opacity: 0.3 }} />
+                          <Typography variant="body2" color="text.secondary">
+                            Nenhum item detalhado cadastrado para esta parcela.
+                          </Typography>
+                          <Button
+                            size="small"
+                            startIcon={<AddIcon />}
+                            variant="outlined"
+                            onClick={() => setShowAddForm(true)}
+                            disabled={isMutatingItems}
+                          >
+                            Adicionar primeiro item
+                          </Button>
+                        </Box>
+                      </Fade>
+                    )}
+
+                    {installmentItems.map(item => {
+                      const isEditing = editingItemId === item.id;
+                      const isDeleting = deleteConfirmId === item.id;
+                      return (
+                        <Fade in key={item.id}>
+                          <Paper
+                            variant="outlined"
+                            sx={{
+                              p: 1.5,
+                              borderColor: isEditing
+                                ? 'primary.main'
+                                : isDeleting
+                                  ? 'error.main'
+                                  : 'divider',
+                              borderRadius: 2,
+                              transition: 'border-color 0.2s',
+                              opacity: isMutatingItems && !isEditing ? 0.6 : 1,
+                            }}
+                          >
+                            {isEditing ? (
+                              <>
+                                {item.splitTotal != null &&
+                                  item.splitTotal > 1 && (
+                                    <Typography
+                                      variant="caption"
+                                      color="warning.dark"
+                                      sx={{ display: 'block', mb: 1 }}
+                                    >
+                                      Item parcelado ({item.splitIndex}/
+                                      {item.splitTotal}) — alterações serão
+                                      aplicadas em todas as {item.splitTotal}{' '}
+                                      parcelas do grupo.
+                                    </Typography>
+                                  )}
+                                <Grid
+                                  container
+                                  spacing={1.5}
+                                  alignItems="flex-start"
+                                >
+                                  <Grid item xs={12} sm={4}>
+                                    <TextField
+                                      value={editingItemDescription}
+                                      onChange={e =>
+                                        setEditingItemDescription(
+                                          e.target.value
+                                        )
+                                      }
+                                      label="Descrição"
+                                      fullWidth
+                                      size="small"
+                                      autoFocus
+                                      disabled={isMutatingItems}
+                                    />
+                                  </Grid>
+                                  <Grid item xs={12} sm={2}>
+                                    <CurrencyField
+                                      label="Valor"
+                                      value={editingItemAmount || 0}
+                                      onChange={setEditingItemAmount}
+                                      fullWidth
+                                      size="small"
+                                      disabled={isMutatingItems}
+                                    />
+                                  </Grid>
+                                  <Grid item xs={12} sm={2}>
+                                    <Autocomplete
+                                      multiple
+                                      options={tags}
+                                      getOptionLabel={option => option.name}
+                                      value={tags.filter(tag =>
+                                        editingItemTagIds.includes(tag.id)
+                                      )}
+                                      onChange={(_, newValue) => {
+                                        setEditingItemTagIds(
+                                          newValue.map(tag => tag.id)
+                                        );
+                                      }}
+                                      size="small"
+                                      disabled={isMutatingItems}
+                                      renderInput={params => (
+                                        <TextField
+                                          {...params}
+                                          label="Tags"
+                                          placeholder="Selecione"
+                                        />
+                                      )}
+                                    />
+                                  </Grid>
+                                  <Grid item xs={12} sm={2}>
+                                    <Autocomplete
+                                      options={categories}
+                                      getOptionLabel={option => option.name}
+                                      value={
+                                        categories.find(
+                                          c => c.id === editingItemCategoryId
+                                        ) ?? null
+                                      }
+                                      onChange={(_, newValue) => {
+                                        setEditingItemCategoryId(
+                                          newValue?.id ?? null
+                                        );
+                                      }}
+                                      size="small"
+                                      disabled={isMutatingItems}
+                                      renderInput={params => (
+                                        <TextField
+                                          {...params}
+                                          label="Categoria"
+                                          placeholder="Selecione"
+                                        />
+                                      )}
+                                    />
+                                  </Grid>
+                                  <Grid item xs={12} sm={2}>
+                                    <Box
+                                      sx={{
+                                        display: 'flex',
+                                        justifyContent: 'flex-end',
+                                        gap: 0.5,
+                                        mt: { xs: 0, sm: 0.5 },
+                                      }}
+                                    >
+                                      <Tooltip title="Salvar" arrow>
+                                        <span>
+                                          <IconButton
+                                            color="success"
+                                            size="small"
+                                            onClick={handleSaveEditingItem}
+                                            disabled={isMutatingItems}
+                                          >
+                                            <CheckIcon fontSize="small" />
+                                          </IconButton>
+                                        </span>
+                                      </Tooltip>
+                                      <Tooltip title="Cancelar" arrow>
+                                        <span>
+                                          <IconButton
+                                            size="small"
+                                            onClick={handleCancelEditingItem}
+                                            disabled={isMutatingItems}
+                                          >
+                                            <CloseIcon fontSize="small" />
+                                          </IconButton>
+                                        </span>
+                                      </Tooltip>
+                                    </Box>
+                                  </Grid>
+                                </Grid>
+                              </>
+                            ) : isDeleting ? (
+                              <Box
+                                sx={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 1,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <Box>
+                                  <Typography
+                                    variant="body2"
+                                    color="error.main"
+                                    fontWeight={500}
+                                  >
+                                    Excluir "{item.description}"?
+                                  </Typography>
+                                  {item.splitTotal != null &&
+                                    item.splitTotal > 1 && (
+                                      <Typography
+                                        variant="caption"
+                                        color="warning.dark"
+                                      >
+                                        Este é um item parcelado (
+                                        {item.splitIndex}/{item.splitTotal}).
+                                        Todas as {item.splitTotal} parcelas do
+                                        grupo serão excluídas.
+                                      </Typography>
+                                    )}
+                                </Box>
+                                <Box sx={{ display: 'flex', gap: 1 }}>
+                                  <Button
+                                    size="small"
+                                    color="error"
+                                    variant="contained"
+                                    onClick={handleConfirmDelete}
+                                    disabled={isMutatingItems}
+                                    startIcon={<DeleteIcon />}
+                                  >
+                                    Excluir
+                                    {item.splitTotal != null &&
+                                    item.splitTotal > 1
+                                      ? ' todas'
+                                      : ''}
+                                  </Button>
+                                  <Button
+                                    size="small"
+                                    onClick={() => setDeleteConfirmId(null)}
+                                    disabled={isMutatingItems}
+                                  >
+                                    Cancelar
+                                  </Button>
+                                </Box>
+                              </Box>
+                            ) : (
+                              <Box
+                                sx={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 1,
+                                }}
+                              >
+                                <Box sx={{ flex: 1, minWidth: 0 }}>
+                                  <Box
+                                    sx={{
+                                      display: 'flex',
+                                      alignItems: 'baseline',
+                                      gap: 1.5,
+                                      flexWrap: 'wrap',
+                                    }}
+                                  >
+                                    <Typography
+                                      variant="body2"
+                                      fontWeight={600}
+                                      noWrap
+                                      sx={{ maxWidth: 240 }}
+                                    >
+                                      {item.description}
+                                    </Typography>
+                                    <Typography
+                                      variant="body2"
+                                      color="primary.main"
+                                      fontWeight={600}
+                                      sx={{ whiteSpace: 'nowrap' }}
+                                    >
+                                      {formatCurrency(item.amount)}
+                                    </Typography>
+                                    {item.splitIndex != null &&
+                                      item.splitTotal != null && (
+                                        <Chip
+                                          label={`${item.splitIndex}/${item.splitTotal}`}
+                                          size="small"
+                                          variant="outlined"
+                                          sx={{
+                                            height: 18,
+                                            fontSize: '0.68rem',
+                                            fontWeight: 700,
+                                            borderColor: 'warning.main',
+                                            color: 'warning.dark',
+                                            '& .MuiChip-label': { px: 0.75 },
+                                          }}
+                                        />
+                                      )}
+                                  </Box>
+                                  {item.tags.length > 0 && (
+                                    <Box
+                                      sx={{
+                                        display: 'flex',
+                                        gap: 0.5,
+                                        flexWrap: 'wrap',
+                                        mt: 0.5,
+                                      }}
+                                    >
+                                      {item.tags.map(tag => (
+                                        <Chip
+                                          key={tag.id}
+                                          label={tag.name}
+                                          size="small"
+                                          sx={{
+                                            bgcolor: tag.color || '#9e9e9e',
+                                            color: '#fff',
+                                            height: 20,
+                                            fontSize: '0.7rem',
+                                          }}
+                                        />
+                                      ))}
+                                    </Box>
+                                  )}
+                                  {item.category && (
+                                    <Box sx={{ mt: 0.5 }}>
+                                      <Chip
+                                        label={item.category.name}
+                                        size="small"
+                                        variant="outlined"
+                                        sx={{
+                                          borderColor:
+                                            item.category.color || '#9e9e9e',
+                                          color:
+                                            item.category.color || '#9e9e9e',
+                                          height: 20,
+                                          fontSize: '0.7rem',
+                                        }}
+                                      />
+                                    </Box>
+                                  )}
+                                </Box>
+                                <Box
+                                  sx={{
+                                    display: 'flex',
+                                    gap: 0.5,
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  <Tooltip title="Editar" arrow>
+                                    <span>
+                                      <IconButton
+                                        size="small"
+                                        onClick={() =>
+                                          handleStartEditingItem(item)
+                                        }
+                                        disabled={isMutatingItems}
+                                      >
+                                        <EditIcon fontSize="small" />
+                                      </IconButton>
+                                    </span>
+                                  </Tooltip>
+                                  <Tooltip title="Excluir" arrow>
+                                    <span>
+                                      <IconButton
+                                        size="small"
+                                        color="error"
+                                        onClick={() =>
+                                          handleDeleteItem(item.id)
+                                        }
+                                        disabled={isMutatingItems}
+                                      >
+                                        <DeleteIcon fontSize="small" />
+                                      </IconButton>
+                                    </span>
+                                  </Tooltip>
+                                </Box>
+                              </Box>
+                            )}
+                          </Paper>
+                        </Fade>
+                      );
+                    })}
+
+                    {/* Inline Add Form */}
+                    <Collapse in={showAddForm}>
+                      <Paper
+                        variant="outlined"
+                        sx={{
+                          p: 1.5,
+                          borderColor: 'primary.main',
+                          borderStyle: 'dashed',
+                          borderRadius: 2,
+                        }}
+                      >
+                        <Grid container spacing={1.5} alignItems="flex-start">
+                          <Grid item xs={12} sm={4}>
+                            <TextField
+                              value={newItemDescription}
+                              onChange={e =>
+                                setNewItemDescription(e.target.value)
+                              }
+                              label="Descrição"
+                              fullWidth
+                              size="small"
+                              autoFocus
+                              placeholder="Ex: Produto A"
+                              disabled={isMutatingItems || isSubmitting}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleCreateItem();
+                                }
+                                if (e.key === 'Escape') {
+                                  setShowAddForm(false);
+                                }
+                              }}
+                            />
+                          </Grid>
+                          <Grid item xs={6} sm={2}>
+                            <CurrencyField
+                              label="Valor"
+                              value={newItemAmount || 0}
+                              onChange={setNewItemAmount}
+                              fullWidth
+                              size="small"
+                              disabled={isMutatingItems || isSubmitting}
+                            />
+                          </Grid>
+                          <Grid item xs={6} sm={1}>
+                            <TextField
+                              label="Parcelas"
+                              type="number"
+                              value={newItemSplitCount}
+                              onChange={e => {
+                                const val = Number.parseInt(e.target.value, 10);
+                                setNewItemSplitCount(
+                                  Number.isNaN(val) ? 1 : Math.max(1, val)
+                                );
+                                setSplitMissingAlert(null);
+                              }}
+                              inputProps={{ min: 1, step: 1 }}
+                              fullWidth
+                              size="small"
+                              disabled={isMutatingItems || isSubmitting}
+                            />
+                          </Grid>
+                          <Grid item xs={12} sm={2}>
+                            <Autocomplete
+                              multiple
+                              options={tags}
+                              getOptionLabel={option => option.name}
+                              value={tags.filter(tag =>
+                                newItemTagIds.includes(tag.id)
+                              )}
+                              onChange={(_, newValue) => {
+                                setNewItemTagIds(newValue.map(tag => tag.id));
+                              }}
+                              size="small"
+                              disabled={isMutatingItems || isSubmitting}
+                              renderInput={params => (
+                                <TextField
+                                  {...params}
+                                  label="Tags"
+                                  placeholder="Selecione"
+                                />
+                              )}
+                            />
+                          </Grid>
+                          <Grid item xs={12} sm={2}>
+                            <Autocomplete
+                              options={categories}
+                              getOptionLabel={option => option.name}
+                              value={
+                                categories.find(
+                                  c => c.id === newItemCategoryId
+                                ) ?? null
+                              }
+                              onChange={(_, newValue) => {
+                                setNewItemCategoryId(newValue?.id ?? null);
+                              }}
+                              size="small"
+                              disabled={isMutatingItems || isSubmitting}
+                              renderInput={params => (
+                                <TextField
+                                  {...params}
+                                  label="Categoria"
+                                  placeholder="Selecione"
+                                />
+                              )}
+                            />
+                          </Grid>
+                          <Grid item xs={12} sm={2}>
+                            <Box
+                              sx={{
+                                display: 'flex',
+                                justifyContent: 'flex-end',
+                                gap: 0.5,
+                                mt: { xs: 0, sm: 0.5 },
+                              }}
+                            >
+                              <Tooltip title="Salvar item" arrow>
+                                <span>
+                                  <IconButton
+                                    color="primary"
+                                    size="small"
+                                    onClick={handleCreateItem}
+                                    disabled={
+                                      !canCreateItem ||
+                                      isMutatingItems ||
+                                      isSubmitting
+                                    }
+                                  >
+                                    <CheckIcon fontSize="small" />
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                              <Tooltip title="Cancelar" arrow>
+                                <span>
+                                  <IconButton
+                                    size="small"
+                                    onClick={() => {
+                                      setShowAddForm(false);
+                                      setNewItemDescription('');
+                                      setNewItemAmount(null);
+                                      setNewItemTagIds([]);
+                                      setNewItemCategoryId(null);
+                                      setNewItemSplitCount(1);
+                                      setSplitMissingAlert(null);
+                                      setPendingAddAlert(null);
+                                    }}
+                                    disabled={isMutatingItems || isSubmitting}
+                                  >
+                                    <CloseIcon fontSize="small" />
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                            </Box>
+                          </Grid>
+                          {splitMissingAlert && (
+                            <Grid item xs={12}>
+                              <Alert
+                                severity="error"
+                                onClose={() => setSplitMissingAlert(null)}
+                              >
+                                {splitMissingAlert}
+                              </Alert>
+                            </Grid>
+                          )}
+                          {splitPaidAlert && (
+                            <Grid item xs={12}>
+                              <Alert
+                                severity="error"
+                                onClose={() => setSplitPaidAlert(null)}
+                              >
+                                {splitPaidAlert}
+                              </Alert>
+                            </Grid>
+                          )}
+                        </Grid>
+                      </Paper>
+                    </Collapse>
+
+                    {installmentItems.length > 0 && !showAddForm && (
+                      <Button
+                        size="small"
+                        startIcon={<AddIcon />}
+                        variant="text"
+                        onClick={() => setShowAddForm(true)}
+                        disabled={isMutatingItems}
+                        sx={{ alignSelf: 'flex-start' }}
+                      >
+                        Adicionar item
+                      </Button>
+                    )}
+                  </Stack>
+                )}
+              </Grid>
+            </>
+          ),
+        }}
+      />
 
       {/* Confirmation dialog: capacity exceeded */}
       <Dialog

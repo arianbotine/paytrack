@@ -324,8 +324,8 @@ export function ReportFilters({
         <Grid item xs={12} sm={6}>
           <FilterEntityField
             multiple
-            label="Clientes/Devedores"
-            placeholder="Todos os clientes/devedores"
+            label="Clientes"
+            placeholder="Todos os clientes"
             options={customers}
             value={draft.customerIds ?? []}
             onChange={ids =>

@@ -562,7 +562,7 @@ export default function BatchImportPage() {
               }}
             >
               Cadastre múltiplas contas de forma rápida e eficiente. Você pode
-              adicionar credores/devedores, categorias, valores e parcelamentos
+              adicionar fornecedores/clientes, categorias, valores e parcelamentos
               em uma única operação.
             </Typography>
 

@@ -45,6 +45,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { formatCurrency } from '../utils/currencyUtils';
 import { getTodayLocalInput } from '../utils/dateUtils';
+import { ConfirmDialog } from './ConfirmDialog';
 import {
   generateInstallmentDueDates,
   calculateInstallmentAmounts,
@@ -150,12 +151,6 @@ const filterCounterpartiesFromStart =
     ignoreAccents: true,
   });
 
-const filterCounterpartiesAfterTyping: typeof filterCounterpartiesFromStart = (
-  options,
-  state
-) =>
-  state.inputValue.trim() ? filterCounterpartiesFromStart(options, state) : [];
-
 const CategoryLoadingIcon = ({ className }: { className?: string }) => (
   <CircularProgress
     className={className}
@@ -193,9 +188,9 @@ const MODE_COPY = {
     dialogKey: 'payable-dialog',
     editTitle: 'Editar Conta a Pagar',
     createTitle: 'Nova Conta a Pagar',
-    counterpartyLabel: 'Credor',
-    counterpartyLower: 'credor',
-    counterpartyRequired: 'Credor é obrigatório',
+    counterpartyLabel: 'Fornecedor',
+    counterpartyLower: 'fornecedor',
+    counterpartyRequired: 'Fornecedor é obrigatório',
     settlementPlural: 'pagamentos',
     settlementButton: 'Ver Pagamentos',
     installmentToggleLabel: 'Parcelar pagamento',
@@ -206,9 +201,9 @@ const MODE_COPY = {
     dialogKey: 'receivable-dialog',
     editTitle: 'Editar Conta a Receber',
     createTitle: 'Nova Conta a Receber',
-    counterpartyLabel: 'Devedor',
-    counterpartyLower: 'devedor',
-    counterpartyRequired: 'Devedor é obrigatório',
+    counterpartyLabel: 'Cliente',
+    counterpartyLower: 'cliente',
+    counterpartyRequired: 'Cliente é obrigatório',
     settlementPlural: 'recebimentos',
     settlementButton: 'Ver Recebimentos',
     installmentToggleLabel: 'Parcelar recebimento',
@@ -257,6 +252,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
   >('total');
   const [quickCategoryOpen, setQuickCategoryOpen] = useState(false);
   const [quickTagOpen, setQuickTagOpen] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [counterpartySearchValue, setCounterpartySearchValue] = useState('');
   const [copiedTagSourceKey, setCopiedTagSourceKey] = useState<string | null>(
     null
@@ -293,7 +289,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     reset,
     watch,
     setValue,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<AccountFormPayload>({
     resolver: zodResolver(schema),
     defaultValues: getDefaultAccountValues(),
@@ -484,12 +480,22 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     }
   }, [open, account, hasRecordedSettlements, reset]);
 
-  const handleClose = () => {
+  const performClose = () => {
+    setDiscardConfirmOpen(false);
     reset();
     setIsInstallment(false);
     setUserInputValue(null);
     setUserInputMode('total');
     onClose();
+  };
+
+  const handleClose = () => {
+    if (isSubmitting) return;
+    if (isDirty) {
+      setDiscardConfirmOpen(true);
+      return;
+    }
+    performClose();
   };
 
   const handleFormSubmit = (data: AccountFormPayload) => {
@@ -651,7 +657,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                     render={({ field }) => (
                       <Autocomplete
                         options={counterparties}
-                        filterOptions={filterCounterpartiesAfterTyping}
+                        filterOptions={filterCounterpartiesFromStart}
                         getOptionKey={item => item.id}
                         getOptionLabel={item => item.name}
                         isOptionEqualToValue={(option, value) =>
@@ -670,14 +676,14 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                         noOptionsText={
                           counterpartySearchValue.trim()
                             ? `Nenhum ${copy.counterpartyLower} encontrado para "${counterpartySearchValue.trim()}"`
-                            : `Digite para buscar um ${copy.counterpartyLower}`
+                            : `Nenhum ${copy.counterpartyLower} cadastrado`
                         }
                         renderInput={params => (
                           <TextField
                             {...params}
                             inputRef={field.ref}
                             label={copy.counterpartyLabel}
-                            placeholder={`Digite para buscar um ${copy.counterpartyLower}...`}
+                            placeholder={`Selecione ou busque um ${copy.counterpartyLower}...`}
                             error={!!errors.counterpartyId}
                             helperText={errors.counterpartyId?.message}
                           />
@@ -1177,7 +1183,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                                 color="primary"
                                 gutterBottom
                               >
-                                📋 Prévia do Parcelamento
+                                Prévia do Parcelamento
                               </Typography>
                               <Stack
                                 direction="row"
@@ -1210,6 +1216,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                                   <Typography
                                     variant="body2"
                                     color="text.secondary"
+                                    sx={{ fontVariantNumeric: 'tabular-nums' }}
                                   >
                                     Média:{' '}
                                     {formatCurrency(
@@ -1346,6 +1353,10 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                                               variant="subtitle2"
                                               fontWeight={700}
                                               color="primary.main"
+                                              sx={{
+                                                fontVariantNumeric:
+                                                  'tabular-nums',
+                                              }}
                                             >
                                               {formatCurrency(preview.amount)}
                                             </Typography>
@@ -1454,6 +1465,17 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
           const currentTags = watch('tagIds') || [];
           setValue('tagIds', [...currentTags, tag.id]);
         }}
+      />
+
+      <ConfirmDialog
+        open={discardConfirmOpen}
+        title="Descartar alterações?"
+        message="Você possui alterações não salvas neste formulário. Se fechar agora, os dados digitados serão perdidos."
+        confirmLabel="Descartar"
+        confirmColor="warning"
+        cancelText="Continuar editando"
+        onConfirm={performClose}
+        onCancel={() => setDiscardConfirmOpen(false)}
       />
     </AnimatePresence>
   );

@@ -18,6 +18,7 @@ import type { PaymentHistoryItem } from '../../features/payments/types';
 interface PaymentHistoryDialogProps {
   open: boolean;
   onClose: () => void;
+  onExited?: () => void;
   accountType: 'payable' | 'receivable';
   accountData: {
     id: string;
@@ -34,6 +35,7 @@ interface PaymentHistoryDialogProps {
 export const PaymentHistoryDialog = ({
   open,
   onClose,
+  onExited,
   accountType,
   accountData,
   payments,
@@ -49,6 +51,7 @@ export const PaymentHistoryDialog = ({
     <Dialog
       open={open}
       onClose={onClose}
+      TransitionProps={{ onExited }}
       maxWidth="md"
       fullWidth
       fullScreen={fullScreen}

@@ -10,14 +10,14 @@ export class MasterDataPage {
   async gotoVendors(): Promise<void> {
     await this.page.goto('/vendors');
     await expect(
-      this.page.getByRole('heading', { name: /Credores|Fornecedores/i })
+      this.page.getByRole('heading', { name: /Fornecedores/i })
     ).toBeVisible();
   }
 
   async gotoCustomers(): Promise<void> {
     await this.page.goto('/customers');
     await expect(
-      this.page.getByRole('heading', { name: /Devedores|Clientes/i })
+      this.page.getByRole('heading', { name: /Clientes/i })
     ).toBeVisible();
   }
 

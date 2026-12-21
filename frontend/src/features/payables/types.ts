@@ -120,7 +120,7 @@ const paymentOnAccountSchema = createPaymentOnAccountSchema('pagamento');
 export const payableSchema = z.object({
   amount: z.coerce.number().positive('Valor deve ser positivo'),
   firstDueDate: z.string().min(1, 'Data de vencimento é obrigatória'),
-  vendorId: z.string().min(1, 'Credor é obrigatório'),
+  vendorId: z.string().min(1, 'Fornecedor é obrigatório'),
   categoryId: z.string().optional(),
   tagIds: z.array(z.string()).optional(),
   notes: z.string().optional(),

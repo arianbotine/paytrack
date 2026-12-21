@@ -294,6 +294,7 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
             multiple
             label="Tags"
             placeholder="Selecione tags"
+            helperText="Filtra pelas tags atribuídas à conta principal"
             options={tags}
             value={tagFilters}
             onChange={onTagsChange}

@@ -1,10 +1,11 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Box, Alert } from '@mui/material';
+import { Box, Alert, Button, Stack, Typography } from '@mui/material';
 import { AnimatedPage } from '../../../shared/components';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { PaymentHistoryDialog } from '../../../shared/components/PaymentHistoryDialog';
+import { useAccountPermissions } from '../../../shared/hooks/useAccountPermissions';
 import {
   AppendInstallmentsDialog,
   type AppendInstallmentsPayload,
@@ -171,9 +172,18 @@ export const PayablesPage: React.FC = () => {
   }, [searchParams]);
 
   const {
+    canCreate,
+    canEdit,
+    canDelete,
+    canRegisterPayment,
+    canManageInstallments,
+  } = useAccountPermissions();
+
+  const {
     data: payables,
     isLoading,
     error,
+    refetch,
     hasNextPage,
     fetchNextPage,
     isFetchingNextPage,
@@ -479,8 +489,12 @@ export const PayablesPage: React.FC = () => {
   }, [deleteInstallmentMutation, selectedPayable, selectedInstallment]);
 
   const handleUpdateInstallment = useCallback(
-    (payable: Payable, installment: PayableInstallment, newAmount: number) => {
-      updateInstallmentMutation.mutate({
+    async (
+      payable: Payable,
+      installment: PayableInstallment,
+      newAmount: number
+    ) => {
+      await updateInstallmentMutation.mutateAsync({
         accountId: payable.id,
         installmentId: installment.id,
         data: { amount: newAmount },
@@ -490,8 +504,12 @@ export const PayablesPage: React.FC = () => {
   );
 
   const handleUpdateInstallmentDueDate = useCallback(
-    (payable: Payable, installment: PayableInstallment, newDueDate: string) => {
-      updateInstallmentMutation.mutate({
+    async (
+      payable: Payable,
+      installment: PayableInstallment,
+      newDueDate: string
+    ) => {
+      await updateInstallmentMutation.mutateAsync({
         accountId: payable.id,
         installmentId: installment.id,
         data: { dueDate: newDueDate },
@@ -592,13 +610,30 @@ export const PayablesPage: React.FC = () => {
       )
     : 0;
 
+  const hasActiveFilters =
+    statusFilter.length > 0 ||
+    Boolean(vendorFilter) ||
+    Boolean(categoryFilter) ||
+    tagFilters.length > 0 ||
+    installmentTagFilters.length > 0 ||
+    showOverdueOnly ||
+    Boolean(nextDueMonth);
+
+  const payableHasSettledAmount = Boolean(
+    selectedPayable?.paidAmount && selectedPayable.paidAmount > 0
+  );
+
   return (
     <AnimatedPage>
       <Box>
         <PageHeader
           title="Contas a Pagar"
           subtitle="Gerencie suas obrigações financeiras"
-          action={{ label: 'Nova Conta', onClick: () => handleOpenDialog() }}
+          action={
+            canCreate
+              ? { label: 'Nova Conta', onClick: () => handleOpenDialog() }
+              : undefined
+          }
         />
 
         <PayableFilters
@@ -623,8 +658,17 @@ export const PayablesPage: React.FC = () => {
         />
 
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            Erro ao carregar contas a pagar: {error.message}
+          <Alert
+            severity="error"
+            sx={{ mb: 2 }}
+            action={
+              <Button color="inherit" size="small" onClick={() => refetch()}>
+                Tentar novamente
+              </Button>
+            }
+          >
+            Não foi possível carregar as contas a pagar. Tente novamente em
+            instantes.
           </Alert>
         )}
 
@@ -645,6 +689,14 @@ export const PayablesPage: React.FC = () => {
           onUpdateInstallmentDueDate={handleUpdateInstallmentDueDate}
           focusedAccountId={focusedAccountId}
           focusedInstallmentId={focusedInstallmentId}
+          canCreate={canCreate}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          canRegisterPayment={canRegisterPayment}
+          canManageInstallments={canManageInstallments}
+          hasActiveFilters={hasActiveFilters}
+          onClearFilters={handleClearAllFilters}
+          onCreateAccount={canCreate ? () => handleOpenDialog() : undefined}
         />
 
         <PayableFormDialog
@@ -662,9 +714,57 @@ export const PayablesPage: React.FC = () => {
           open={deleteDialogOpen}
           title="Excluir Conta a Pagar"
           message={
-            selectedPayable?.paidAmount && selectedPayable.paidAmount > 0
-              ? `ATENÇÃO: Esta conta possui pagamentos registrados. A exclusão é IRREVERSÍVEL e removerá permanentemente todos os dados relacionados, incluindo histórico de pagamentos. Tem certeza que deseja prosseguir?`
+            payableHasSettledAmount
+              ? `Esta conta de "${selectedPayable?.vendor.name}" possui pagamentos registrados. A exclusão removerá permanentemente todos os dados e histórico vinculados.`
               : `Tem certeza que deseja excluir a conta de "${selectedPayable?.vendor.name}"? Esta ação não pode ser desfeita.`
+          }
+          details={
+            payableHasSettledAmount && selectedPayable ? (
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 1.5,
+                  border: 1,
+                  borderColor: 'error.light',
+                  bgcolor: 'background.default',
+                }}
+              >
+                <Stack spacing={0.5}>
+                  <Typography
+                    variant="body2"
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    Valor total:{' '}
+                    <strong>{formatCurrency(selectedPayable.amount)}</strong>
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    color="error.main"
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    Valor já pago:{' '}
+                    <strong>
+                      {formatCurrency(selectedPayable.paidAmount)}
+                    </strong>
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    Parcelas vinculadas:{' '}
+                    <strong>
+                      {selectedPayable.installments?.length ??
+                        selectedPayable.totalInstallments}
+                    </strong>
+                  </Typography>
+                </Stack>
+              </Box>
+            ) : undefined
+          }
+          requireAcknowledgeLabel={
+            payableHasSettledAmount
+              ? 'Entendo que os pagamentos registrados serão excluídos permanentemente.'
+              : undefined
           }
           confirmLabel="Excluir"
           onConfirm={confirmDelete}
@@ -684,16 +784,58 @@ export const PayablesPage: React.FC = () => {
 
         <ConfirmDialog
           open={overpaymentConfirmOpen}
-          title="Valor maior que a conta"
+          title="Valor maior que o saldo da parcela"
           message={
             overpaymentIssues.length > 0
-              ? `O valor informado é maior que o saldo da conta. Se continuar, o sistema vai atualizar o valor da parcela para ${
+              ? `O valor informado excede o saldo pendente. Ao confirmar, o valor da parcela será ajustado para ${
                   overpaymentIssues.length > 1
                     ? 'os valores informados'
                     : 'o valor informado'
-                } e registrar o pagamento. Deseja confirmar?`
-              : 'O valor informado é maior que o saldo da conta. Se continuar, o sistema vai atualizar o valor da parcela e registrar o pagamento. Deseja confirmar?'
+                } e o pagamento será registrado.`
+              : 'O valor informado é maior que o saldo da parcela. Ao confirmar, o sistema ajustará o valor da parcela e registrará o pagamento.'
           }
+          details={
+            overpaymentIssues.length > 0 ? (
+              <Stack spacing={1}>
+                {overpaymentIssues.map(issue => (
+                  <Box
+                    key={issue.installmentId}
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 1.5,
+                      border: 1,
+                      borderColor: 'warning.light',
+                      bgcolor: 'background.default',
+                    }}
+                  >
+                    <Typography
+                      variant="body2"
+                      sx={{ fontVariantNumeric: 'tabular-nums' }}
+                    >
+                      Saldo atual:{' '}
+                      <strong>{formatCurrency(issue.remainingAmount)}</strong>
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      sx={{ fontVariantNumeric: 'tabular-nums' }}
+                    >
+                      Valor informado:{' '}
+                      <strong>{formatCurrency(issue.allocationAmount)}</strong>
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      color="warning.dark"
+                      sx={{ fontVariantNumeric: 'tabular-nums' }}
+                    >
+                      Acréscimo na parcela:{' '}
+                      <strong>+{formatCurrency(issue.extraAmount)}</strong>
+                    </Typography>
+                  </Box>
+                ))}
+              </Stack>
+            ) : undefined
+          }
+          confirmColor="warning"
           confirmLabel="Confirmar e Registrar"
           onConfirm={handleConfirmOverpayment}
           onCancel={handleCancelOverpayment}
@@ -718,7 +860,9 @@ export const PayablesPage: React.FC = () => {
           payments={payments}
           isLoading={isLoadingPayments}
           onAddPayment={
-            nextOpenPayableInstallment ? handleAddPaymentFromHistory : undefined
+            canRegisterPayment && nextOpenPayableInstallment
+              ? handleAddPaymentFromHistory
+              : undefined
           }
         />
 

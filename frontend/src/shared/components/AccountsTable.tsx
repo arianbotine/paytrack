@@ -24,6 +24,7 @@ import {
   useMediaQuery,
   useTheme,
   TextField,
+  Popover,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -106,14 +107,22 @@ interface AccountsTableProps<
     account: TAccount,
     installment: TInstallment,
     newAmount: number
-  ) => void;
+  ) => Promise<unknown> | void;
   onUpdateInstallmentDueDate?: (
     account: TAccount,
     installment: TInstallment,
     newDueDate: string
-  ) => void;
+  ) => Promise<unknown> | void;
   focusedAccountId?: string | null;
   focusedInstallmentId?: string | null;
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  canRegisterPayment?: boolean;
+  canManageInstallments?: boolean;
+  hasActiveFilters?: boolean;
+  onClearFilters?: () => void;
+  onCreateAccount?: () => void;
 }
 
 const MotionTableRow = motion.create(TableRow);
@@ -184,18 +193,45 @@ export function AccountsTable<
   onUpdateInstallmentDueDate,
   focusedAccountId,
   focusedInstallmentId,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
+  canRegisterPayment = true,
+  canManageInstallments = true,
+  hasActiveFilters = false,
+  onClearFilters,
+  onCreateAccount,
 }: AccountsTableProps<TAccount, TInstallment>) {
   const copy = MODE_COPY[mode];
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const scrolledFocusKeyRef = useRef<string | null>(null);
-  const [editingInstallment, setEditingInstallment] = useState<string | null>(
-    null
-  );
+  const [activeInlineEdit, setActiveInlineEdit] = useState<{
+    installmentId: string;
+    field: 'amount' | 'dueDate';
+  } | null>(null);
   const [editAmount, setEditAmount] = useState<number | null>(null);
-  const [editingDueDate, setEditingDueDate] = useState<string | null>(null);
   const [editDueDate, setEditDueDate] = useState<string>('');
+  const [inlineEditError, setInlineEditError] = useState<string | null>(null);
+  const [isSavingInline, setIsSavingInline] = useState(false);
+  const [detailPopover, setDetailPopover] = useState<{
+    anchorEl: HTMLElement;
+    title: string;
+    content: React.ReactNode;
+  } | null>(null);
+
+  const openDetailPopover = (
+    event: React.MouseEvent<HTMLElement>,
+    title: string,
+    content: React.ReactNode
+  ) => {
+    setDetailPopover({ anchorEl: event.currentTarget, title, content });
+  };
+
+  const closeDetailPopover = () => {
+    setDetailPopover(null);
+  };
 
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -273,42 +309,107 @@ export function AccountsTable<
     );
 
   const handleStartEdit = (installment: TInstallment) => {
-    setEditingInstallment(installment.id);
+    setActiveInlineEdit({ installmentId: installment.id, field: 'amount' });
     setEditAmount(installment.amount);
+    setEditDueDate('');
+    setInlineEditError(null);
   };
 
   const handleCancelEdit = () => {
-    setEditingInstallment(null);
+    if (isSavingInline) return;
+    setActiveInlineEdit(null);
     setEditAmount(null);
-    setEditingDueDate(null);
     setEditDueDate('');
+    setInlineEditError(null);
   };
 
-  const handleSaveEdit = (account: TAccount, installment: TInstallment) => {
-    if (editAmount && editAmount > 0 && onUpdateInstallment) {
-      onUpdateInstallment(account, installment, editAmount);
-      handleCancelEdit();
+  const handleSaveEdit = async (
+    account: TAccount,
+    installment: TInstallment
+  ) => {
+    if (!onUpdateInstallment || isSavingInline) return;
+    if (editAmount === null || Number.isNaN(editAmount) || editAmount <= 0) {
+      setInlineEditError('Informe um valor maior que zero.');
+      return;
+    }
+
+    setInlineEditError(null);
+    setIsSavingInline(true);
+    try {
+      await Promise.resolve(
+        onUpdateInstallment(account, installment, editAmount)
+      );
+      setActiveInlineEdit(null);
+      setEditAmount(null);
+      setInlineEditError(null);
+    } catch {
+      setInlineEditError('Não foi possível salvar o valor. Tente novamente.');
+    } finally {
+      setIsSavingInline(false);
     }
   };
 
   const handleStartEditDueDate = (installment: TInstallment) => {
-    setEditingDueDate(installment.id);
+    setActiveInlineEdit({ installmentId: installment.id, field: 'dueDate' });
     setEditDueDate(installment.dueDate);
+    setEditAmount(null);
+    setInlineEditError(null);
   };
 
-  const handleSaveEditDueDate = (
+  const handleSaveEditDueDate = async (
     account: TAccount,
     installment: TInstallment
   ) => {
-    if (
-      editDueDate &&
-      editDueDate.trim() !== '' &&
-      editDueDate !== installment.dueDate &&
-      onUpdateInstallmentDueDate
-    ) {
-      onUpdateInstallmentDueDate(account, installment, editDueDate);
+    if (!onUpdateInstallmentDueDate || isSavingInline) return;
+    if (!editDueDate || editDueDate.trim() === '') {
+      setInlineEditError('Informe uma data de vencimento válida.');
+      return;
     }
-    handleCancelEdit();
+    if (editDueDate === installment.dueDate) {
+      setActiveInlineEdit(null);
+      setEditDueDate('');
+      setInlineEditError(null);
+      return;
+    }
+
+    setInlineEditError(null);
+    setIsSavingInline(true);
+    try {
+      await Promise.resolve(
+        onUpdateInstallmentDueDate(account, installment, editDueDate)
+      );
+      setActiveInlineEdit(null);
+      setEditDueDate('');
+      setInlineEditError(null);
+    } catch {
+      setInlineEditError('Não foi possível salvar a data. Tente novamente.');
+    } finally {
+      setIsSavingInline(false);
+    }
+  };
+
+  const renderEmptyState = () => {
+    if (hasActiveFilters) {
+      return (
+        <EmptyState
+          variant="no-results"
+          title="Nenhuma conta encontrada"
+          description="Nenhum registro corresponde aos filtros aplicados."
+          actionLabel={onClearFilters ? 'Limpar filtros' : undefined}
+          onAction={onClearFilters}
+        />
+      );
+    }
+
+    return (
+      <EmptyState
+        variant="empty"
+        title={copy.emptyTitle}
+        description={copy.emptyDescription}
+        actionLabel={canCreate && onCreateAccount ? 'Nova Conta' : undefined}
+        onAction={canCreate ? onCreateAccount : undefined}
+      />
+    );
   };
 
   const renderMobileContent = () => {
@@ -316,20 +417,12 @@ export function AccountsTable<
       return <MobileAccountCardsSkeleton />;
     }
     if (accounts.length === 0) {
-      return (
-        <Paper sx={{ p: 4 }}>
-          <EmptyState
-            variant="empty"
-            title={copy.emptyTitle}
-            description={copy.emptyDescription}
-          />
-        </Paper>
-      );
+      return <Paper sx={{ p: 4 }}>{renderEmptyState()}</Paper>;
     }
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <AnimatePresence mode="popLayout">
-          {accounts.map((account, index) => {
+          {accounts.map(account => {
             const counterpartyName = getCounterpartyName(account);
             const installments = account.installments || [];
             const progress = hasInstallments(account)
@@ -346,7 +439,7 @@ export function AccountsTable<
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, x: -20 }}
-                transition={{ delay: index * 0.03, duration: 0.2 }}
+                transition={{ duration: 0.18 }}
               >
                 <Card>
                   <CardHeader
@@ -503,17 +596,19 @@ export function AccountsTable<
                       nextOpenInstallment?.installmentNumber
                     }
                     onPrimaryPayment={
-                      nextOpenInstallment
-                        ? () => onPayment(nextOpenInstallment)
-                        : account.status !== 'PAID'
-                          ? () => onPayment(account)
-                          : undefined
+                      canRegisterPayment
+                        ? nextOpenInstallment
+                          ? () => onPayment(nextOpenInstallment)
+                          : account.status !== 'PAID'
+                            ? () => onPayment(account)
+                            : undefined
+                        : undefined
                     }
-                    onEdit={() => onEdit(account)}
+                    onEdit={canEdit ? () => onEdit(account) : undefined}
                     onViewPayments={
                       onViewPayments ? () => onViewPayments(account) : undefined
                     }
-                    onDelete={() => onDelete(account)}
+                    onDelete={canDelete ? () => onDelete(account) : undefined}
                   />
 
                   {hasInstallments(account) && (
@@ -534,7 +629,8 @@ export function AccountsTable<
                       <AccordionDetails
                         sx={{ px: { xs: 1.5, sm: 2 }, pt: 0.5, pb: 1.5 }}
                       >
-                        {onAppendInstallments &&
+                        {canManageInstallments &&
+                          onAppendInstallments &&
                           hasOpenInstallment(account) && (
                             <Button
                               size="small"
@@ -587,9 +683,13 @@ export function AccountsTable<
                                   lineItemsCount: installment.lineItemsCount,
                                 }}
                                 totalInstallments={installments.length}
-                                onPayment={() => onPayment(installment)}
+                                onPayment={
+                                  canRegisterPayment
+                                    ? () => onPayment(installment)
+                                    : undefined
+                                }
                                 onEdit={
-                                  onEditInstallment
+                                  canManageInstallments && onEditInstallment
                                     ? () =>
                                         onEditInstallment(account, installment)
                                     : undefined
@@ -600,7 +700,7 @@ export function AccountsTable<
                                     : undefined
                                 }
                                 onDelete={
-                                  onDeleteInstallment
+                                  canManageInstallments && onDeleteInstallment
                                     ? () =>
                                         onDeleteInstallment(
                                           account,
@@ -631,7 +731,7 @@ export function AccountsTable<
       ) : (
         <TableContainer
           component={Paper}
-          sx={{ borderRadius: 2, overflow: 'hidden' }}
+          sx={{ borderRadius: 2, overflowX: 'auto' }}
         >
           <Table>
             <TableHead>
@@ -648,39 +748,40 @@ export function AccountsTable<
               {isLoading && <TableSkeleton columns={6} rows={5} />}
               {!isLoading && accounts.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6}>
-                    <EmptyState
-                      variant="empty"
-                      title={copy.emptyTitle}
-                      description={copy.emptyDescription}
-                    />
-                  </TableCell>
+                  <TableCell colSpan={6}>{renderEmptyState()}</TableCell>
                 </TableRow>
               )}
               {!isLoading && accounts.length > 0 && (
                 <AnimatePresence mode="popLayout">
-                  {accounts.map((account, index) => {
+                  {accounts.map(account => {
                     const isExpanded = expandedRows.has(account.id);
                     const installments = account.installments || [];
                     const progress = hasInstallments(account)
                       ? computeInstallmentProgress(installments)
                       : null;
                     const accountSettled = getAccountSettledAmount(account);
+                    const counterpartyName = getCounterpartyName(account);
 
                     return (
                       <React.Fragment key={account.id}>
                         <MotionTableRow
                           hover
-                          initial={{ opacity: 0, y: 10 }}
+                          initial={{ opacity: 0, y: 6 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, x: -20 }}
-                          transition={{ delay: index * 0.03, duration: 0.2 }}
+                          transition={{ duration: 0.16 }}
                         >
                           <TableCell>
                             {hasInstallments(account) && (
                               <IconButton
                                 size="small"
                                 onClick={() => toggleRow(account.id)}
+                                aria-label={
+                                  isExpanded
+                                    ? `Recolher parcelas de ${counterpartyName}`
+                                    : `Expandir parcelas de ${counterpartyName}`
+                                }
+                                aria-expanded={isExpanded}
                               >
                                 {isExpanded ? (
                                   <ExpandLessIcon />
@@ -754,6 +855,9 @@ export function AccountsTable<
                                       variant="caption"
                                       color="text.secondary"
                                       fontWeight={500}
+                                      sx={{
+                                        fontVariantNumeric: 'tabular-nums',
+                                      }}
                                     >
                                       {progress.paidCount}/{progress.totalCount}{' '}
                                       parcelas
@@ -762,6 +866,9 @@ export function AccountsTable<
                                       variant="caption"
                                       color="text.secondary"
                                       fontWeight={600}
+                                      sx={{
+                                        fontVariantNumeric: 'tabular-nums',
+                                      }}
                                     >
                                       {progress.percentage}%
                                     </Typography>
@@ -792,7 +899,10 @@ export function AccountsTable<
                                   alignItems: 'flex-end',
                                 }}
                               >
-                                <Typography fontWeight="medium">
+                                <Typography
+                                  fontWeight="medium"
+                                  sx={{ fontVariantNumeric: 'tabular-nums' }}
+                                >
                                   {formatCurrency(account.nextUnpaidAmount)}
                                 </Typography>
                                 <Typography
@@ -800,13 +910,17 @@ export function AccountsTable<
                                   sx={{
                                     color: 'text.secondary',
                                     fontWeight: 500,
+                                    fontVariantNumeric: 'tabular-nums',
                                   }}
                                 >
                                   Total: {formatCurrency(account.amount)}
                                 </Typography>
                               </Box>
                             ) : (
-                              <Typography fontWeight="medium">
+                              <Typography
+                                fontWeight="medium"
+                                sx={{ fontVariantNumeric: 'tabular-nums' }}
+                              >
                                 {formatCurrency(account.amount)}
                               </Typography>
                             )}
@@ -821,7 +935,10 @@ export function AccountsTable<
                             >
                               {account.nextUnpaidDueDate ? (
                                 <>
-                                  <Typography variant="body2">
+                                  <Typography
+                                    variant="body2"
+                                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                                  >
                                     {formatLocalDate(account.nextUnpaidDueDate)}
                                   </Typography>
                                   {account.installments?.some(
@@ -836,14 +953,6 @@ export function AccountsTable<
                                         height: 20,
                                         fontSize: '0.65rem',
                                         fontWeight: 600,
-                                        animation:
-                                          'pulse 2s ease-in-out infinite',
-                                        '@media (prefers-reduced-motion: reduce)':
-                                          { animation: 'none' },
-                                        '@keyframes pulse': {
-                                          '0%, 100%': { opacity: 1 },
-                                          '50%': { opacity: 0.7 },
-                                        },
                                       }}
                                     />
                                   )}
@@ -864,64 +973,76 @@ export function AccountsTable<
                                 justifyContent: 'flex-end',
                               }}
                             >
-                              <Tooltip title="Editar">
-                                <IconButton
-                                  size="small"
-                                  color="primary"
-                                  onClick={() => onEdit(account)}
-                                >
-                                  <EditIcon fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
+                              {canEdit && (
+                                <Tooltip title="Editar">
+                                  <IconButton
+                                    size="small"
+                                    color="primary"
+                                    aria-label={`Editar conta de ${counterpartyName}`}
+                                    onClick={() => onEdit(account)}
+                                  >
+                                    <EditIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
                               {onViewPayments && accountSettled > 0 && (
                                 <Tooltip title={copy.viewSettlementsTooltip}>
                                   <IconButton
                                     size="small"
                                     color="info"
+                                    aria-label={`${copy.viewSettlementsTooltip} de ${counterpartyName}`}
                                     onClick={() => onViewPayments(account)}
                                   >
                                     <HistoryIcon fontSize="small" />
                                   </IconButton>
                                 </Tooltip>
                               )}
-                              <Tooltip
-                                title={
-                                  account.installments?.length > 1
-                                    ? copy.registerOnInstallmentsTooltip
-                                    : copy.registerSettlementTooltip
-                                }
-                              >
-                                <span>
-                                  <IconButton
-                                    size="small"
-                                    color="success"
-                                    onClick={() => {
-                                      if (account.installments?.length === 1) {
-                                        onPayment(account.installments[0]);
-                                      } else {
-                                        onPayment(account);
+                              {canRegisterPayment && (
+                                <Tooltip
+                                  title={
+                                    account.installments?.length > 1
+                                      ? copy.registerOnInstallmentsTooltip
+                                      : copy.registerSettlementTooltip
+                                  }
+                                >
+                                  <span>
+                                    <IconButton
+                                      size="small"
+                                      color="success"
+                                      aria-label={`${copy.registerSettlementTooltip} de ${counterpartyName}`}
+                                      onClick={() => {
+                                        if (
+                                          account.installments?.length === 1
+                                        ) {
+                                          onPayment(account.installments[0]);
+                                        } else {
+                                          onPayment(account);
+                                        }
+                                      }}
+                                      disabled={
+                                        account.status === 'PAID' ||
+                                        account.installments?.length > 1
                                       }
-                                    }}
-                                    disabled={
-                                      account.status === 'PAID' ||
-                                      account.installments?.length > 1
-                                    }
-                                  >
-                                    <PaymentIcon fontSize="small" />
-                                  </IconButton>
-                                </span>
-                              </Tooltip>
-                              <Tooltip title="Excluir">
-                                <span>
-                                  <IconButton
-                                    size="small"
-                                    color="error"
-                                    onClick={() => onDelete(account)}
-                                  >
-                                    <DeleteIcon fontSize="small" />
-                                  </IconButton>
-                                </span>
-                              </Tooltip>
+                                    >
+                                      <PaymentIcon fontSize="small" />
+                                    </IconButton>
+                                  </span>
+                                </Tooltip>
+                              )}
+                              {canDelete && (
+                                <Tooltip title="Excluir">
+                                  <span>
+                                    <IconButton
+                                      size="small"
+                                      color="error"
+                                      aria-label={`Excluir conta de ${counterpartyName}`}
+                                      onClick={() => onDelete(account)}
+                                    >
+                                      <DeleteIcon fontSize="small" />
+                                    </IconButton>
+                                  </span>
+                                </Tooltip>
+                              )}
                             </Box>
                           </TableCell>
                         </MotionTableRow>
@@ -945,7 +1066,8 @@ export function AccountsTable<
                                   >
                                     Parcelas
                                   </Typography>
-                                  {onAppendInstallments &&
+                                  {canManageInstallments &&
+                                    onAppendInstallments &&
                                     hasOpenInstallment(account) && (
                                       <Button
                                         size="small"
@@ -1020,127 +1142,117 @@ export function AccountsTable<
                                                     installment.installmentNumber,
                                                     installments.length
                                                   )}
+                                                  sx={{
+                                                    fontVariantNumeric:
+                                                      'tabular-nums',
+                                                  }}
                                                 >
-                                                  {installment.installmentNumber ===
-                                                    1 && '🏁'}
-                                                  {installment.installmentNumber ===
-                                                    installments.length && '🎯'}
-                                                  {
-                                                    installment.installmentNumber
-                                                  }
-                                                  /{installments.length}
+                                                  {installments.length === 1
+                                                    ? 'Única'
+                                                    : `${installment.installmentNumber}/${installments.length}`}
                                                 </Typography>
-                                                {installment.installmentNumber ===
-                                                  1 && (
-                                                  <Chip
-                                                    label="1ª"
-                                                    size="small"
-                                                    color="primary"
-                                                    variant="outlined"
-                                                    sx={{
-                                                      fontSize: '0.65rem',
-                                                      height: '16px',
-                                                      minWidth: '24px',
-                                                    }}
-                                                  />
-                                                )}
-                                                {installment.installmentNumber ===
-                                                  installments.length && (
-                                                  <Chip
-                                                    label="Última"
-                                                    size="small"
-                                                    color="success"
-                                                    variant="outlined"
-                                                    sx={{
-                                                      fontSize: '0.65rem',
-                                                      height: '16px',
-                                                    }}
-                                                  />
-                                                )}
-                                                {(installment.lineItemsCount ??
-                                                  0) > 0 && (
-                                                  <Tooltip
-                                                    arrow
-                                                    title={
-                                                      <Box>
-                                                        <Typography
-                                                          variant="caption"
-                                                          fontWeight={600}
-                                                          display="block"
-                                                          sx={{ mb: 0.5 }}
-                                                        >
-                                                          {
-                                                            installment.lineItemsCount
-                                                          }{' '}
-                                                          {installment.lineItemsCount ===
-                                                          1
-                                                            ? 'item detalhado'
-                                                            : 'itens detalhados'}
-                                                        </Typography>
-                                                        {(
-                                                          installment.lineItems ??
-                                                          []
-                                                        )
-                                                          .slice(0, 5)
-                                                          .map(li => (
-                                                            <Typography
-                                                              key={li.id}
-                                                              variant="caption"
-                                                              display="block"
-                                                              sx={{
-                                                                opacity: 0.85,
-                                                              }}
-                                                            >
-                                                              • {li.description}{' '}
-                                                              —{' '}
-                                                              {formatCurrency(
-                                                                li.amount
-                                                              )}
-                                                            </Typography>
-                                                          ))}
-                                                        {(installment.lineItemsCount ??
-                                                          0) > 5 && (
-                                                          <Typography
-                                                            variant="caption"
-                                                            display="block"
-                                                            sx={{
-                                                              mt: 0.5,
-                                                              opacity: 0.6,
-                                                            }}
-                                                          >
-                                                            ...e mais{' '}
-                                                            {(installment.lineItemsCount ??
-                                                              0) - 5}
-                                                          </Typography>
-                                                        )}
-                                                      </Box>
-                                                    }
-                                                  >
+                                                {installments.length > 1 &&
+                                                  installment.installmentNumber ===
+                                                    1 && (
                                                     <Chip
-                                                      icon={
-                                                        <ListAltIcon
-                                                          sx={{
-                                                            fontSize:
-                                                              '0.75rem !important',
-                                                          }}
-                                                        />
-                                                      }
-                                                      label={
-                                                        installment.lineItemsCount
-                                                      }
+                                                      label="1ª"
                                                       size="small"
-                                                      color="secondary"
+                                                      color="primary"
                                                       variant="outlined"
                                                       sx={{
                                                         fontSize: '0.65rem',
-                                                        height: 18,
-                                                        cursor: 'default',
-                                                        '& .MuiChip-icon': {
-                                                          ml: '4px',
-                                                        },
+                                                        height: '16px',
+                                                        minWidth: '24px',
                                                       }}
                                                     />
-                                                  </Tooltip>
+                                                  )}
+                                                {installments.length > 1 &&
+                                                  installment.installmentNumber ===
+                                                    installments.length && (
+                                                    <Chip
+                                                      label="Última"
+                                                      size="small"
+                                                      color="success"
+                                                      variant="outlined"
+                                                      sx={{
+                                                        fontSize: '0.65rem',
+                                                        height: '16px',
+                                                      }}
+                                                    />
+                                                  )}
+                                                {(installment.lineItemsCount ??
+                                                  0) > 0 && (
+                                                  <Chip
+                                                    component="button"
+                                                    type="button"
+                                                    clickable
+                                                    aria-label={`Ver ${installment.lineItemsCount} ${installment.lineItemsCount === 1 ? 'item detalhado' : 'itens detalhados'} da parcela ${installment.installmentNumber}`}
+                                                    onClick={event =>
+                                                      openDetailPopover(
+                                                        event,
+                                                        `${installment.lineItemsCount} ${installment.lineItemsCount === 1 ? 'item detalhado' : 'itens detalhados'}`,
+                                                        <Box>
+                                                          {(
+                                                            installment.lineItems ??
+                                                            []
+                                                          )
+                                                            .slice(0, 8)
+                                                            .map(li => (
+                                                              <Typography
+                                                                key={li.id}
+                                                                variant="caption"
+                                                                display="block"
+                                                                sx={{
+                                                                  fontVariantNumeric:
+                                                                    'tabular-nums',
+                                                                }}
+                                                              >
+                                                                •{' '}
+                                                                {li.description}{' '}
+                                                                —{' '}
+                                                                {formatCurrency(
+                                                                  li.amount
+                                                                )}
+                                                              </Typography>
+                                                            ))}
+                                                          {(installment.lineItemsCount ??
+                                                            0) > 8 && (
+                                                            <Typography
+                                                              variant="caption"
+                                                              color="text.secondary"
+                                                              display="block"
+                                                              sx={{ mt: 0.5 }}
+                                                            >
+                                                              ...e mais{' '}
+                                                              {(installment.lineItemsCount ??
+                                                                0) - 8}
+                                                            </Typography>
+                                                          )}
+                                                        </Box>
+                                                      )
+                                                    }
+                                                    icon={
+                                                      <ListAltIcon
+                                                        sx={{
+                                                          fontSize:
+                                                            '0.75rem !important',
+                                                        }}
+                                                      />
+                                                    }
+                                                    label={
+                                                      installment.lineItemsCount
+                                                    }
+                                                    size="small"
+                                                    color="secondary"
+                                                    variant="outlined"
+                                                    sx={{
+                                                      fontSize: '0.65rem',
+                                                      height: 18,
+                                                      '& .MuiChip-icon': {
+                                                        ml: '4px',
+                                                      },
+                                                    }}
+                                                  />
                                                 )}
                                               </Box>
                                             </TableCell>
@@ -1153,62 +1265,147 @@ export function AccountsTable<
                                                   gap: 0.5,
                                                 }}
                                               >
-                                                {editingInstallment ===
-                                                installment.id ? (
-                                                  <>
-                                                    <CurrencyField
-                                                      size="small"
-                                                      value={editAmount}
-                                                      onChange={setEditAmount}
+                                                {activeInlineEdit?.installmentId ===
+                                                  installment.id &&
+                                                activeInlineEdit.field ===
+                                                  'amount' ? (
+                                                  <Box
+                                                    sx={{
+                                                      display: 'flex',
+                                                      flexDirection: 'column',
+                                                      alignItems: 'flex-end',
+                                                      gap: 0.25,
+                                                    }}
+                                                    onKeyDown={event => {
+                                                      if (
+                                                        event.key === 'Enter'
+                                                      ) {
+                                                        event.preventDefault();
+                                                        void handleSaveEdit(
+                                                          account,
+                                                          installment
+                                                        );
+                                                      } else if (
+                                                        event.key === 'Escape'
+                                                      ) {
+                                                        event.preventDefault();
+                                                        handleCancelEdit();
+                                                      }
+                                                    }}
+                                                  >
+                                                    <Box
                                                       sx={{
-                                                        width: '140px',
-                                                        '& input': {
-                                                          textAlign: 'right',
-                                                          fontSize: '0.875rem',
-                                                          padding: '4px 8px',
-                                                        },
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        gap: 0.5,
                                                       }}
-                                                      autoFocus
-                                                    />
-                                                    <Tooltip title="Salvar">
-                                                      <IconButton
+                                                    >
+                                                      <CurrencyField
                                                         size="small"
-                                                        color="success"
-                                                        onClick={() =>
-                                                          handleSaveEdit(
-                                                            account,
-                                                            installment
-                                                          )
+                                                        value={editAmount}
+                                                        onChange={value => {
+                                                          setEditAmount(value);
+                                                          if (inlineEditError) {
+                                                            setInlineEditError(
+                                                              null
+                                                            );
+                                                          }
+                                                        }}
+                                                        disabled={
+                                                          isSavingInline
                                                         }
-                                                      >
-                                                        <CheckIcon fontSize="small" />
-                                                      </IconButton>
-                                                    </Tooltip>
-                                                    <Tooltip title="Cancelar">
-                                                      <IconButton
-                                                        size="small"
+                                                        error={Boolean(
+                                                          inlineEditError
+                                                        )}
+                                                        sx={{
+                                                          width: '140px',
+                                                          '& input': {
+                                                            textAlign: 'right',
+                                                            fontSize:
+                                                              '0.875rem',
+                                                            padding: '4px 8px',
+                                                            fontVariantNumeric:
+                                                              'tabular-nums',
+                                                          },
+                                                        }}
+                                                        autoFocus
+                                                      />
+                                                      <Tooltip title="Salvar">
+                                                        <span>
+                                                          <IconButton
+                                                            size="small"
+                                                            color="success"
+                                                            aria-label={`Salvar valor da parcela ${installment.installmentNumber}`}
+                                                            disabled={
+                                                              isSavingInline
+                                                            }
+                                                            onClick={() =>
+                                                              void handleSaveEdit(
+                                                                account,
+                                                                installment
+                                                              )
+                                                            }
+                                                          >
+                                                            {isSavingInline ? (
+                                                              <CircularProgress
+                                                                size={16}
+                                                                color="inherit"
+                                                              />
+                                                            ) : (
+                                                              <CheckIcon fontSize="small" />
+                                                            )}
+                                                          </IconButton>
+                                                        </span>
+                                                      </Tooltip>
+                                                      <Tooltip title="Cancelar">
+                                                        <span>
+                                                          <IconButton
+                                                            size="small"
+                                                            color="error"
+                                                            aria-label={`Cancelar edição do valor da parcela ${installment.installmentNumber}`}
+                                                            disabled={
+                                                              isSavingInline
+                                                            }
+                                                            onClick={
+                                                              handleCancelEdit
+                                                            }
+                                                          >
+                                                            <CloseIcon fontSize="small" />
+                                                          </IconButton>
+                                                        </span>
+                                                      </Tooltip>
+                                                    </Box>
+                                                    {inlineEditError && (
+                                                      <Typography
+                                                        variant="caption"
                                                         color="error"
-                                                        onClick={
-                                                          handleCancelEdit
-                                                        }
+                                                        role="alert"
                                                       >
-                                                        <CloseIcon fontSize="small" />
-                                                      </IconButton>
-                                                    </Tooltip>
-                                                  </>
+                                                        {inlineEditError}
+                                                      </Typography>
+                                                    )}
+                                                  </Box>
                                                 ) : (
                                                   <>
-                                                    <Typography variant="body2">
+                                                    <Typography
+                                                      variant="body2"
+                                                      sx={{
+                                                        fontVariantNumeric:
+                                                          'tabular-nums',
+                                                      }}
+                                                    >
                                                       {formatCurrency(
                                                         installment.amount
                                                       )}
                                                     </Typography>
-                                                    {onUpdateInstallment &&
+                                                    {canManageInstallments &&
+                                                      onUpdateInstallment &&
                                                       installment.status ===
                                                         'PENDING' && (
                                                         <Tooltip title="Editar valor">
                                                           <IconButton
                                                             size="small"
+                                                            aria-label={`Editar valor da parcela ${installment.installmentNumber}`}
                                                             onClick={() =>
                                                               handleStartEdit(
                                                                 installment
@@ -1239,65 +1436,140 @@ export function AccountsTable<
                                                   gap: 1,
                                                 }}
                                               >
-                                                {editingDueDate ===
-                                                installment.id ? (
+                                                {activeInlineEdit?.installmentId ===
+                                                  installment.id &&
+                                                activeInlineEdit.field ===
+                                                  'dueDate' ? (
                                                   <Box
                                                     sx={{
                                                       display: 'flex',
-                                                      alignItems: 'center',
-                                                      gap: 0.5,
+                                                      flexDirection: 'column',
+                                                      alignItems: 'flex-start',
+                                                      gap: 0.25,
+                                                    }}
+                                                    onKeyDown={event => {
+                                                      if (
+                                                        event.key === 'Enter'
+                                                      ) {
+                                                        event.preventDefault();
+                                                        void handleSaveEditDueDate(
+                                                          account,
+                                                          installment
+                                                        );
+                                                      } else if (
+                                                        event.key === 'Escape'
+                                                      ) {
+                                                        event.preventDefault();
+                                                        handleCancelEdit();
+                                                      }
                                                     }}
                                                   >
-                                                    <TextField
-                                                      type="date"
-                                                      size="small"
-                                                      value={editDueDate}
-                                                      onChange={e =>
-                                                        setEditDueDate(
-                                                          e.target.value
-                                                        )
-                                                      }
+                                                    <Box
                                                       sx={{
-                                                        width: '140px',
-                                                        '& input': {
-                                                          fontSize: '0.875rem',
-                                                          padding: '4px 8px',
-                                                        },
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        gap: 0.5,
                                                       }}
-                                                      autoFocus
-                                                      InputLabelProps={{
-                                                        shrink: true,
-                                                      }}
-                                                    />
-                                                    <Tooltip title="Salvar">
-                                                      <IconButton
+                                                    >
+                                                      <TextField
+                                                        type="date"
                                                         size="small"
-                                                        color="success"
-                                                        onClick={() =>
-                                                          handleSaveEditDueDate(
-                                                            account,
-                                                            installment
-                                                          )
+                                                        value={editDueDate}
+                                                        disabled={
+                                                          isSavingInline
                                                         }
-                                                      >
-                                                        <CheckIcon fontSize="small" />
-                                                      </IconButton>
-                                                    </Tooltip>
-                                                    <Tooltip title="Cancelar">
-                                                      <IconButton
-                                                        size="small"
+                                                        error={Boolean(
+                                                          inlineEditError
+                                                        )}
+                                                        onChange={e => {
+                                                          setEditDueDate(
+                                                            e.target.value
+                                                          );
+                                                          if (inlineEditError) {
+                                                            setInlineEditError(
+                                                              null
+                                                            );
+                                                          }
+                                                        }}
+                                                        sx={{
+                                                          width: '140px',
+                                                          '& input': {
+                                                            fontSize:
+                                                              '0.875rem',
+                                                            padding: '4px 8px',
+                                                            fontVariantNumeric:
+                                                              'tabular-nums',
+                                                          },
+                                                        }}
+                                                        autoFocus
+                                                        InputLabelProps={{
+                                                          shrink: true,
+                                                        }}
+                                                      />
+                                                      <Tooltip title="Salvar">
+                                                        <span>
+                                                          <IconButton
+                                                            size="small"
+                                                            color="success"
+                                                            aria-label={`Salvar vencimento da parcela ${installment.installmentNumber}`}
+                                                            disabled={
+                                                              isSavingInline
+                                                            }
+                                                            onClick={() =>
+                                                              void handleSaveEditDueDate(
+                                                                account,
+                                                                installment
+                                                              )
+                                                            }
+                                                          >
+                                                            {isSavingInline ? (
+                                                              <CircularProgress
+                                                                size={16}
+                                                                color="inherit"
+                                                              />
+                                                            ) : (
+                                                              <CheckIcon fontSize="small" />
+                                                            )}
+                                                          </IconButton>
+                                                        </span>
+                                                      </Tooltip>
+                                                      <Tooltip title="Cancelar">
+                                                        <span>
+                                                          <IconButton
+                                                            size="small"
+                                                            color="error"
+                                                            aria-label={`Cancelar edição do vencimento da parcela ${installment.installmentNumber}`}
+                                                            disabled={
+                                                              isSavingInline
+                                                            }
+                                                            onClick={
+                                                              handleCancelEdit
+                                                            }
+                                                          >
+                                                            <CloseIcon fontSize="small" />
+                                                          </IconButton>
+                                                        </span>
+                                                      </Tooltip>
+                                                    </Box>
+                                                    {inlineEditError && (
+                                                      <Typography
+                                                        variant="caption"
                                                         color="error"
-                                                        onClick={
-                                                          handleCancelEdit
-                                                        }
+                                                        role="alert"
                                                       >
-                                                        <CloseIcon fontSize="small" />
-                                                      </IconButton>
-                                                    </Tooltip>
+                                                        {inlineEditError}
+                                                      </Typography>
+                                                    )}
                                                   </Box>
                                                 ) : (
                                                   <>
-                                                    <Typography variant="body2">
+                                                    <Typography
+                                                      variant="body2"
+                                                      sx={{
+                                                        fontVariantNumeric:
+                                                          'tabular-nums',
+                                                      }}
+                                                    >
                                                       {formatLocalDate(
                                                         installment.dueDate
                                                       )}
@@ -1313,31 +1585,17 @@ export function AccountsTable<
                                                             height: 18,
                                                             fontSize: '0.65rem',
                                                             fontWeight: 600,
-                                                            animation:
-                                                              'pulse 2s ease-in-out infinite',
-                                                            '@media (prefers-reduced-motion: reduce)':
-                                                              {
-                                                                animation:
-                                                                  'none',
-                                                              },
-                                                            '@keyframes pulse':
-                                                              {
-                                                                '0%, 100%': {
-                                                                  opacity: 1,
-                                                                },
-                                                                '50%': {
-                                                                  opacity: 0.7,
-                                                                },
-                                                              },
                                                           }}
                                                         />
                                                       )}
-                                                    {onUpdateInstallmentDueDate &&
+                                                    {canManageInstallments &&
+                                                      onUpdateInstallmentDueDate &&
                                                       installment.status ===
                                                         'PENDING' && (
                                                         <Tooltip title="Editar data">
                                                           <IconButton
                                                             size="small"
+                                                            aria-label={`Editar data de vencimento da parcela ${installment.installmentNumber}`}
                                                             onClick={() =>
                                                               handleStartEditDueDate(
                                                                 installment
@@ -1372,6 +1630,10 @@ export function AccountsTable<
                                                   variant="body2"
                                                   color="success.main"
                                                   fontWeight="medium"
+                                                  sx={{
+                                                    fontVariantNumeric:
+                                                      'tabular-nums',
+                                                  }}
                                                 >
                                                   {formatCurrency(
                                                     installmentSettled
@@ -1389,51 +1651,64 @@ export function AccountsTable<
                                             <TableCell>
                                               {installment.tags &&
                                               installment.tags.length > 0 ? (
-                                                <Tooltip
-                                                  title={
-                                                    <Box>
-                                                      {installment.tags
-                                                        .slice(0, 10)
-                                                        .map(t => (
-                                                          <Chip
-                                                            key={t.tag.id}
-                                                            label={t.tag.name}
-                                                            size="small"
+                                                <Chip
+                                                  component="button"
+                                                  type="button"
+                                                  clickable
+                                                  aria-label={`Ver ${installment.tags.length} tags da parcela ${installment.installmentNumber}`}
+                                                  onClick={event =>
+                                                    openDetailPopover(
+                                                      event,
+                                                      `Tags da parcela ${installment.installmentNumber}`,
+                                                      <Box
+                                                        sx={{
+                                                          display: 'flex',
+                                                          flexWrap: 'wrap',
+                                                          gap: 0.5,
+                                                        }}
+                                                      >
+                                                        {installment.tags
+                                                          ?.slice(0, 12)
+                                                          .map(t => (
+                                                            <Chip
+                                                              key={t.tag.id}
+                                                              label={t.tag.name}
+                                                              size="small"
+                                                              sx={{
+                                                                bgcolor:
+                                                                  t.tag.color ||
+                                                                  '#e0e0e0',
+                                                                color: '#fff',
+                                                              }}
+                                                            />
+                                                          ))}
+                                                        {(installment.tags
+                                                          ?.length ?? 0) >
+                                                          12 && (
+                                                          <Typography
+                                                            variant="caption"
+                                                            color="text.secondary"
                                                             sx={{
-                                                              m: 0.25,
-                                                              bgcolor:
-                                                                t.tag.color ||
-                                                                '#e0e0e0',
-                                                              color: '#fff',
+                                                              width: '100%',
+                                                              mt: 0.5,
                                                             }}
-                                                          />
-                                                        ))}
-                                                      {installment.tags.length >
-                                                        10 && (
-                                                        <Typography
-                                                          variant="caption"
-                                                          sx={{
-                                                            mt: 0.5,
-                                                            display: 'block',
-                                                          }}
-                                                        >
-                                                          ...e mais{' '}
-                                                          {installment.tags
-                                                            .length - 10}{' '}
-                                                          tags
-                                                        </Typography>
-                                                      )}
-                                                    </Box>
+                                                          >
+                                                            ...e mais{' '}
+                                                            {(installment.tags
+                                                              ?.length ?? 0) -
+                                                              12}{' '}
+                                                            tags
+                                                          </Typography>
+                                                        )}
+                                                      </Box>
+                                                    )
                                                   }
-                                                >
-                                                  <Chip
-                                                    icon={<LocalOfferIcon />}
-                                                    label={`+${installment.tags.length}`}
-                                                    size="small"
-                                                    color="primary"
-                                                    variant="outlined"
-                                                  />
-                                                </Tooltip>
+                                                  icon={<LocalOfferIcon />}
+                                                  label={`+${installment.tags.length}`}
+                                                  size="small"
+                                                  color="primary"
+                                                  variant="outlined"
+                                                />
                                               ) : (
                                                 <Typography
                                                   variant="body2"
@@ -1445,14 +1720,30 @@ export function AccountsTable<
                                             </TableCell>
                                             <TableCell>
                                               {installment.notes ? (
-                                                <Tooltip
-                                                  title={installment.notes}
+                                                <IconButton
+                                                  size="small"
+                                                  aria-label={`Ver observações da parcela ${installment.installmentNumber}`}
+                                                  onClick={event =>
+                                                    openDetailPopover(
+                                                      event,
+                                                      `Observações da parcela ${installment.installmentNumber}`,
+                                                      <Typography
+                                                        variant="body2"
+                                                        sx={{
+                                                          whiteSpace:
+                                                            'pre-wrap',
+                                                        }}
+                                                      >
+                                                        {installment.notes}
+                                                      </Typography>
+                                                    )
+                                                  }
                                                 >
                                                   <CommentIcon
                                                     fontSize="small"
                                                     color="action"
                                                   />
-                                                </Tooltip>
+                                                </IconButton>
                                               ) : (
                                                 <Typography
                                                   variant="body2"
@@ -1480,6 +1771,7 @@ export function AccountsTable<
                                                       <IconButton
                                                         size="small"
                                                         color="info"
+                                                        aria-label={`${copy.viewSettlementsTooltip} da parcela ${installment.installmentNumber}`}
                                                         onClick={() =>
                                                           onViewPayments(
                                                             account
@@ -1490,43 +1782,49 @@ export function AccountsTable<
                                                       </IconButton>
                                                     </Tooltip>
                                                   )}
-                                                {onEditInstallment && (
-                                                  <Tooltip title="Editar parcela completa">
-                                                    <IconButton
-                                                      size="small"
-                                                      onClick={() =>
-                                                        onEditInstallment(
-                                                          account,
-                                                          installment
-                                                        )
-                                                      }
-                                                    >
-                                                      <EditNoteIcon fontSize="small" />
-                                                    </IconButton>
+                                                {canManageInstallments &&
+                                                  onEditInstallment && (
+                                                    <Tooltip title="Editar parcela completa">
+                                                      <IconButton
+                                                        size="small"
+                                                        aria-label={`Editar parcela ${installment.installmentNumber} completa`}
+                                                        onClick={() =>
+                                                          onEditInstallment(
+                                                            account,
+                                                            installment
+                                                          )
+                                                        }
+                                                      >
+                                                        <EditNoteIcon fontSize="small" />
+                                                      </IconButton>
+                                                    </Tooltip>
+                                                  )}
+                                                {canRegisterPayment && (
+                                                  <Tooltip
+                                                    title={
+                                                      copy.registerSettlementTooltip
+                                                    }
+                                                  >
+                                                    <span>
+                                                      <IconButton
+                                                        size="small"
+                                                        color="success"
+                                                        aria-label={`${copy.registerSettlementTooltip} da parcela ${installment.installmentNumber}`}
+                                                        onClick={() =>
+                                                          onPayment(installment)
+                                                        }
+                                                        disabled={
+                                                          installment.status ===
+                                                          'PAID'
+                                                        }
+                                                      >
+                                                        <PaymentIcon fontSize="small" />
+                                                      </IconButton>
+                                                    </span>
                                                   </Tooltip>
                                                 )}
-                                                <Tooltip
-                                                  title={
-                                                    copy.registerSettlementTooltip
-                                                  }
-                                                >
-                                                  <span>
-                                                    <IconButton
-                                                      size="small"
-                                                      color="success"
-                                                      onClick={() =>
-                                                        onPayment(installment)
-                                                      }
-                                                      disabled={
-                                                        installment.status ===
-                                                        'PAID'
-                                                      }
-                                                    >
-                                                      <PaymentIcon fontSize="small" />
-                                                    </IconButton>
-                                                  </span>
-                                                </Tooltip>
-                                                {onDeleteInstallment &&
+                                                {canManageInstallments &&
+                                                  onDeleteInstallment &&
                                                   installment.status ===
                                                     'PENDING' &&
                                                   installments.length > 1 && (
@@ -1534,6 +1832,7 @@ export function AccountsTable<
                                                       <IconButton
                                                         size="small"
                                                         color="error"
+                                                        aria-label={`Excluir parcela ${installment.installmentNumber}`}
                                                         onClick={() =>
                                                           onDeleteInstallment(
                                                             account,
@@ -1578,6 +1877,23 @@ export function AccountsTable<
           </Typography>
         )}
       </Box>
+      <Popover
+        open={Boolean(detailPopover)}
+        anchorEl={detailPopover?.anchorEl}
+        onClose={closeDetailPopover}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+        PaperProps={{ sx: { p: 2, maxWidth: 320 } }}
+      >
+        {detailPopover && (
+          <Box>
+            <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1 }}>
+              {detailPopover.title}
+            </Typography>
+            {detailPopover.content}
+          </Box>
+        )}
+      </Popover>
     </Box>
   );
 }

@@ -46,7 +46,9 @@ test.describe('Mobile Web UX (Mocked)', () => {
     await expect(
       page.getByRole('button', { name: 'Relatórios' })
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Credores' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Fornecedores' })
+    ).toBeVisible();
     await page.keyboard.press('Escape');
 
     await bottomNav.getByRole('button', { name: 'Pagar' }).click();
@@ -100,7 +102,7 @@ test.describe('Mobile Web UX (Mocked)', () => {
     await expect(currencyInput).toHaveValue('123,45');
 
     const vendorInput = formDialog.getByPlaceholder(
-      'Digite para buscar um credor...'
+      'Selecione ou busque um fornecedor...'
     );
     await expect(vendorInput).toBeVisible();
     await vendorInput.fill('Energia');

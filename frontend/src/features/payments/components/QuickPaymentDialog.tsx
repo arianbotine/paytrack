@@ -359,7 +359,7 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                     >
                       <Box flex={1} minWidth={0}>
                         <Typography variant="caption" color="text.secondary">
-                          {isReceivable ? 'Devedor' : 'Credor'}
+                          {isReceivable ? 'Cliente' : 'Fornecedor'}
                         </Typography>
                         <Typography variant="subtitle1" fontWeight={600} noWrap>
                           {installmentInfo.entityName}
@@ -540,6 +540,14 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                         />
                       )}
                     />
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ display: 'block', pl: 3.5, mt: -0.5 }}
+                    >
+                      O valor total da conta também será recalculado para
+                      refletir o ajuste desta parcela.
+                    </Typography>
                   </Grid>
                 )}
 
@@ -550,7 +558,11 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                     render={({ field }) => (
                       <TextField
                         {...field}
-                        label="Data e Hora do Pagamento"
+                        label={
+                          isReceivable
+                            ? 'Data e Hora do Recebimento'
+                            : 'Data e Hora do Pagamento'
+                        }
                         type="datetime-local"
                         fullWidth
                         required
@@ -577,10 +589,18 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                     render={({ field }) => (
                       <Box>
                         <FormControl fullWidth required error={!!errors.method}>
-                          <InputLabel>Forma de Pagamento</InputLabel>
+                          <InputLabel>
+                            {isReceivable
+                              ? 'Forma de Recebimento'
+                              : 'Forma de Pagamento'}
+                          </InputLabel>
                           <Select
                             {...field}
-                            label="Forma de Pagamento"
+                            label={
+                              isReceivable
+                                ? 'Forma de Recebimento'
+                                : 'Forma de Pagamento'
+                            }
                             onChange={event => {
                               methodManuallyChanged.current = true;
                               setAutoFilledMethod(false);
@@ -599,7 +619,8 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                             </FormHelperText>
                           ) : autoFilledMethod ? (
                             <FormHelperText>
-                              Preenchido com o método do último pagamento desta
+                              Preenchido com o método do último{' '}
+                              {isReceivable ? 'recebimento' : 'pagamento'} desta
                               conta. Você pode alterá-lo.
                             </FormHelperText>
                           ) : null}
@@ -668,7 +689,11 @@ export const QuickPaymentDialog: React.FC<QuickPaymentDialogProps> = ({
                         fullWidth
                         multiline
                         rows={3}
-                        placeholder="Informações adicionais sobre o pagamento..."
+                        placeholder={
+                          isReceivable
+                            ? 'Informações adicionais sobre o recebimento...'
+                            : 'Informações adicionais sobre o pagamento...'
+                        }
                       />
                     )}
                   />

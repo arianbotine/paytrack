@@ -277,7 +277,11 @@ export const AppendInstallmentsDialog: React.FC<
                   <Typography variant="subtitle2">
                     Prévia das parcelas
                   </Typography>
-                  <Typography variant="body2" fontWeight={600}>
+                  <Typography
+                    variant="body2"
+                    fontWeight={600}
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
                     Novo total:{' '}
                     {formatCents(Math.round(currentAmount * 100) + amountCents)}
                   </Typography>
@@ -296,11 +300,16 @@ export const AppendInstallmentsDialog: React.FC<
                       <TableRow
                         key={`${installment.number}-${installment.dueDate}`}
                       >
-                        <TableCell>{installment.number}</TableCell>
-                        <TableCell>
+                        <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {installment.number}
+                        </TableCell>
+                        <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>
                           {formatLocalDate(installment.dueDate)}
                         </TableCell>
-                        <TableCell align="right">
+                        <TableCell
+                          align="right"
+                          sx={{ fontVariantNumeric: 'tabular-nums' }}
+                        >
                           {formatCents(installment.amountCents)}
                         </TableCell>
                       </TableRow>
