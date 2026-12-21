@@ -20,7 +20,7 @@ export { CreatePaymentOnAccountDto, UpdateInstallmentDto };
 export class AppendReceivableInstallmentsDto extends AppendAccountInstallmentsDto {}
 
 export class CreateReceivableDto extends BaseCreateAccountDto {
-  @ApiProperty({ example: 'uuid-do-devedor' })
+  @ApiProperty({ example: 'uuid-do-cliente' })
   @IsUUID()
   customerId!: string;
 }
@@ -30,7 +30,7 @@ export class UpdateReceivableDto extends PartialType(
 ) {}
 
 export class ReceivableFilterDto extends BaseAccountFilterDto {
-  @ApiPropertyOptional({ example: 'uuid-do-devedor' })
+  @ApiPropertyOptional({ example: 'uuid-do-cliente' })
   @IsUUID()
   @IsOptional()
   customerId?: string;

@@ -1,12 +1,20 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Box, Alert, Button, Stack, Typography } from '@mui/material';
 import { AnimatedPage } from '../../../shared/components';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { AccountSummaryBar } from '../../../shared/components/AccountSummaryBar';
+import { BatchSelectionBar } from '../../../shared/components/BatchSelectionBar';
+import { BatchPaymentDialog } from '../../../shared/components/BatchPaymentDialog';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { PaymentHistoryDialog } from '../../../shared/components/PaymentHistoryDialog';
 import { useAccountPermissions } from '../../../shared/hooks/useAccountPermissions';
+import { useAuthStore } from '../../../lib/stores/authStore';
+import {
+  buildBatchContextKey,
+  toggleBatchSelection,
+  type BatchSelectableItem,
+} from '../../../shared/utils/batchSelection';
 import type {
   AccountSortBy,
   AccountSortOrder,
@@ -78,6 +86,13 @@ export const PayablesPage: React.FC = () => {
     OverpaymentIssue[]
   >([]);
   const [selectedPayable, setSelectedPayable] = useState<Payable | null>(null);
+  const [duplicatePayable, setDuplicatePayable] = useState<Payable | null>(
+    null
+  );
+  const [batchSelection, setBatchSelection] = useState<
+    Map<string, BatchSelectableItem>
+  >(() => new Map());
+  const [batchDialogOpen, setBatchDialogOpen] = useState(false);
   const [selectedInstallment, setSelectedInstallment] =
     useState<PayableInstallment | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -135,7 +150,6 @@ export const PayablesPage: React.FC = () => {
         tagIds: nextPartial.tagIds ?? tagFilters,
         installmentTagIds:
           nextPartial.installmentTagIds ?? installmentTagFilters,
-        showOverdueOnly: nextPreset === 'overdue',
         duePreset: nextPreset,
         nextDueMonth:
           nextPartial.nextDueMonth !== undefined
@@ -201,6 +215,68 @@ export const PayablesPage: React.FC = () => {
     canRegisterPayment,
     canManageInstallments,
   } = useAccountPermissions();
+  const organizationId = useAuthStore(
+    state => state.user?.currentOrganization?.id
+  );
+
+  const batchContextKey = useMemo(
+    () =>
+      buildBatchContextKey({
+        organizationId,
+        status: statusFilter,
+        entityId: vendorFilter,
+        categoryId: categoryFilter,
+        tagIds: tagFilters,
+        installmentTagIds: installmentTagFilters,
+        duePreset,
+        nextDueMonth,
+        search: searchFilter,
+        sortBy,
+        sortOrder,
+      }),
+    [
+      organizationId,
+      statusFilter,
+      vendorFilter,
+      categoryFilter,
+      tagFilters,
+      installmentTagFilters,
+      duePreset,
+      nextDueMonth,
+      searchFilter,
+      sortBy,
+      sortOrder,
+    ]
+  );
+
+  useEffect(() => {
+    setBatchSelection(prev => (prev.size > 0 ? new Map() : prev));
+    setBatchDialogOpen(false);
+  }, [batchContextKey]);
+
+  const selectedBatchIds = useMemo(
+    () => new Set(batchSelection.keys()),
+    [batchSelection]
+  );
+  const selectedBatchItems = useMemo(
+    () => Array.from(batchSelection.values()),
+    [batchSelection]
+  );
+
+  const handleToggleBatchSelect = useCallback((item: BatchSelectableItem) => {
+    setBatchSelection(prev => toggleBatchSelection(prev, item));
+  }, []);
+
+  const handleClearBatchSelection = useCallback(() => {
+    setBatchSelection(new Map());
+    setBatchDialogOpen(false);
+  }, []);
+
+  const handleDuplicate = useCallback((payable: Payable) => {
+    setSelectedPayable(null);
+    setDuplicatePayable(payable);
+    setDialogOpen(true);
+  }, []);
 
   const dueRange = getDueDateRangeForPreset(duePreset);
 
@@ -252,6 +328,7 @@ export const PayablesPage: React.FC = () => {
   const handleCloseDialog = useCallback(() => {
     setDialogOpen(false);
     setSelectedPayable(null);
+    setDuplicatePayable(null);
   }, []);
 
   const handleCloseAppendInstallmentsDialog = useCallback(() => {
@@ -434,7 +511,6 @@ export const PayablesPage: React.FC = () => {
       }
       syncFiltersToUrl({
         duePreset: preset,
-        showOverdueOnly: preset === 'overdue',
         nextDueMonth: preset ? null : nextDueMonth,
       });
     },
@@ -475,7 +551,6 @@ export const PayablesPage: React.FC = () => {
       syncFiltersToUrl({
         nextDueMonth: month,
         duePreset: month ? null : duePreset,
-        showOverdueOnly: month ? false : duePreset === 'overdue',
       });
     },
     [duePreset, syncFiltersToUrl]
@@ -497,7 +572,6 @@ export const PayablesPage: React.FC = () => {
         categoryId: null,
         tagIds: [],
         installmentTagIds: [],
-        showOverdueOnly: false,
         duePreset: null,
         search: '',
         nextDueMonth: null,
@@ -787,11 +861,18 @@ export const PayablesPage: React.FC = () => {
           sortBy={sortBy}
           sortOrder={sortOrder}
           onSortChange={handleSortChange}
+          onDuplicate={canCreate ? handleDuplicate : undefined}
+          selectedBatchIds={selectedBatchIds}
+          onToggleBatchSelect={
+            canRegisterPayment ? handleToggleBatchSelect : undefined
+          }
         />
 
         <PayableFormDialog
           open={dialogOpen}
           payable={selectedPayable}
+          duplicateFrom={duplicatePayable}
+          canCreateCounterparty={canCreate}
           vendors={vendors}
           categories={categories}
           tags={tags}
@@ -1003,6 +1084,28 @@ export const PayablesPage: React.FC = () => {
           onSubmit={handleAppendInstallmentsSubmit}
           onClose={handleCloseAppendInstallmentsDialog}
         />
+
+        {canRegisterPayment && (
+          <>
+            <BatchSelectionBar
+              mode="payable"
+              selectedItems={selectedBatchItems}
+              hidden={batchDialogOpen}
+              onClear={handleClearBatchSelection}
+              onConfirm={() => setBatchDialogOpen(true)}
+            />
+            <BatchPaymentDialog
+              open={batchDialogOpen}
+              mode="payable"
+              items={selectedBatchItems}
+              onClose={() => setBatchDialogOpen(false)}
+              onSuccess={() => {
+                setBatchDialogOpen(false);
+                handleClearBatchSelection();
+              }}
+            />
+          </>
+        )}
       </Box>
     </AnimatedPage>
   );

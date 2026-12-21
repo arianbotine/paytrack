@@ -32,7 +32,7 @@ export { CreatePaymentOnAccountDto, UpdateInstallmentDto };
 export class AppendPayableInstallmentsDto extends AppendAccountInstallmentsDto {}
 
 export class CreatePayableDto extends BaseCreateAccountDto {
-  @ApiProperty({ example: 'uuid-do-credor' })
+  @ApiProperty({ example: 'uuid-do-fornecedor' })
   @IsUUID()
   vendorId!: string;
 }
@@ -42,7 +42,7 @@ export class UpdatePayableDto extends PartialType(
 ) {}
 
 export class PayableFilterDto extends BaseAccountFilterDto {
-  @ApiPropertyOptional({ example: 'uuid-do-credor' })
+  @ApiPropertyOptional({ example: 'uuid-do-fornecedor' })
   @IsUUID()
   @IsOptional()
   vendorId?: string;

@@ -3,8 +3,11 @@ import type { Payable, PayableFormData, Vendor, Category, Tag } from '../types';
 import {
   AccountFormDialog,
   type AccountFormPayload,
+  type DuplicateAccountData,
   type EditableAccountData,
 } from '../../../shared/components/AccountFormDialog';
+import { advanceDateByOneMonth } from '../../../shared/utils/dateShift';
+import { getTodayLocalInput } from '../../../shared/utils/dateUtils';
 import {
   useLatestPayableAccount,
   useLatestPayableByCategory,
@@ -13,6 +16,8 @@ import {
 interface PayableFormDialogProps {
   open: boolean;
   payable: Payable | null;
+  duplicateFrom?: Payable | null;
+  canCreateCounterparty?: boolean;
   vendors: Vendor[];
   categories: Category[];
   tags: Tag[];
@@ -24,6 +29,8 @@ interface PayableFormDialogProps {
 export const PayableFormDialog: React.FC<PayableFormDialogProps> = ({
   open,
   payable,
+  duplicateFrom = null,
+  canCreateCounterparty = true,
   vendors,
   categories,
   tags,
@@ -45,6 +52,23 @@ export const PayableFormDialog: React.FC<PayableFormDialogProps> = ({
       notes: payable.notes,
     };
   }, [payable]);
+
+  const initialDuplicateData = useMemo<DuplicateAccountData | null>(() => {
+    if (!duplicateFrom) return null;
+    const baseDueDate =
+      duplicateFrom.installments?.[0]?.dueDate ??
+      duplicateFrom.nextUnpaidDueDate ??
+      getTodayLocalInput();
+    return {
+      amount: duplicateFrom.amount,
+      firstDueDate: advanceDateByOneMonth(baseDueDate),
+      counterpartyId: duplicateFrom.vendor.id,
+      categoryId: duplicateFrom.category?.id,
+      tagIds: duplicateFrom.tags.map(t => t.tag.id),
+      notes: duplicateFrom.notes,
+      installmentCount: duplicateFrom.totalInstallments,
+    };
+  }, [duplicateFrom]);
 
   const handleSubmit = (data: AccountFormPayload, isEditing: boolean) => {
     const { counterpartyId, ...rest } = data;
@@ -69,6 +93,8 @@ export const PayableFormDialog: React.FC<PayableFormDialogProps> = ({
       mode="payable"
       open={open}
       account={account}
+      initialDuplicateData={initialDuplicateData}
+      canCreateCounterparty={canCreateCounterparty}
       counterparties={vendors}
       categories={categories}
       tags={tags}

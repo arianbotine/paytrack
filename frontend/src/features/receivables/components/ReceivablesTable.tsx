@@ -4,6 +4,7 @@ import type {
   AccountSortBy,
   AccountSortOrder,
 } from '../../../shared/hooks/useAccounts';
+import type { BatchSelectableItem } from '../../../shared/utils/batchSelection';
 import type { Receivable, ReceivableInstallment } from '../types';
 
 interface ReceivablesTableProps {
@@ -48,6 +49,9 @@ interface ReceivablesTableProps {
   sortBy?: AccountSortBy;
   sortOrder?: AccountSortOrder;
   onSortChange?: (sortBy: AccountSortBy) => void;
+  onDuplicate?: (receivable: Receivable) => void;
+  selectedBatchIds?: ReadonlySet<string>;
+  onToggleBatchSelect?: (item: BatchSelectableItem) => void;
 }
 
 export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({

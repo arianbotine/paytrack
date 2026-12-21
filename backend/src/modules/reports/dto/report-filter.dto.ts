@@ -94,7 +94,7 @@ export class PaymentsReportFilterDto extends PaginationDto {
 
   @ApiPropertyOptional({
     type: [String],
-    description: 'IDs dos clientes/devedores para filtrar',
+    description: 'IDs dos clientes para filtrar',
     example: ['uuid-1', 'uuid-2'],
   })
   @IsArray()

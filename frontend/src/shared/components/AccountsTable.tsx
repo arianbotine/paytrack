@@ -26,6 +26,12 @@ import {
   useTheme,
   TextField,
   Popover,
+  Checkbox,
+  Divider,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -40,6 +46,8 @@ import CommentIcon from '@mui/icons-material/Comment';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import AddIcon from '@mui/icons-material/Add';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { motion, AnimatePresence } from 'framer-motion';
 import { StatusChip } from './StatusChip';
 import { TableSkeleton, MobileAccountCardsSkeleton } from './TableSkeleton';
@@ -51,6 +59,7 @@ import { formatLocalDate } from '../utils/dateUtils';
 import { formatCurrency } from '../utils/currencyUtils';
 import { computeInstallmentProgress } from '../utils/installmentUtils';
 import type { AccountSortBy, AccountSortOrder } from '../hooks/useAccounts';
+import type { BatchSelectableItem } from '../utils/batchSelection';
 
 export interface TableInstallmentLineItem {
   id: string;
@@ -128,6 +137,9 @@ interface AccountsTableProps<
   sortBy?: AccountSortBy;
   sortOrder?: AccountSortOrder;
   onSortChange?: (sortBy: AccountSortBy) => void;
+  onDuplicate?: (account: TAccount) => void;
+  selectedBatchIds?: ReadonlySet<string>;
+  onToggleBatchSelect?: (item: BatchSelectableItem) => void;
 }
 
 const MotionTableRow = motion.create(TableRow);
@@ -141,8 +153,6 @@ const MODE_COPY = {
     progressLabel: 'parcelas pagas',
     viewSettlementsTooltip: 'Ver pagamentos',
     registerSettlementTooltip: 'Registrar pagamento',
-    registerOnInstallmentsTooltip:
-      'Registrar pagamento diretamente nas parcelas',
   },
   receivable: {
     emptyTitle: 'Nenhuma conta a receber',
@@ -152,8 +162,6 @@ const MODE_COPY = {
     progressLabel: 'parcelas recebidas',
     viewSettlementsTooltip: 'Ver recebimentos',
     registerSettlementTooltip: 'Registrar recebimento',
-    registerOnInstallmentsTooltip:
-      'Registrar recebimento diretamente nas parcelas',
   },
 };
 
@@ -209,6 +217,9 @@ export function AccountsTable<
   sortBy,
   sortOrder = 'asc',
   onSortChange,
+  onDuplicate,
+  selectedBatchIds,
+  onToggleBatchSelect,
 }: AccountsTableProps<TAccount, TInstallment>) {
   const copy = MODE_COPY[mode];
   const theme = useTheme();
@@ -228,6 +239,24 @@ export function AccountsTable<
     title: string;
     content: React.ReactNode;
   } | null>(null);
+  const [rowMenuState, setRowMenuState] = useState<{
+    anchorEl: HTMLElement;
+    account: TAccount;
+  } | null>(null);
+
+  const showBatchColumn = Boolean(canRegisterPayment && onToggleBatchSelect);
+  const desktopColumnCount = showBatchColumn ? 7 : 6;
+
+  const openRowMenu = (
+    event: React.MouseEvent<HTMLButtonElement>,
+    account: TAccount
+  ) => {
+    setRowMenuState({ anchorEl: event.currentTarget, account });
+  };
+
+  const closeRowMenu = () => {
+    setRowMenuState(null);
+  };
 
   const openDetailPopover = (
     event: React.MouseEvent<HTMLElement>,
@@ -744,6 +773,7 @@ export function AccountsTable<
           <Table>
             <TableHead>
               <TableRow>
+                {showBatchColumn && <TableCell width={44} padding="checkbox" />}
                 <TableCell width={48} />
                 <TableCell>
                   {onSortChange ? (
@@ -801,10 +831,14 @@ export function AccountsTable<
               </TableRow>
             </TableHead>
             <TableBody>
-              {isLoading && <TableSkeleton columns={6} rows={5} />}
+              {isLoading && (
+                <TableSkeleton columns={desktopColumnCount} rows={5} />
+              )}
               {!isLoading && accounts.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6}>{renderEmptyState()}</TableCell>
+                  <TableCell colSpan={desktopColumnCount}>
+                    {renderEmptyState()}
+                  </TableCell>
                 </TableRow>
               )}
               {!isLoading && accounts.length > 0 && (
@@ -817,6 +851,42 @@ export function AccountsTable<
                       : null;
                     const accountSettled = getAccountSettledAmount(account);
                     const counterpartyName = getCounterpartyName(account);
+                    const nextOpenInstallment =
+                      getNextOpenInstallment(installments);
+                    const nextOpenRemaining = nextOpenInstallment
+                      ? Math.max(
+                          0,
+                          Math.round(
+                            (nextOpenInstallment.amount -
+                              getInstallmentSettledAmount(
+                                nextOpenInstallment
+                              )) *
+                              100
+                          ) / 100
+                        )
+                      : 0;
+                    const canBatchSelect = Boolean(
+                      nextOpenInstallment && nextOpenRemaining > 0
+                    );
+                    const isBatchSelected = Boolean(
+                      nextOpenInstallment &&
+                      selectedBatchIds?.has(nextOpenInstallment.id)
+                    );
+                    const actionVerb =
+                      mode === 'receivable' ? 'Receber' : 'Pagar';
+                    const primaryPaymentTooltip = nextOpenInstallment
+                      ? installments.length > 1
+                        ? `${actionVerb} ${nextOpenInstallment.installmentNumber}ª parcela — vence ${formatLocalDate(nextOpenInstallment.dueDate)}`
+                        : `${copy.registerSettlementTooltip} — vence ${formatLocalDate(nextOpenInstallment.dueDate)}`
+                      : copy.registerSettlementTooltip;
+                    const hasOverflowItems =
+                      canEdit ||
+                      (Boolean(onViewPayments) && accountSettled > 0) ||
+                      (canManageInstallments &&
+                        Boolean(onAppendInstallments) &&
+                        hasOpenInstallment(account)) ||
+                      (canCreate && Boolean(onDuplicate)) ||
+                      canDelete;
 
                     return (
                       <React.Fragment key={account.id}>
@@ -827,6 +897,33 @@ export function AccountsTable<
                           exit={{ opacity: 0, x: -20 }}
                           transition={{ duration: 0.16 }}
                         >
+                          {showBatchColumn && (
+                            <TableCell padding="checkbox">
+                              {canBatchSelect &&
+                                nextOpenInstallment &&
+                                onToggleBatchSelect && (
+                                  <Checkbox
+                                    size="small"
+                                    checked={isBatchSelected}
+                                    onChange={() =>
+                                      onToggleBatchSelect({
+                                        accountId: account.id,
+                                        installmentId: nextOpenInstallment.id,
+                                        installmentNumber:
+                                          nextOpenInstallment.installmentNumber,
+                                        totalInstallments: installments.length,
+                                        counterpartyName,
+                                        dueDate: nextOpenInstallment.dueDate,
+                                        remainingAmount: nextOpenRemaining,
+                                      })
+                                    }
+                                    inputProps={{
+                                      'aria-label': `Selecionar ${counterpartyName} para baixa em lote`,
+                                    }}
+                                  />
+                                )}
+                            </TableCell>
+                          )}
                           <TableCell>
                             {hasInstallments(account) && (
                               <IconButton
@@ -1027,76 +1124,40 @@ export function AccountsTable<
                                 display: 'flex',
                                 gap: 0.5,
                                 justifyContent: 'flex-end',
+                                alignItems: 'center',
                               }}
                             >
-                              {canEdit && (
-                                <Tooltip title="Editar">
+                              {canRegisterPayment && nextOpenInstallment && (
+                                <Tooltip title={primaryPaymentTooltip}>
                                   <IconButton
                                     size="small"
-                                    color="primary"
-                                    aria-label={`Editar conta de ${counterpartyName}`}
-                                    onClick={() => onEdit(account)}
+                                    color="success"
+                                    aria-label={`${primaryPaymentTooltip} de ${counterpartyName}`}
+                                    onClick={() =>
+                                      onPayment(nextOpenInstallment)
+                                    }
                                   >
-                                    <EditIcon fontSize="small" />
+                                    <PaymentIcon fontSize="small" />
                                   </IconButton>
                                 </Tooltip>
                               )}
-                              {onViewPayments && accountSettled > 0 && (
-                                <Tooltip title={copy.viewSettlementsTooltip}>
+                              {hasOverflowItems && (
+                                <Tooltip title="Mais ações">
                                   <IconButton
                                     size="small"
-                                    color="info"
-                                    aria-label={`${copy.viewSettlementsTooltip} de ${counterpartyName}`}
-                                    onClick={() => onViewPayments(account)}
+                                    aria-label={`Mais ações de ${counterpartyName}`}
+                                    aria-haspopup="menu"
+                                    aria-expanded={
+                                      rowMenuState?.account.id === account.id
+                                        ? 'true'
+                                        : undefined
+                                    }
+                                    onClick={event =>
+                                      openRowMenu(event, account)
+                                    }
                                   >
-                                    <HistoryIcon fontSize="small" />
+                                    <MoreVertIcon fontSize="small" />
                                   </IconButton>
-                                </Tooltip>
-                              )}
-                              {canRegisterPayment && (
-                                <Tooltip
-                                  title={
-                                    account.installments?.length > 1
-                                      ? copy.registerOnInstallmentsTooltip
-                                      : copy.registerSettlementTooltip
-                                  }
-                                >
-                                  <span>
-                                    <IconButton
-                                      size="small"
-                                      color="success"
-                                      aria-label={`${copy.registerSettlementTooltip} de ${counterpartyName}`}
-                                      onClick={() => {
-                                        if (
-                                          account.installments?.length === 1
-                                        ) {
-                                          onPayment(account.installments[0]);
-                                        } else {
-                                          onPayment(account);
-                                        }
-                                      }}
-                                      disabled={
-                                        account.status === 'PAID' ||
-                                        account.installments?.length > 1
-                                      }
-                                    >
-                                      <PaymentIcon fontSize="small" />
-                                    </IconButton>
-                                  </span>
-                                </Tooltip>
-                              )}
-                              {canDelete && (
-                                <Tooltip title="Excluir">
-                                  <span>
-                                    <IconButton
-                                      size="small"
-                                      color="error"
-                                      aria-label={`Excluir conta de ${counterpartyName}`}
-                                      onClick={() => onDelete(account)}
-                                    >
-                                      <DeleteIcon fontSize="small" />
-                                    </IconButton>
-                                  </span>
                                 </Tooltip>
                               )}
                             </Box>
@@ -1107,7 +1168,7 @@ export function AccountsTable<
                           <TableRow>
                             <TableCell
                               style={{ paddingBottom: 0, paddingTop: 0 }}
-                              colSpan={6}
+                              colSpan={desktopColumnCount}
                             >
                               <Collapse
                                 in={isExpanded}
@@ -1933,6 +1994,92 @@ export function AccountsTable<
           </Typography>
         )}
       </Box>
+      <Menu
+        anchorEl={rowMenuState?.anchorEl}
+        open={Boolean(rowMenuState)}
+        onClose={closeRowMenu}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        {rowMenuState && canEdit && (
+          <MenuItem
+            onClick={() => {
+              const target = rowMenuState.account;
+              closeRowMenu();
+              onEdit(target);
+            }}
+          >
+            <ListItemIcon>
+              <EditIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Editar</ListItemText>
+          </MenuItem>
+        )}
+        {rowMenuState &&
+          onViewPayments &&
+          getAccountSettledAmount(rowMenuState.account) > 0 && (
+            <MenuItem
+              onClick={() => {
+                const target = rowMenuState.account;
+                closeRowMenu();
+                onViewPayments(target);
+              }}
+            >
+              <ListItemIcon>
+                <HistoryIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText>{copy.viewSettlementsTooltip}</ListItemText>
+            </MenuItem>
+          )}
+        {rowMenuState &&
+          canManageInstallments &&
+          onAppendInstallments &&
+          hasOpenInstallment(rowMenuState.account) && (
+            <MenuItem
+              onClick={() => {
+                const target = rowMenuState.account;
+                closeRowMenu();
+                onAppendInstallments(target);
+              }}
+            >
+              <ListItemIcon>
+                <AddIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText>Adicionar parcelas</ListItemText>
+            </MenuItem>
+          )}
+        {rowMenuState && canCreate && onDuplicate && (
+          <MenuItem
+            onClick={() => {
+              const target = rowMenuState.account;
+              closeRowMenu();
+              onDuplicate(target);
+            }}
+          >
+            <ListItemIcon>
+              <ContentCopyIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Duplicar</ListItemText>
+          </MenuItem>
+        )}
+        {rowMenuState && canDelete && <Divider />}
+        {rowMenuState && canDelete && (
+          <MenuItem
+            sx={{ color: 'error.main' }}
+            onClick={() => {
+              const target = rowMenuState.account;
+              closeRowMenu();
+              onDelete(target);
+            }}
+          >
+            <ListItemIcon sx={{ color: 'inherit' }}>
+              <DeleteIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Excluir</ListItemText>
+          </MenuItem>
+        )}
+      </Menu>
+
       <Popover
         open={Boolean(detailPopover)}
         anchorEl={detailPopover?.anchorEl}

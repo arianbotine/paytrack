@@ -172,12 +172,12 @@ export class PaymentFilterDto {
   @IsOptional()
   type?: 'payable' | 'receivable';
 
-  @ApiPropertyOptional({ example: 'uuid-do-credor' })
+  @ApiPropertyOptional({ example: 'uuid-do-fornecedor' })
   @IsUUID()
   @IsOptional()
   vendorId?: string;
 
-  @ApiPropertyOptional({ example: 'uuid-do-devedor' })
+  @ApiPropertyOptional({ example: 'uuid-do-cliente' })
   @IsUUID()
   @IsOptional()
   customerId?: string;
@@ -195,7 +195,7 @@ export class PaymentFilterDto {
   @ApiPropertyOptional({
     example: 'PIX 123456',
     description:
-      'Busca textual por referência/comprovante, observações, credor ou devedor',
+      'Busca textual por referência/comprovante, observações, fornecedor ou cliente',
   })
   @Transform(({ value }) =>
     typeof value === 'string' ? value.trim() || undefined : value

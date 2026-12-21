@@ -26,7 +26,7 @@ export class VendorsController {
   constructor(private readonly vendorsService: VendorsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Listar todos os credores' })
+  @ApiOperation({ summary: 'Listar todos os fornecedores' })
   @ApiQuery({ name: 'includeInactive', required: false, type: Boolean })
   async findAll(
     @CurrentUser('organizationId') organizationId: string,
@@ -36,7 +36,7 @@ export class VendorsController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Obter credor por ID' })
+  @ApiOperation({ summary: 'Obter fornecedor por ID' })
   async findOne(
     @Param('id') id: string,
     @CurrentUser('organizationId') organizationId: string
@@ -46,7 +46,7 @@ export class VendorsController {
 
   @Post()
   @Roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
-  @ApiOperation({ summary: 'Criar novo credor' })
+  @ApiOperation({ summary: 'Criar novo fornecedor' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
     @Body() createDto: CreateVendorDto
@@ -56,7 +56,7 @@ export class VendorsController {
 
   @Patch(':id')
   @Roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
-  @ApiOperation({ summary: 'Atualizar credor' })
+  @ApiOperation({ summary: 'Atualizar fornecedor' })
   async update(
     @Param('id') id: string,
     @CurrentUser('organizationId') organizationId: string,
@@ -67,7 +67,7 @@ export class VendorsController {
 
   @Delete(':id')
   @Roles(UserRole.OWNER, UserRole.ADMIN)
-  @ApiOperation({ summary: 'Excluir credor' })
+  @ApiOperation({ summary: 'Excluir fornecedor' })
   async remove(
     @Param('id') id: string,
     @CurrentUser('organizationId') organizationId: string

@@ -9,8 +9,11 @@ import type {
 import {
   AccountFormDialog,
   type AccountFormPayload,
+  type DuplicateAccountData,
   type EditableAccountData,
 } from '../../../shared/components/AccountFormDialog';
+import { advanceDateByOneMonth } from '../../../shared/utils/dateShift';
+import { getTodayLocalInput } from '../../../shared/utils/dateUtils';
 import {
   useLatestReceivableAccount,
   useLatestReceivableByCategory,
@@ -19,6 +22,8 @@ import {
 interface ReceivableFormDialogProps {
   open: boolean;
   receivable: Receivable | null;
+  duplicateFrom?: Receivable | null;
+  canCreateCounterparty?: boolean;
   customers: Customer[];
   categories: Category[];
   tags: Tag[];
@@ -30,6 +35,8 @@ interface ReceivableFormDialogProps {
 export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
   open,
   receivable,
+  duplicateFrom = null,
+  canCreateCounterparty = true,
   customers,
   categories,
   tags,
@@ -51,6 +58,23 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
       notes: receivable.notes,
     };
   }, [receivable]);
+
+  const initialDuplicateData = useMemo<DuplicateAccountData | null>(() => {
+    if (!duplicateFrom) return null;
+    const baseDueDate =
+      duplicateFrom.installments?.[0]?.dueDate ??
+      duplicateFrom.nextUnpaidDueDate ??
+      getTodayLocalInput();
+    return {
+      amount: duplicateFrom.amount,
+      firstDueDate: advanceDateByOneMonth(baseDueDate),
+      counterpartyId: duplicateFrom.customer.id,
+      categoryId: duplicateFrom.category?.id,
+      tagIds: duplicateFrom.tags.map(t => t.tag.id),
+      notes: duplicateFrom.notes,
+      installmentCount: duplicateFrom.totalInstallments,
+    };
+  }, [duplicateFrom]);
 
   const handleSubmit = (data: AccountFormPayload, isEditing: boolean) => {
     const { counterpartyId, ...rest } = data;
@@ -75,6 +99,8 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
       mode="receivable"
       open={open}
       account={account}
+      initialDuplicateData={initialDuplicateData}
+      canCreateCounterparty={canCreateCounterparty}
       counterparties={customers}
       categories={categories}
       tags={tags}

@@ -46,6 +46,7 @@ import { ptBR } from 'date-fns/locale';
 import { formatCurrency } from '../utils/currencyUtils';
 import { getTodayLocalInput } from '../utils/dateUtils';
 import { ConfirmDialog } from './ConfirmDialog';
+import { QuickCreateCounterparty } from './QuickCreateCounterparty';
 import {
   generateInstallmentDueDates,
   calculateInstallmentAmounts,
@@ -124,10 +125,22 @@ interface LatestCategoryAccountQueryResult {
   isError: boolean;
 }
 
+export interface DuplicateAccountData {
+  amount: number;
+  firstDueDate: string;
+  counterpartyId: string;
+  categoryId?: string | null;
+  tagIds: string[];
+  notes?: string | null;
+  installmentCount: number;
+}
+
 interface AccountFormDialogProps {
   mode: 'payable' | 'receivable';
   open: boolean;
   account: EditableAccountData | null;
+  initialDuplicateData?: DuplicateAccountData | null;
+  canCreateCounterparty?: boolean;
   counterparties: AccountFormCounterparty[];
   categories: AccountFormCategory[];
   tags: AccountFormTag[];
@@ -228,6 +241,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
   mode,
   open,
   account,
+  initialDuplicateData = null,
+  canCreateCounterparty = true,
   counterparties,
   categories,
   tags,
@@ -252,6 +267,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
   >('total');
   const [quickCategoryOpen, setQuickCategoryOpen] = useState(false);
   const [quickTagOpen, setQuickTagOpen] = useState(false);
+  const [quickCounterpartyOpen, setQuickCounterpartyOpen] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [counterpartySearchValue, setCounterpartySearchValue] = useState('');
   const [copiedTagSourceKey, setCopiedTagSourceKey] = useState<string | null>(
@@ -472,13 +488,30 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
       });
       setUserInputValue(account.amount);
       setUserInputMode('total');
+    } else if (initialDuplicateData) {
+      const duplicatedCount = Math.max(
+        1,
+        initialDuplicateData.installmentCount || 1
+      );
+      setIsInstallment(duplicatedCount > 1);
+      reset({
+        amount: initialDuplicateData.amount,
+        firstDueDate: initialDuplicateData.firstDueDate || getTodayLocalInput(),
+        counterpartyId: initialDuplicateData.counterpartyId,
+        categoryId: initialDuplicateData.categoryId || '',
+        tagIds: initialDuplicateData.tagIds,
+        notes: initialDuplicateData.notes || '',
+        installmentCount: duplicatedCount,
+      });
+      setUserInputValue(initialDuplicateData.amount);
+      setUserInputMode('total');
     } else {
       reset(getDefaultAccountValues());
       setUserInputValue(null);
       setUserInputMode('total');
       setIsInstallment(false);
     }
-  }, [open, account, hasRecordedSettlements, reset]);
+  }, [open, account, initialDuplicateData, hasRecordedSettlements, reset]);
 
   const performClose = () => {
     setDiscardConfirmOpen(false);
@@ -651,46 +684,75 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
 
               <Grid container spacing={2} sx={{ mt: 0.5 }}>
                 <Grid item xs={12} tablet={4} md={6}>
-                  <Controller
-                    name="counterpartyId"
-                    control={control}
-                    render={({ field }) => (
-                      <Autocomplete
-                        options={counterparties}
-                        filterOptions={filterCounterpartiesFromStart}
-                        getOptionKey={item => item.id}
-                        getOptionLabel={item => item.name}
-                        isOptionEqualToValue={(option, value) =>
-                          option.id === value.id
-                        }
-                        value={
-                          counterparties.find(
-                            item => item.id === field.value
-                          ) ?? null
-                        }
-                        onChange={(_, item) => field.onChange(item?.id ?? '')}
-                        onInputChange={(_, value) =>
-                          setCounterpartySearchValue(value)
-                        }
-                        onBlur={field.onBlur}
-                        noOptionsText={
-                          counterpartySearchValue.trim()
-                            ? `Nenhum ${copy.counterpartyLower} encontrado para "${counterpartySearchValue.trim()}"`
-                            : `Nenhum ${copy.counterpartyLower} cadastrado`
-                        }
-                        renderInput={params => (
-                          <TextField
-                            {...params}
-                            inputRef={field.ref}
-                            label={copy.counterpartyLabel}
-                            placeholder={`Selecione ou busque um ${copy.counterpartyLower}...`}
-                            error={!!errors.counterpartyId}
-                            helperText={errors.counterpartyId?.message}
-                          />
-                        )}
-                      />
+                  <Box
+                    sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}
+                  >
+                    <Controller
+                      name="counterpartyId"
+                      control={control}
+                      render={({ field }) => (
+                        <Autocomplete
+                          sx={{ flexGrow: 1 }}
+                          options={counterparties}
+                          filterOptions={filterCounterpartiesFromStart}
+                          getOptionKey={item => item.id}
+                          getOptionLabel={item => item.name}
+                          isOptionEqualToValue={(option, value) =>
+                            option.id === value.id
+                          }
+                          value={
+                            counterparties.find(
+                              item => item.id === field.value
+                            ) ?? null
+                          }
+                          onChange={(_, item) => field.onChange(item?.id ?? '')}
+                          onInputChange={(_, value) =>
+                            setCounterpartySearchValue(value)
+                          }
+                          onBlur={field.onBlur}
+                          noOptionsText={
+                            counterpartySearchValue.trim()
+                              ? `Nenhum ${copy.counterpartyLower} encontrado para "${counterpartySearchValue.trim()}"`
+                              : `Nenhum ${copy.counterpartyLower} cadastrado`
+                          }
+                          renderInput={params => (
+                            <TextField
+                              {...params}
+                              inputRef={field.ref}
+                              label={copy.counterpartyLabel}
+                              placeholder={`Selecione ou busque um ${copy.counterpartyLower}...`}
+                              error={!!errors.counterpartyId}
+                              helperText={errors.counterpartyId?.message}
+                            />
+                          )}
+                        />
+                      )}
+                    />
+                    {canCreateCounterparty && (
+                      <Tooltip
+                        title={`Cadastrar novo ${copy.counterpartyLower}`}
+                        arrow
+                      >
+                        <IconButton
+                          aria-label={`Cadastrar novo ${copy.counterpartyLower}`}
+                          onClick={() => setQuickCounterpartyOpen(true)}
+                          disabled={isSubmitting}
+                          sx={{
+                            width: 40,
+                            height: 40,
+                            flexShrink: 0,
+                            color: 'primary.main',
+                            backgroundColor: 'primary.lighter',
+                            '&:hover': {
+                              backgroundColor: 'primary.light',
+                            },
+                          }}
+                        >
+                          <AddIcon />
+                        </IconButton>
+                      </Tooltip>
                     )}
-                  />
+                  </Box>
                 </Grid>
 
                 <Grid item xs={12} tablet={4} md={6}>
@@ -699,7 +761,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                       name="categoryId"
                       control={control}
                       render={({ field }) => (
-                        <FormControl fullWidth>
+                        <FormControl fullWidth size="small">
                           <InputLabel>Categoria</InputLabel>
                           <Select
                             {...field}
@@ -1464,6 +1526,16 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
         onCreated={tag => {
           const currentTags = watch('tagIds') || [];
           setValue('tagIds', [...currentTags, tag.id]);
+        }}
+      />
+
+      <QuickCreateCounterparty
+        key="quick-create-counterparty"
+        open={quickCounterpartyOpen}
+        mode={mode}
+        onClose={() => setQuickCounterpartyOpen(false)}
+        onCreated={created => {
+          setValue('counterpartyId', created.id, { shouldDirty: true });
         }}
       />
 

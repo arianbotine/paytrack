@@ -14,5 +14,3 @@ export type {
   FilterDatePreset,
   FilterDateRangeFieldProps,
 } from './FilterDateRangeField';
-export { FilterToggleChip } from './FilterToggleChip';
-export type { FilterToggleChipProps } from './FilterToggleChip';

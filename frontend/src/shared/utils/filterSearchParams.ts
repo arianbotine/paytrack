@@ -9,7 +9,6 @@ export interface AccountListFilterState {
   categoryId: string | null;
   tagIds: string[];
   installmentTagIds: string[];
-  showOverdueOnly: boolean;
   duePreset: DueDatePreset | null;
   nextDueMonth: string | null;
   search: string;
@@ -53,14 +52,6 @@ function parseCsvParam(value: string | null): string[] {
     .split(',')
     .map(item => item.trim())
     .filter(Boolean);
-}
-
-/**
- * Retorna a data de ontem no fuso horário local no formato `yyyy-MM-dd`,
- * evitando deslocamento de dia causado por `toISOString()`.
- */
-export function getLocalYesterdayDate(): string {
-  return format(subDays(new Date(), 1), 'yyyy-MM-dd');
 }
 
 /**
@@ -123,7 +114,6 @@ export function parseAccountFiltersFromSearchParams(
     categoryId: searchParams.get('categoryId') || null,
     tagIds: parseCsvParam(searchParams.get('tagIds')),
     installmentTagIds: parseCsvParam(searchParams.get('installmentTagIds')),
-    showOverdueOnly: duePreset === 'overdue',
     duePreset,
     nextDueMonth:
       !duePreset &&
@@ -176,14 +166,12 @@ export function serializeAccountFiltersToSearchParams(
   if (filters.installmentTagIds.length > 0) {
     next.set('installmentTagIds', filters.installmentTagIds.join(','));
   }
-  const effectivePreset =
-    filters.duePreset ?? (filters.showOverdueOnly ? 'overdue' : null);
-  if (effectivePreset === 'overdue') {
+  if (filters.duePreset === 'overdue') {
     next.set('overdue', '1');
-  } else if (effectivePreset) {
-    next.set('duePreset', effectivePreset);
+  } else if (filters.duePreset) {
+    next.set('duePreset', filters.duePreset);
   }
-  if (filters.nextDueMonth && !effectivePreset) {
+  if (filters.nextDueMonth && !filters.duePreset) {
     next.set('nextDueMonth', filters.nextDueMonth);
   }
   if (filters.search.trim()) {

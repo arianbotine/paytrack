@@ -148,6 +148,7 @@ test.describe('Estação Operacional de Contas (Mocked)', () => {
 
     const searchInput = page.getByPlaceholder(/Buscar por fornecedor/i);
     await expect(searchInput).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Tags' })).toBeVisible();
     const presetsGroup = page.getByRole('group', {
       name: 'Atalhos rápidos de vencimento',
     });

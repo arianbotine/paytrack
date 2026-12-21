@@ -26,7 +26,7 @@ export class CustomersController {
   constructor(private readonly customersService: CustomersService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Listar todos os devedores' })
+  @ApiOperation({ summary: 'Listar todos os clientes' })
   @ApiQuery({ name: 'includeInactive', required: false, type: Boolean })
   async findAll(
     @CurrentUser('organizationId') organizationId: string,
@@ -36,7 +36,7 @@ export class CustomersController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Obter devedor por ID' })
+  @ApiOperation({ summary: 'Obter cliente por ID' })
   async findOne(
     @Param('id') id: string,
     @CurrentUser('organizationId') organizationId: string
@@ -46,7 +46,7 @@ export class CustomersController {
 
   @Post()
   @Roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
-  @ApiOperation({ summary: 'Criar novo devedor' })
+  @ApiOperation({ summary: 'Criar novo cliente' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
     @Body() createDto: CreateCustomerDto
@@ -56,7 +56,7 @@ export class CustomersController {
 
   @Patch(':id')
   @Roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
-  @ApiOperation({ summary: 'Atualizar devedor' })
+  @ApiOperation({ summary: 'Atualizar cliente' })
   async update(
     @Param('id') id: string,
     @CurrentUser('organizationId') organizationId: string,
@@ -67,7 +67,7 @@ export class CustomersController {
 
   @Delete(':id')
   @Roles(UserRole.OWNER, UserRole.ADMIN)
-  @ApiOperation({ summary: 'Excluir devedor' })
+  @ApiOperation({ summary: 'Excluir cliente' })
   async remove(
     @Param('id') id: string,
     @CurrentUser('organizationId') organizationId: string

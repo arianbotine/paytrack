@@ -13,6 +13,7 @@ import { format, isValid, parse } from 'date-fns';
 import { ptBR } from 'date-fns/locale/pt-BR';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
+import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
 import {
@@ -57,9 +58,6 @@ export interface AccountFiltersProps {
   tagFilters: string[];
   onTagsChange: (tagIds: string[]) => void;
   tags: AccountFilterColoredItem[];
-
-  showOverdueOnly?: boolean;
-  onShowOverdueOnlyChange?: (show: boolean) => void;
 
   duePreset?: DueDatePreset | null;
   onDuePresetChange?: (preset: DueDatePreset | null) => void;
@@ -121,8 +119,6 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
   tagFilters,
   onTagsChange,
   tags,
-  showOverdueOnly = false,
-  onShowOverdueOnlyChange,
   duePreset = null,
   onDuePresetChange,
   searchFilter = '',
@@ -149,18 +145,9 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
     return () => window.clearTimeout(timer);
   }, [searchDraft, searchFilter, onSearchChange]);
 
-  const effectivePreset: DueDatePreset | null =
-    duePreset ?? (showOverdueOnly ? 'overdue' : null);
-
   const handleTogglePreset = (preset: DueDatePreset) => {
-    const nextPreset = effectivePreset === preset ? null : preset;
-    if (onDuePresetChange) {
-      onDuePresetChange(nextPreset);
-      return;
-    }
-    if (preset === 'overdue' && onShowOverdueOnlyChange) {
-      onShowOverdueOnlyChange(nextPreset === 'overdue');
-    }
+    const nextPreset = duePreset === preset ? null : preset;
+    onDuePresetChange?.(nextPreset);
   };
 
   const activeFiltersCount =
@@ -169,7 +156,7 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
     (categoryFilter ? 1 : 0) +
     tagFilters.length +
     installmentTagFilters.length +
-    (effectivePreset ? 1 : 0) +
+    (duePreset ? 1 : 0) +
     (nextDueMonth ? 1 : 0) +
     (searchFilter.trim() ? 1 : 0);
 
@@ -184,7 +171,6 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
     onCategoryChange(null);
     onTagsChange([]);
     onInstallmentTagsChange?.([]);
-    onShowOverdueOnlyChange?.(false);
     onDuePresetChange?.(null);
     onSearchChange?.('');
     onNextDueMonthChange?.(null);
@@ -214,30 +200,24 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
     });
   }
 
-  if (effectivePreset) {
+  if (duePreset) {
     const presetMeta = DUE_PRESET_OPTIONS.find(
-      option => option.value === effectivePreset
+      option => option.value === duePreset
     );
     activeChips.push({
-      id: `preset-${effectivePreset}`,
+      id: `preset-${duePreset}`,
       label:
-        effectivePreset === 'overdue'
+        duePreset === 'overdue'
           ? 'Apenas vencidas'
-          : `Vencimento: ${presetMeta?.label ?? effectivePreset}`,
-      color: effectivePreset === 'overdue' ? 'error' : 'primary',
+          : `Vencimento: ${presetMeta?.label ?? duePreset}`,
+      color: duePreset === 'overdue' ? 'error' : 'primary',
       icon:
-        effectivePreset === 'overdue' ? (
+        duePreset === 'overdue' ? (
           <EventBusyIcon fontSize="small" />
         ) : (
           <CalendarMonthIcon fontSize="small" />
         ),
-      onDelete: () => {
-        if (onDuePresetChange) {
-          onDuePresetChange(null);
-        } else {
-          onShowOverdueOnlyChange?.(false);
-        }
-      },
+      onDelete: () => onDuePresetChange?.(null),
     });
   }
 
@@ -314,6 +294,7 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
             sx={{
               display: 'flex',
               flexDirection: { xs: 'column', md: 'row' },
+              flexWrap: { md: 'wrap' },
               gap: 1.5,
               alignItems: { xs: 'stretch', md: 'center' },
             }}
@@ -329,7 +310,8 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
                   'aria-label': `Buscar por ${entityLabel.toLowerCase()}, observação ou categoria`,
                 }}
                 sx={{
-                  maxWidth: { md: 420 },
+                  flex: { md: '1 1 260px' },
+                  maxWidth: { lg: 360 },
                   '& .MuiOutlinedInput-root': { bgcolor: 'background.paper' },
                 }}
                 InputProps={{
@@ -356,7 +338,23 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
               />
             )}
 
-            {(onDuePresetChange || onShowOverdueOnlyChange) && (
+            <FilterEntityField
+              multiple
+              label="Tags"
+              placeholder="Filtrar por tags"
+              options={tags}
+              value={tagFilters}
+              onChange={onTagsChange}
+              limitTags={1}
+              startIcon={<LocalOfferIcon fontSize="small" />}
+              noOptionsText="Nenhuma tag encontrada"
+              sx={{
+                flex: { md: '1 1 220px' },
+                maxWidth: { lg: 300 },
+              }}
+            />
+
+            {onDuePresetChange && (
               <Stack
                 direction="row"
                 spacing={0.75}
@@ -365,10 +363,8 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
                 role="group"
                 aria-label="Atalhos rápidos de vencimento"
               >
-                {DUE_PRESET_OPTIONS.filter(
-                  option => onDuePresetChange || option.value === 'overdue'
-                ).map(option => {
-                  const selected = effectivePreset === option.value;
+                {DUE_PRESET_OPTIONS.map(option => {
+                  const selected = duePreset === option.value;
                   return (
                     <Chip
                       key={option.value}
@@ -453,19 +449,6 @@ export const AccountFilters: React.FC<AccountFiltersProps> = ({
             value={categoryFilter}
             onChange={onCategoryChange}
             noOptionsText="Nenhuma categoria encontrada"
-          />
-        </Grid>
-
-        <Grid item xs={12} md={6}>
-          <FilterEntityField
-            multiple
-            label="Tags"
-            placeholder="Selecione tags"
-            helperText="Filtra pelas tags atribuídas à conta principal"
-            options={tags}
-            value={tagFilters}
-            onChange={onTagsChange}
-            noOptionsText="Nenhuma tag encontrada"
           />
         </Grid>
 

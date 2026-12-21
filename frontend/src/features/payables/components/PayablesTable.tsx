@@ -4,6 +4,7 @@ import type {
   AccountSortBy,
   AccountSortOrder,
 } from '../../../shared/hooks/useAccounts';
+import type { BatchSelectableItem } from '../../../shared/utils/batchSelection';
 import type { Payable, PayableInstallment } from '../types';
 
 interface PayablesTableProps {
@@ -48,6 +49,9 @@ interface PayablesTableProps {
   sortBy?: AccountSortBy;
   sortOrder?: AccountSortOrder;
   onSortChange?: (sortBy: AccountSortBy) => void;
+  onDuplicate?: (payable: Payable) => void;
+  selectedBatchIds?: ReadonlySet<string>;
+  onToggleBatchSelect?: (item: BatchSelectableItem) => void;
 }
 
 export const PayablesTable: React.FC<PayablesTableProps> = ({
