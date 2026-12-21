@@ -1,17 +1,19 @@
 import React from 'react';
 import {
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
+  Alert,
+  Box,
   Button,
-  TextField,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
   MenuItem,
   Stack,
-  Box,
+  TextField,
   Typography,
-  CircularProgress,
-  IconButton,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
@@ -21,9 +23,16 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { format, isValid, parseISO } from 'date-fns';
-import { PAYMENT_METHODS, Payment } from '../types';
+import { PAYMENT_METHODS, type Payment } from '../types';
 import { useUpdatePayment } from '../hooks/usePayments';
+import { formatCurrency } from '../../../shared/utils/currencyUtils';
 import { toLocalDatetimeInput } from '../../../shared/utils/dateUtils';
+import {
+  PAYMENT_VISUAL_CONFIG,
+  getAllocationCounterpartName,
+  getAllocationInstallmentLabel,
+  resolvePaymentVisualKind,
+} from '../utils/paymentVisuals';
 
 const updatePaymentSchema = z.object({
   paymentDate: z.string().min(1, 'Data de registro é obrigatória'),
@@ -37,12 +46,14 @@ type UpdatePaymentFormData = z.infer<typeof updatePaymentSchema>;
 interface EditPaymentDialogProps {
   open: boolean;
   onClose: () => void;
+  onExited?: () => void;
   payment: Payment | null;
 }
 
 export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
   open,
   onClose,
+  onExited,
   payment,
 }) => {
   const theme = useTheme();
@@ -91,18 +102,22 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
 
   const handleClose = () => {
     if (!updateMutation.isPending) {
-      reset();
       onClose();
     }
   };
 
-  if (!payment) return null;
-
-  const isPayable = !!payment.allocations[0]?.payableInstallment;
-  const allocation = payment.allocations[0];
-  const entityName = isPayable
-    ? allocation?.payableInstallment?.payable?.vendor.name
-    : allocation?.receivableInstallment?.receivable?.customer.name;
+  const kind = payment ? resolvePaymentVisualKind(payment) : 'unallocated';
+  const visualConfig = PAYMENT_VISUAL_CONFIG[kind];
+  const allocations = payment?.allocations ?? [];
+  const firstAllocation = allocations[0];
+  const entityName = getAllocationCounterpartName(firstAllocation);
+  const installmentLabel = getAllocationInstallmentLabel(firstAllocation);
+  const title =
+    kind === 'receivable'
+      ? 'Editar Recebimento'
+      : kind === 'payable'
+        ? 'Editar Pagamento'
+        : 'Editar Movimentação';
 
   return (
     <Dialog
@@ -111,6 +126,12 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
       maxWidth="sm"
       fullWidth
       fullScreen={fullScreen}
+      TransitionProps={{
+        onExited: () => {
+          reset();
+          onExited?.();
+        },
+      }}
       PaperProps={{
         sx: fullScreen ? { height: '100dvh', maxHeight: '100dvh' } : undefined,
       }}
@@ -145,12 +166,13 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
           }}
         >
           <Typography variant="h6" component="span" fontWeight={600}>
-            Editar Pagamento
+            {title}
           </Typography>
           <IconButton
             onClick={handleClose}
             aria-label="Fechar"
             edge="end"
+            disabled={updateMutation.isPending}
             sx={{ minWidth: 44, minHeight: 44 }}
           >
             <CloseIcon />
@@ -163,12 +185,77 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
               : undefined
           }
         >
-          <Box sx={{ mb: 2, mt: 1 }}>
-            <Typography variant="body2" color="text.secondary">
-              {isPayable ? 'Pagamento para' : 'Recebimento de'}:{' '}
-              <strong>{entityName}</strong>
-            </Typography>
-          </Box>
+          {payment && (
+            <Stack spacing={2} sx={{ mb: 2.5, mt: 1 }}>
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 1.5,
+                  border: 1,
+                  borderColor: 'divider',
+                  bgcolor: 'background.default',
+                }}
+              >
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  spacing={1}
+                  flexWrap="wrap"
+                  useFlexGap
+                >
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      {kind === 'receivable'
+                        ? 'Recebimento de'
+                        : kind === 'payable'
+                          ? 'Pagamento para'
+                          : 'Movimentação'}
+                    </Typography>
+                    <Typography variant="body2" fontWeight={700} noWrap>
+                      {entityName}
+                    </Typography>
+                    {allocations.length > 1 ? (
+                      <Typography variant="caption" color="text.secondary">
+                        {allocations.length} parcelas alocadas
+                      </Typography>
+                    ) : (
+                      installmentLabel && (
+                        <Typography variant="caption" color="text.secondary">
+                          Parcela {installmentLabel}
+                        </Typography>
+                      )
+                    )}
+                  </Box>
+
+                  <Stack alignItems="flex-end" spacing={0.5}>
+                    <Typography
+                      variant="subtitle1"
+                      fontWeight={700}
+                      sx={{
+                        color: visualConfig.textColor,
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {formatCurrency(payment.amount)}
+                    </Typography>
+                    <Chip
+                      icon={visualConfig.icon}
+                      label={visualConfig.label}
+                      color={visualConfig.color}
+                      size="small"
+                      variant="outlined"
+                    />
+                  </Stack>
+                </Stack>
+              </Box>
+
+              <Alert severity="info" sx={{ py: 0.5 }}>
+                Para alterar o valor ou as parcelas vinculadas, estorne esta
+                movimentação e registre uma nova baixa.
+              </Alert>
+            </Stack>
+          )}
 
           <Stack spacing={2.5}>
             <Controller

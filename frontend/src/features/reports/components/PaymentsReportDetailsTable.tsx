@@ -12,13 +12,11 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import ReceivableIcon from '@mui/icons-material/AccountBalance';
-import PayableIcon from '@mui/icons-material/Payment';
-import MixedIcon from '@mui/icons-material/SwapHoriz';
 import { TableSkeleton, EmptyState } from '../../../shared/components';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
 import { formatLocalDate } from '../../../shared/utils/dateUtils';
 import { getMethodLabel } from '../../payments/types';
+import { PAYMENT_VISUAL_CONFIG } from '../../payments/utils/paymentVisuals';
 import type {
   PaymentsReportDetailItem,
   PaymentsReportDetailType,
@@ -43,21 +41,9 @@ const TYPE_CONFIG: Record<
     icon: React.ReactElement;
   }
 > = {
-  payable: {
-    label: 'Pagamento',
-    color: 'error',
-    icon: <PayableIcon />,
-  },
-  receivable: {
-    label: 'Recebimento',
-    color: 'success',
-    icon: <ReceivableIcon />,
-  },
-  mixed: {
-    label: 'Misto',
-    color: 'default',
-    icon: <MixedIcon />,
-  },
+  payable: PAYMENT_VISUAL_CONFIG.payable,
+  receivable: PAYMENT_VISUAL_CONFIG.receivable,
+  mixed: PAYMENT_VISUAL_CONFIG.mixed,
 };
 
 function TypeChip({ type }: Readonly<{ type: PaymentsReportDetailType }>) {

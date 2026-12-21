@@ -1,13 +1,16 @@
-import React, { useState, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Box } from '@mui/material';
+import React, { useState, useCallback, useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Alert, Box, Button } from '@mui/material';
 import { AnimatedPage } from '../../../shared/components';
 import { PageHeader } from '../../../shared/components/PageHeader';
-import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
+import { useAuthStore } from '../../../lib/stores/authStore';
+import { useUIStore } from '../../../lib/stores/uiStore';
 import { PaymentsTable } from '../components/PaymentsTable';
 import {
-  PaymentFilters,
+  DeletePaymentDialog,
   EditPaymentDialog,
+  PaymentFilters,
+  PaymentSummaryBar,
   type PaymentTypeFilter,
 } from '../components';
 import { usePayments, usePaymentOperations } from '../hooks/usePayments';
@@ -18,16 +21,36 @@ import {
   serializePaymentFiltersToSearchParams,
   type PaymentListFilterState,
 } from '../../../shared/utils/filterSearchParams';
-import type { Payment } from '../types';
+import { exportPaymentsCsv } from '../utils/exportPaymentsCsv';
+import { buildAccountDeepLink } from '../utils/paymentVisuals';
+import type { Payment, PaymentSortBy, PaymentSortOrder } from '../types';
+
+const EDIT_ROLES = new Set(['OWNER', 'ADMIN', 'ACCOUNTANT']);
+const DELETE_ROLES = new Set(['OWNER', 'ADMIN']);
 
 export const PaymentsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { showNotification } = useUIStore();
+  const role = useAuthStore(state => state.user?.currentOrganization?.role);
+  const canEdit = Boolean(role && EDIT_ROLES.has(role));
+  const canDelete = Boolean(role && DELETE_ROLES.has(role));
+
   const initialFilters = parsePaymentFiltersFromSearchParams(searchParams);
 
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [postDeleteLink, setPostDeleteLink] = useState<string | null>(null);
 
+  const [searchFilter, setSearchFilter] = useState<string>(
+    initialFilters.search
+  );
+  const [sortBy, setSortBy] = useState<PaymentSortBy>(initialFilters.sortBy);
+  const [sortOrder, setSortOrder] = useState<PaymentSortOrder>(
+    initialFilters.sortOrder
+  );
   const [methodFilter, setMethodFilter] = useState<string[]>(
     initialFilters.method
   );
@@ -66,6 +89,10 @@ export const PaymentsPage: React.FC = () => {
             : dateFromFilter,
         dateTo:
           nextPartial.dateTo !== undefined ? nextPartial.dateTo : dateToFilter,
+        search:
+          nextPartial.search !== undefined ? nextPartial.search : searchFilter,
+        sortBy: nextPartial.sortBy ?? sortBy,
+        sortOrder: nextPartial.sortOrder ?? sortOrder,
       };
       setSearchParams(
         serializePaymentFiltersToSearchParams(searchParams, merged),
@@ -79,41 +106,73 @@ export const PaymentsPage: React.FC = () => {
       customerFilter,
       dateFromFilter,
       dateToFilter,
+      searchFilter,
+      sortBy,
+      sortOrder,
       searchParams,
       setSearchParams,
     ]
   );
 
+  const queryParams = useMemo(
+    () => ({
+      paymentMethod: methodFilter,
+      type: typeFilter === 'ALL' ? null : typeFilter,
+      vendorId: vendorFilter,
+      customerId: customerFilter,
+      paymentDateFrom: dateFromFilter,
+      paymentDateTo: dateToFilter,
+      search: searchFilter || null,
+      sortBy,
+      sortOrder,
+    }),
+    [
+      methodFilter,
+      typeFilter,
+      vendorFilter,
+      customerFilter,
+      dateFromFilter,
+      dateToFilter,
+      searchFilter,
+      sortBy,
+      sortOrder,
+    ]
+  );
+
   const {
     data: payments,
+    total,
+    summary,
     isLoading,
+    isError,
+    isFetching,
     hasNextPage,
     fetchNextPage,
     isFetchingNextPage,
-  } = usePayments({
-    paymentMethod: methodFilter,
-    type: typeFilter === 'ALL' ? null : typeFilter,
-    vendorId: vendorFilter,
-    customerId: customerFilter,
-    paymentDateFrom: dateFromFilter,
-    paymentDateTo: dateToFilter,
-  });
+    refetch,
+  } = usePayments(queryParams);
 
   const { data: vendors = [] } = useVendors();
   const { data: customers = [] } = useCustomers();
 
   const handleCloseDeleteDialog = useCallback(() => {
     setDeleteDialogOpen(false);
-    setSelectedPayment(null);
   }, []);
 
   const handleCloseEditDialog = useCallback(() => {
     setEditDialogOpen(false);
+  }, []);
+
+  const handleDialogExited = useCallback(() => {
     setSelectedPayment(null);
   }, []);
 
   const { deleteMutation, isDeleting } = usePaymentOperations({
-    onDeleteSuccess: handleCloseDeleteDialog,
+    onDeleteSuccess: () => {
+      const accountLink = buildAccountDeepLink(selectedPayment?.allocations[0]);
+      setPostDeleteLink(accountLink);
+      handleCloseDeleteDialog();
+    },
     onUpdateSuccess: handleCloseEditDialog,
   });
 
@@ -123,6 +182,7 @@ export const PaymentsPage: React.FC = () => {
   }, []);
 
   const handleDelete = useCallback((payment: Payment) => {
+    setPostDeleteLink(null);
     setSelectedPayment(payment);
     setDeleteDialogOpen(true);
   }, []);
@@ -132,6 +192,23 @@ export const PaymentsPage: React.FC = () => {
       deleteMutation.mutate(selectedPayment.id);
     }
   }, [deleteMutation, selectedPayment]);
+
+  const handleSearchChange = useCallback(
+    (search: string) => {
+      setSearchFilter(search);
+      syncFiltersToUrl({ search });
+    },
+    [syncFiltersToUrl]
+  );
+
+  const handleSortChange = useCallback(
+    (nextSortBy: PaymentSortBy, nextSortOrder: PaymentSortOrder) => {
+      setSortBy(nextSortBy);
+      setSortOrder(nextSortOrder);
+      syncFiltersToUrl({ sortBy: nextSortBy, sortOrder: nextSortOrder });
+    },
+    [syncFiltersToUrl]
+  );
 
   const handleMethodChange = useCallback(
     (methods: string[]) => {
@@ -181,7 +258,19 @@ export const PaymentsPage: React.FC = () => {
     [syncFiltersToUrl]
   );
 
+  const handleDateRangeChange = useCallback(
+    (from: string | null, to: string | null) => {
+      setDateFromFilter(from);
+      setDateToFilter(to);
+      syncFiltersToUrl({ dateFrom: from, dateTo: to });
+    },
+    [syncFiltersToUrl]
+  );
+
   const handleClearAllFilters = useCallback(() => {
+    setSearchFilter('');
+    setSortBy('paymentDate');
+    setSortOrder('desc');
     setMethodFilter([]);
     setTypeFilter('ALL');
     setVendorFilter(null);
@@ -189,6 +278,9 @@ export const PaymentsPage: React.FC = () => {
     setDateFromFilter(null);
     setDateToFilter(null);
     syncFiltersToUrl({
+      search: '',
+      sortBy: 'paymentDate',
+      sortOrder: 'desc',
       method: [],
       type: 'ALL',
       vendorId: null,
@@ -198,15 +290,72 @@ export const PaymentsPage: React.FC = () => {
     });
   }, [syncFiltersToUrl]);
 
+  const handleExportCsv = useCallback(async () => {
+    setIsExporting(true);
+    try {
+      const result = await exportPaymentsCsv(queryParams);
+      if (result.truncated) {
+        showNotification(
+          `CSV exportado com os primeiros ${result.exportedCount} registros. Refine os filtros para exportar o restante.`,
+          'warning'
+        );
+      } else {
+        showNotification(
+          `${result.exportedCount} movimentações exportadas em CSV.`,
+          'success'
+        );
+      }
+    } catch {
+      showNotification('Erro ao exportar movimentações em CSV.', 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  }, [queryParams, showNotification]);
+
+  const hasActiveFilters = Boolean(
+    searchFilter.trim() ||
+    methodFilter.length > 0 ||
+    typeFilter !== 'ALL' ||
+    vendorFilter ||
+    customerFilter ||
+    dateFromFilter ||
+    dateToFilter
+  );
+
   return (
     <AnimatedPage>
       <Box>
         <PageHeader
           title="Pagamentos"
-          subtitle="Histórico de pagamentos e recebimentos"
+          subtitle="Extrato operacional de pagamentos e recebimentos realizados"
         />
 
+        {postDeleteLink && (
+          <Alert
+            severity="success"
+            onClose={() => setPostDeleteLink(null)}
+            sx={{ mb: 2 }}
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => navigate(postDeleteLink)}
+                sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}
+              >
+                Ir para a conta
+              </Button>
+            }
+          >
+            Movimentação estornada com sucesso. O saldo da conta foi restaurado.
+          </Alert>
+        )}
+
         <PaymentFilters
+          searchFilter={searchFilter}
+          onSearchChange={handleSearchChange}
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          onSortChange={handleSortChange}
           methodFilter={methodFilter}
           onMethodChange={handleMethodChange}
           typeFilter={typeFilter}
@@ -221,15 +370,33 @@ export const PaymentsPage: React.FC = () => {
           onDateFromChange={handleDateFromChange}
           dateToFilter={dateToFilter}
           onDateToChange={handleDateToChange}
+          onDateRangeChange={handleDateRangeChange}
           onClearAll={handleClearAllFilters}
+        />
+
+        <PaymentSummaryBar
+          summary={summary}
+          loadedCount={payments.length}
+          totalCount={total}
+          isLoading={isLoading}
+          isRefreshing={isFetching && !isLoading && !isFetchingNextPage}
+          isExporting={isExporting}
+          onRefresh={() => refetch()}
+          onExportCsv={handleExportCsv}
         />
 
         <PaymentsTable
           payments={payments}
           isLoading={isLoading}
+          isError={isError}
+          hasActiveFilters={hasActiveFilters}
+          canEdit={canEdit}
+          canDelete={canDelete}
           hasNextPage={hasNextPage}
           isFetchingNextPage={isFetchingNextPage}
           onLoadMore={fetchNextPage}
+          onRetry={() => refetch()}
+          onClearFilters={handleClearAllFilters}
           onEdit={handleEdit}
           onDelete={handleDelete}
         />
@@ -237,17 +404,17 @@ export const PaymentsPage: React.FC = () => {
         <EditPaymentDialog
           open={editDialogOpen}
           onClose={handleCloseEditDialog}
+          onExited={handleDialogExited}
           payment={selectedPayment}
         />
 
-        <ConfirmDialog
+        <DeletePaymentDialog
           open={deleteDialogOpen}
-          title="Excluir Pagamento"
-          message="Tem certeza que deseja excluir este pagamento? O saldo da conta será restaurado."
-          confirmLabel="Excluir"
+          payment={selectedPayment}
+          isDeleting={isDeleting}
           onConfirm={confirmDelete}
           onCancel={handleCloseDeleteDialog}
-          isLoading={isDeleting}
+          onExited={handleDialogExited}
         />
       </Box>
     </AnimatedPage>

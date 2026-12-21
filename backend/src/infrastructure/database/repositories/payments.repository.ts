@@ -16,7 +16,9 @@ const PAYMENT_SUMMARY_INCLUDE = {
           payable: {
             select: {
               id: true,
-              vendor: { select: { name: true } },
+              notes: true,
+              category: { select: { id: true, name: true, color: true } },
+              vendor: { select: { id: true, name: true } },
             },
           },
         },
@@ -29,7 +31,9 @@ const PAYMENT_SUMMARY_INCLUDE = {
           receivable: {
             select: {
               id: true,
-              customer: { select: { name: true } },
+              notes: true,
+              category: { select: { id: true, name: true, color: true } },
+              customer: { select: { id: true, name: true } },
             },
           },
         },
@@ -136,6 +140,17 @@ export type ReceivableHistoryPayment = Prisma.PaymentGetPayload<{
   };
 }>;
 
+export type PaymentSortBy = 'paymentDate' | 'createdAt' | 'amount';
+export type PaymentSortOrder = 'asc' | 'desc';
+
+export interface PaymentSummaryMetrics {
+  totalPayables: Prisma.Decimal;
+  totalReceivables: Prisma.Decimal;
+  netBalance: Prisma.Decimal;
+  payableCount: number;
+  receivableCount: number;
+}
+
 export interface PaymentQueryFilters {
   paymentMethod?: PaymentMethod[];
   type?: 'payable' | 'receivable';
@@ -143,6 +158,9 @@ export interface PaymentQueryFilters {
   customerId?: string;
   paymentDateFrom?: string;
   paymentDateTo?: string;
+  search?: string;
+  sortBy?: PaymentSortBy;
+  sortOrder?: PaymentSortOrder;
   skip?: number;
   take?: number;
 }
@@ -178,22 +196,86 @@ export class PaymentsRepository {
     organizationId: string,
     filters: PaymentQueryFilters,
     tx?: TransactionContext
-  ): Promise<{ data: PaymentWithSummaryAllocations[]; total: number }> {
+  ): Promise<{
+    data: PaymentWithSummaryAllocations[];
+    total: number;
+    summary: PaymentSummaryMetrics;
+  }> {
     const db = resolveDbClient(this.prisma, tx);
     const where = this.buildWhereClause(organizationId, filters);
+    const orderBy = this.buildOrderBy(filters.sortBy, filters.sortOrder);
 
-    const [data, total] = await Promise.all([
+    const [
+      data,
+      total,
+      payableAggregate,
+      receivableAggregate,
+      payableCount,
+      receivableCount,
+    ] = await Promise.all([
       db.payment.findMany({
         where,
         include: PAYMENT_SUMMARY_INCLUDE,
-        orderBy: [{ paymentDate: 'desc' }],
+        orderBy,
         skip: filters.skip,
         take: filters.take,
       }),
       db.payment.count({ where }),
+      db.paymentAllocation.aggregate({
+        where: {
+          payment: where,
+          payableInstallmentId: { not: null },
+        },
+        _sum: { amount: true },
+      }),
+      db.paymentAllocation.aggregate({
+        where: {
+          payment: where,
+          receivableInstallmentId: { not: null },
+        },
+        _sum: { amount: true },
+      }),
+      db.payment.count({
+        where: {
+          AND: [
+            where,
+            {
+              allocations: {
+                some: { payableInstallmentId: { not: null } },
+              },
+            },
+          ],
+        },
+      }),
+      db.payment.count({
+        where: {
+          AND: [
+            where,
+            {
+              allocations: {
+                some: { receivableInstallmentId: { not: null } },
+              },
+            },
+          ],
+        },
+      }),
     ]);
 
-    return { data, total };
+    const totalPayables = payableAggregate._sum.amount ?? new Prisma.Decimal(0);
+    const totalReceivables =
+      receivableAggregate._sum.amount ?? new Prisma.Decimal(0);
+
+    return {
+      data,
+      total,
+      summary: {
+        totalPayables,
+        totalReceivables,
+        netBalance: totalReceivables.minus(totalPayables),
+        payableCount,
+        receivableCount,
+      },
+    };
   }
 
   async findById(
@@ -385,11 +467,22 @@ export class PaymentsRepository {
     return db.payment.delete({ where: { id } });
   }
 
+  private buildOrderBy(
+    sortBy: PaymentSortBy = 'paymentDate',
+    sortOrder: PaymentSortOrder = 'desc'
+  ): Prisma.PaymentOrderByWithRelationInput[] {
+    const tieBreaker: Prisma.PaymentOrderByWithRelationInput =
+      sortBy === 'createdAt' ? { id: 'desc' } : { createdAt: 'desc' };
+
+    return [{ [sortBy]: sortOrder }, tieBreaker];
+  }
+
   private buildWhereClause(
     organizationId: string,
     filters: PaymentQueryFilters
   ): Prisma.PaymentWhereInput {
     const where: Prisma.PaymentWhereInput = { organizationId };
+    const andConditions: Prisma.PaymentWhereInput[] = [];
 
     if (filters.paymentMethod && filters.paymentMethod.length > 0) {
       where.paymentMethod = { in: filters.paymentMethod };
@@ -397,42 +490,90 @@ export class PaymentsRepository {
 
     if (filters.type) {
       if (filters.type === 'payable') {
-        where.allocations = {
-          some: {
-            payableInstallmentId: { not: null },
+        andConditions.push({
+          allocations: {
+            some: {
+              payableInstallmentId: { not: null },
+            },
           },
-        };
+        });
       } else {
-        where.allocations = {
-          some: {
-            receivableInstallmentId: { not: null },
+        andConditions.push({
+          allocations: {
+            some: {
+              receivableInstallmentId: { not: null },
+            },
           },
-        };
+        });
       }
     }
 
     if (filters.vendorId) {
-      where.allocations = {
-        some: {
-          payableInstallment: {
-            payable: {
-              vendorId: filters.vendorId,
+      andConditions.push({
+        allocations: {
+          some: {
+            payableInstallment: {
+              payable: {
+                vendorId: filters.vendorId,
+              },
             },
           },
         },
-      };
+      });
     }
 
     if (filters.customerId) {
-      where.allocations = {
-        some: {
-          receivableInstallment: {
-            receivable: {
-              customerId: filters.customerId,
+      andConditions.push({
+        allocations: {
+          some: {
+            receivableInstallment: {
+              receivable: {
+                customerId: filters.customerId,
+              },
             },
           },
         },
-      };
+      });
+    }
+
+    const trimmedSearch = filters.search?.trim();
+    if (trimmedSearch) {
+      andConditions.push({
+        OR: [
+          { reference: { contains: trimmedSearch, mode: 'insensitive' } },
+          { notes: { contains: trimmedSearch, mode: 'insensitive' } },
+          {
+            allocations: {
+              some: {
+                payableInstallment: {
+                  payable: {
+                    vendor: {
+                      name: { contains: trimmedSearch, mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          {
+            allocations: {
+              some: {
+                receivableInstallment: {
+                  receivable: {
+                    customer: {
+                      name: { contains: trimmedSearch, mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ],
+      });
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     if (filters.paymentDateFrom || filters.paymentDateTo) {

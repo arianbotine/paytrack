@@ -17,6 +17,9 @@ export interface PaymentListFilterState {
   customerId: string | null;
   dateFrom: string | null;
   dateTo: string | null;
+  search: string;
+  sortBy: 'paymentDate' | 'createdAt' | 'amount';
+  sortOrder: 'asc' | 'desc';
 }
 
 const VALID_MONTH_PATTERN = /^\d{4}-\d{2}$/;
@@ -113,6 +116,14 @@ export function parsePaymentFiltersFromSearchParams(
     rawType === 'payable' || rawType === 'receivable' ? rawType : 'ALL';
   const dateFrom = searchParams.get('dateFrom');
   const dateTo = searchParams.get('dateTo');
+  const rawSortBy = searchParams.get('sortBy');
+  const sortBy: PaymentListFilterState['sortBy'] =
+    rawSortBy === 'createdAt' || rawSortBy === 'amount'
+      ? rawSortBy
+      : 'paymentDate';
+  const rawSortOrder = searchParams.get('sortOrder');
+  const sortOrder: PaymentListFilterState['sortOrder'] =
+    rawSortOrder === 'asc' ? 'asc' : 'desc';
 
   return {
     method: parseCsvParam(searchParams.get('method')),
@@ -121,6 +132,9 @@ export function parsePaymentFiltersFromSearchParams(
     customerId: searchParams.get('customerId') || null,
     dateFrom: dateFrom && VALID_DATE_PATTERN.test(dateFrom) ? dateFrom : null,
     dateTo: dateTo && VALID_DATE_PATTERN.test(dateTo) ? dateTo : null,
+    search: searchParams.get('search')?.trim() || '',
+    sortBy,
+    sortOrder,
   };
 }
 
@@ -137,6 +151,9 @@ export function serializePaymentFiltersToSearchParams(
     'customerId',
     'dateFrom',
     'dateTo',
+    'search',
+    'sortBy',
+    'sortOrder',
   ];
   for (const key of managedKeys) {
     next.delete(key);
@@ -159,6 +176,15 @@ export function serializePaymentFiltersToSearchParams(
   }
   if (filters.dateTo) {
     next.set('dateTo', filters.dateTo);
+  }
+  if (filters.search.trim()) {
+    next.set('search', filters.search.trim());
+  }
+  if (filters.sortBy !== 'paymentDate') {
+    next.set('sortBy', filters.sortBy);
+  }
+  if (filters.sortOrder !== 'desc') {
+    next.set('sortOrder', filters.sortOrder);
   }
 
   return next;

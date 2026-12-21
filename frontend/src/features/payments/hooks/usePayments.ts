@@ -9,6 +9,9 @@ import { useUIStore } from '../../../lib/stores/uiStore';
 import { toUTCDatetime } from '../../../shared/utils/dateUtils';
 import type {
   PaymentFormData,
+  PaymentSortBy,
+  PaymentSortOrder,
+  PaymentSummary,
   PaymentsResponse,
   PaymentHistoryItem,
 } from '../types';
@@ -28,16 +31,76 @@ export const paymentKeys = {
 // Payments Query
 // ============================================================
 
-interface UsePaymentsParams {
+export interface UsePaymentsParams {
   paymentMethod?: string[];
   type?: string | null;
   vendorId?: string | null;
   customerId?: string | null;
   paymentDateFrom?: string | null;
   paymentDateTo?: string | null;
+  search?: string | null;
+  sortBy?: PaymentSortBy;
+  sortOrder?: PaymentSortOrder;
 }
 
 const PAYMENTS_PAGE_SIZE = 20;
+
+const EMPTY_SUMMARY: PaymentSummary = {
+  totalPayables: 0,
+  totalReceivables: 0,
+  netBalance: 0,
+  payableCount: 0,
+  receivableCount: 0,
+};
+
+function extractApiErrorMessage(error: unknown, fallback: string): string {
+  const backendMessage = (
+    error as { response?: { data?: { message?: string | string[] } } }
+  )?.response?.data?.message;
+  if (Array.isArray(backendMessage) && backendMessage.length > 0) {
+    return backendMessage[0];
+  }
+  if (typeof backendMessage === 'string' && backendMessage.trim()) {
+    return backendMessage;
+  }
+  return fallback;
+}
+
+export function buildPaymentQueryParams(
+  params: UsePaymentsParams
+): URLSearchParams {
+  const queryParams = new URLSearchParams();
+
+  if (params.paymentMethod && params.paymentMethod.length > 0) {
+    queryParams.append('paymentMethod', params.paymentMethod.join(','));
+  }
+  if (params.type && params.type !== '') {
+    queryParams.append('type', params.type);
+  }
+  if (params.vendorId) {
+    queryParams.append('vendorId', params.vendorId);
+  }
+  if (params.customerId) {
+    queryParams.append('customerId', params.customerId);
+  }
+  if (params.paymentDateFrom) {
+    queryParams.append('paymentDateFrom', params.paymentDateFrom);
+  }
+  if (params.paymentDateTo) {
+    queryParams.append('paymentDateTo', params.paymentDateTo);
+  }
+  if (params.search?.trim()) {
+    queryParams.append('search', params.search.trim());
+  }
+  if (params.sortBy) {
+    queryParams.append('sortBy', params.sortBy);
+  }
+  if (params.sortOrder) {
+    queryParams.append('sortOrder', params.sortOrder);
+  }
+
+  return queryParams;
+}
 
 export const usePayments = (params: UsePaymentsParams) => {
   const infiniteQuery = useInfiniteQuery({
@@ -48,30 +111,13 @@ export const usePayments = (params: UsePaymentsParams) => {
       customerId: params.customerId,
       paymentDateFrom: params.paymentDateFrom,
       paymentDateTo: params.paymentDateTo,
+      search: params.search?.trim() || null,
+      sortBy: params.sortBy ?? 'paymentDate',
+      sortOrder: params.sortOrder ?? 'desc',
     }),
     initialPageParam: 0,
     queryFn: async ({ pageParam }): Promise<PaymentsResponse> => {
-      const queryParams = new URLSearchParams();
-
-      if (params.paymentMethod && params.paymentMethod.length > 0) {
-        queryParams.append('paymentMethod', params.paymentMethod.join(','));
-      }
-      if (params.type && params.type !== '') {
-        queryParams.append('type', params.type);
-      }
-      if (params.vendorId) {
-        queryParams.append('vendorId', params.vendorId);
-      }
-      if (params.customerId) {
-        queryParams.append('customerId', params.customerId);
-      }
-      if (params.paymentDateFrom) {
-        queryParams.append('paymentDateFrom', params.paymentDateFrom);
-      }
-      if (params.paymentDateTo) {
-        queryParams.append('paymentDateTo', params.paymentDateTo);
-      }
-
+      const queryParams = buildPaymentQueryParams(params);
       queryParams.append('skip', (pageParam as number).toString());
       queryParams.append('take', PAYMENTS_PAGE_SIZE.toString());
 
@@ -82,17 +128,17 @@ export const usePayments = (params: UsePaymentsParams) => {
       const loadedCount = allPages.flatMap(p => p.data).length;
       return loadedCount < lastPage.total ? loadedCount : undefined;
     },
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnWindowFocus: true,
+    staleTime: 30_000,
+    gcTime: 300_000,
+    refetchOnWindowFocus: false,
     refetchOnReconnect: true,
-    refetchInterval: 30000,
   });
 
   return {
     ...infiniteQuery,
     data: infiniteQuery.data?.pages.flatMap(p => p.data) ?? [],
     total: infiniteQuery.data?.pages[0]?.total ?? 0,
+    summary: infiniteQuery.data?.pages[0]?.summary ?? EMPTY_SUMMARY,
   };
 };
 
@@ -213,8 +259,11 @@ export const useDeletePayment = (onSuccess?: () => void) => {
       showNotification('Pagamento excluído com sucesso!', 'success');
       onSuccess?.();
     },
-    onError: () => {
-      showNotification('Erro ao excluir pagamento', 'error');
+    onError: error => {
+      showNotification(
+        extractApiErrorMessage(error, 'Erro ao excluir pagamento'),
+        'error'
+      );
     },
   });
 };
@@ -253,8 +302,11 @@ export const useUpdatePayment = (onSuccess?: () => void) => {
       showNotification('Pagamento atualizado com sucesso!', 'success');
       onSuccess?.();
     },
-    onError: () => {
-      showNotification('Erro ao atualizar pagamento', 'error');
+    onError: error => {
+      showNotification(
+        extractApiErrorMessage(error, 'Erro ao atualizar pagamento'),
+        'error'
+      );
     },
   });
 };

@@ -8,19 +8,20 @@ export class ListPaymentsUseCase {
   constructor(private readonly paymentsRepository: PaymentsRepository) {}
 
   async execute(organizationId: string, filters: PaymentFilterDto) {
-    const { data, total } = await this.paymentsRepository.findPaginated(
-      organizationId,
-      {
+    const { data, total, summary } =
+      await this.paymentsRepository.findPaginated(organizationId, {
         paymentMethod: filters.paymentMethod,
         type: filters.type,
         vendorId: filters.vendorId,
         customerId: filters.customerId,
         paymentDateFrom: filters.paymentDateFrom,
         paymentDateTo: filters.paymentDateTo,
+        search: filters.search,
+        sortBy: filters.sortBy,
+        sortOrder: filters.sortOrder,
         skip: filters.skip,
         take: filters.take,
-      }
-    );
+      });
 
     const transformedData = MoneyUtils.transformMoneyFieldsArray(data, [
       'amount',
@@ -32,7 +33,23 @@ export class ListPaymentsUseCase {
       paymentMethod: undefined,
     }));
 
-    return { data: mappedData, total };
+    return {
+      data: mappedData,
+      total,
+      summary: {
+        totalPayables: MoneyUtils.roundToCurrency(
+          MoneyUtils.toNumber(summary.totalPayables)
+        ),
+        totalReceivables: MoneyUtils.roundToCurrency(
+          MoneyUtils.toNumber(summary.totalReceivables)
+        ),
+        netBalance: MoneyUtils.roundToCurrency(
+          MoneyUtils.toNumber(summary.netBalance)
+        ),
+        payableCount: summary.payableCount,
+        receivableCount: summary.receivableCount,
+      },
+    };
   }
 }
 

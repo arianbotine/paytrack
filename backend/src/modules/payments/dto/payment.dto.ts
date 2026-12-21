@@ -192,6 +192,36 @@ export class PaymentFilterDto {
   @IsOptional()
   paymentDateTo?: string;
 
+  @ApiPropertyOptional({
+    example: 'PIX 123456',
+    description:
+      'Busca textual por referência/comprovante, observações, credor ou devedor',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() || undefined : value
+  )
+  @IsString()
+  @IsOptional()
+  search?: string;
+
+  @ApiPropertyOptional({
+    enum: ['paymentDate', 'createdAt', 'amount'],
+    default: 'paymentDate',
+  })
+  @IsString()
+  @IsIn(['paymentDate', 'createdAt', 'amount'])
+  @IsOptional()
+  sortBy?: 'paymentDate' | 'createdAt' | 'amount';
+
+  @ApiPropertyOptional({
+    enum: ['asc', 'desc'],
+    default: 'desc',
+  })
+  @IsString()
+  @IsIn(['asc', 'desc'])
+  @IsOptional()
+  sortOrder?: 'asc' | 'desc';
+
   @ApiPropertyOptional({ example: 0, minimum: 0 })
   @IsNumber()
   @Min(0)

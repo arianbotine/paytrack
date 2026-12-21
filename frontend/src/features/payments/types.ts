@@ -5,14 +5,22 @@ import { getNowLocalDatetimeInput } from '../../shared/utils/dateUtils';
 // Types & Interfaces
 // ============================================================
 
+export interface PaymentAccountCategory {
+  id: string;
+  name: string;
+  color?: string | null;
+}
+
 export interface PayableInstallment {
   id: string;
   installmentNumber: number;
   totalInstallments: number;
-  amount: number;
+  amount?: number;
   payable: {
     id: string;
-    vendor: { name: string };
+    notes?: string | null;
+    category?: PaymentAccountCategory | null;
+    vendor: { id?: string; name: string };
   };
 }
 
@@ -20,10 +28,12 @@ export interface ReceivableInstallment {
   id: string;
   installmentNumber: number;
   totalInstallments: number;
-  amount: number;
+  amount?: number;
   receivable: {
     id: string;
-    customer: { name: string };
+    notes?: string | null;
+    category?: PaymentAccountCategory | null;
+    customer: { id?: string; name: string };
   };
 }
 
@@ -60,9 +70,21 @@ export interface Payment {
   allocations: PaymentAllocation[];
 }
 
+export interface PaymentSummary {
+  totalPayables: number;
+  totalReceivables: number;
+  netBalance: number;
+  payableCount: number;
+  receivableCount: number;
+}
+
+export type PaymentSortBy = 'paymentDate' | 'createdAt' | 'amount';
+export type PaymentSortOrder = 'asc' | 'desc';
+
 export interface PaymentsResponse {
   data: Payment[];
   total: number;
+  summary?: PaymentSummary;
 }
 
 export type PaymentType = 'PAYABLE' | 'RECEIVABLE';
