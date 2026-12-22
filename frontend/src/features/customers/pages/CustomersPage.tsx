@@ -11,13 +11,6 @@ import {
   TableRow,
   IconButton,
   Chip,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Button,
-  TextField,
-  Stack,
   Tooltip,
   Alert,
   CircularProgress,
@@ -29,6 +22,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { api } from '@/lib/api';
 import { PageHeader, ConfirmDialog } from '@/shared/components';
+import { CounterpartyFormDialog } from '@/shared/components/CounterpartyFormDialog';
 
 const customerSchema = z.object({
   name: z.string().min(1, 'Nome é obrigatório'),
@@ -208,67 +202,16 @@ export function CustomersPage() {
         </TableContainer>
       </Card>
 
-      {/* Form Dialog */}
-      <Dialog open={openForm} onClose={handleCloseForm} maxWidth="sm" fullWidth>
-        <form onSubmit={handleSubmit(onSubmit)}>
-          <DialogTitle>
-            {editingCustomer ? 'Editar Cliente' : 'Novo Cliente'}
-          </DialogTitle>
-          <DialogContent>
-            <Stack spacing={2} sx={{ mt: 1 }}>
-              <TextField
-                label="Nome"
-                fullWidth
-                {...register('name')}
-                error={!!errors.name}
-                helperText={errors.name?.message}
-              />
-              <TextField
-                label="Documento (CPF/CNPJ)"
-                fullWidth
-                {...register('document')}
-              />
-              <TextField
-                label="Email"
-                fullWidth
-                type="email"
-                {...register('email')}
-                error={!!errors.email}
-                helperText={errors.email?.message}
-              />
-              <TextField label="Telefone" fullWidth {...register('phone')} />
-              <TextField label="Endereço" fullWidth {...register('address')} />
-              <TextField
-                label="Observações"
-                fullWidth
-                multiline
-                rows={3}
-                {...register('notes')}
-              />
-            </Stack>
-          </DialogContent>
-          <DialogActions>
-            <Button
-              onClick={handleCloseForm}
-              disabled={createMutation.isPending || updateMutation.isPending}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              variant="contained"
-              disabled={createMutation.isPending || updateMutation.isPending}
-              startIcon={
-                createMutation.isPending || updateMutation.isPending ? (
-                  <CircularProgress size={16} />
-                ) : null
-              }
-            >
-              {editingCustomer ? 'Salvar' : 'Criar'}
-            </Button>
-          </DialogActions>
-        </form>
-      </Dialog>
+      <CounterpartyFormDialog
+        open={openForm}
+        title={editingCustomer ? 'Editar Cliente' : 'Novo Cliente'}
+        isEditing={Boolean(editingCustomer)}
+        isSubmitting={createMutation.isPending || updateMutation.isPending}
+        register={register}
+        errors={errors}
+        onClose={handleCloseForm}
+        onSubmit={handleSubmit(onSubmit)}
+      />
 
       {/* Delete Confirmation */}
       <ConfirmDialog

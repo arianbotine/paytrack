@@ -10,9 +10,11 @@ import {
 } from '../../../infrastructure/database';
 import { CreateReceivableDto } from '../dto/receivable.dto';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
-import { generateInstallments } from '../../../shared/utils/account.utils';
+import {
+  generateInstallments,
+  validatePaymentOnAccountCreation,
+} from '../../../shared/utils/account.utils';
 import { CreatePaymentUseCase } from '../../payments/use-cases/create-payment.use-case';
-import { parseDatetime } from '../../../shared/utils/date.utils';
 
 @Injectable()
 export class CreateReceivableUseCase {
@@ -42,7 +44,11 @@ export class CreateReceivableUseCase {
     }
 
     if (payment) {
-      this.validatePaymentOnCreation(payment, installmentCount);
+      validatePaymentOnAccountCreation(
+        payment,
+        installmentCount,
+        'recebimento'
+      );
     }
 
     const result = await this.transactionManager.run(async tx => {
@@ -107,37 +113,6 @@ export class CreateReceivableUseCase {
       'amount',
       'receivedAmount',
     ]);
-  }
-
-  private validatePaymentOnCreation(
-    payment: CreateReceivableDto['payment'],
-    totalInstallments: number
-  ): void {
-    if (!payment) return;
-
-    const { installmentNumbers } = payment;
-
-    const invalidNumbers = installmentNumbers.filter(
-      num => num < 1 || num > totalInstallments
-    );
-    if (invalidNumbers.length > 0) {
-      throw new BadRequestException(
-        `Números de parcela inválidos: ${invalidNumbers.join(', ')}. Deve estar entre 1 e ${totalInstallments}`
-      );
-    }
-
-    const uniqueNumbers = new Set(installmentNumbers);
-    if (uniqueNumbers.size !== installmentNumbers.length) {
-      throw new BadRequestException(
-        'Existem números de parcela duplicados na seleção'
-      );
-    }
-
-    const paymentDate = parseDatetime(payment.paymentDate);
-    const now = new Date();
-    if (paymentDate > now) {
-      throw new BadRequestException('Data do recebimento não pode ser futura');
-    }
   }
 
   private async registerPaymentOnCreation(

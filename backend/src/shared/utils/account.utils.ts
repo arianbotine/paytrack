@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   AccountStatus,
   Decimal,
@@ -6,7 +7,7 @@ import {
   CreatePayableInstallmentData,
   CreateReceivableInstallmentData,
 } from '../../infrastructure/database';
-import { parseDateOnly } from './date.utils';
+import { parseDateOnly, parseDatetime } from './date.utils';
 
 export function generateInstallments(
   totalAmount: number,
@@ -105,4 +106,41 @@ export function calculateInstallmentAmountsFromCents(
     const fractionalUnits = String(cents % 100).padStart(2, '0');
     return new Decimal(`${wholeUnits}.${fractionalUnits}`);
   });
+}
+
+/**
+ * Valida a seleção de parcelas e a data de liquidação quando uma conta é criada
+ * já com pagamento ou recebimento inicial.
+ */
+export function validatePaymentOnAccountCreation(
+  payment: { installmentNumbers: number[]; paymentDate: string } | undefined,
+  totalInstallments: number,
+  operationLabel: 'pagamento' | 'recebimento'
+): void {
+  if (!payment) return;
+
+  const { installmentNumbers } = payment;
+
+  const invalidNumbers = installmentNumbers.filter(
+    num => num < 1 || num > totalInstallments
+  );
+  if (invalidNumbers.length > 0) {
+    throw new BadRequestException(
+      `Números de parcela inválidos: ${invalidNumbers.join(', ')}. Deve estar entre 1 e ${totalInstallments}`
+    );
+  }
+
+  const uniqueNumbers = new Set(installmentNumbers);
+  if (uniqueNumbers.size !== installmentNumbers.length) {
+    throw new BadRequestException(
+      'Existem números de parcela duplicados na seleção'
+    );
+  }
+
+  const paymentDate = parseDatetime(payment.paymentDate);
+  if (paymentDate > new Date()) {
+    throw new BadRequestException(
+      `Data do ${operationLabel} não pode ser futura`
+    );
+  }
 }

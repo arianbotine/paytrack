@@ -94,6 +94,57 @@ export interface TableAccountRecord<
   installments: TInstallment[];
 }
 
+interface InlineEditActionButtonsProps {
+  saveAriaLabel: string;
+  cancelAriaLabel: string;
+  isSaving: boolean;
+  onSave: () => void;
+  onCancel: () => void;
+}
+
+function InlineEditActionButtons({
+  saveAriaLabel,
+  cancelAriaLabel,
+  isSaving,
+  onSave,
+  onCancel,
+}: Readonly<InlineEditActionButtonsProps>) {
+  return (
+    <>
+      <Tooltip title="Salvar">
+        <span>
+          <IconButton
+            size="small"
+            color="success"
+            aria-label={saveAriaLabel}
+            disabled={isSaving}
+            onClick={onSave}
+          >
+            {isSaving ? (
+              <CircularProgress size={16} color="inherit" />
+            ) : (
+              <CheckIcon fontSize="small" />
+            )}
+          </IconButton>
+        </span>
+      </Tooltip>
+      <Tooltip title="Cancelar">
+        <span>
+          <IconButton
+            size="small"
+            color="error"
+            aria-label={cancelAriaLabel}
+            disabled={isSaving}
+            onClick={onCancel}
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
+    </>
+  );
+}
+
 interface AccountsTableProps<
   TAccount extends TableAccountRecord<TInstallment>,
   TInstallment extends TableAccountInstallment,
@@ -1447,50 +1498,22 @@ export function AccountsTable<
                                                         }}
                                                         autoFocus
                                                       />
-                                                      <Tooltip title="Salvar">
-                                                        <span>
-                                                          <IconButton
-                                                            size="small"
-                                                            color="success"
-                                                            aria-label={`Salvar valor da parcela ${installment.installmentNumber}`}
-                                                            disabled={
-                                                              isSavingInline
-                                                            }
-                                                            onClick={() =>
-                                                              void handleSaveEdit(
-                                                                account,
-                                                                installment
-                                                              )
-                                                            }
-                                                          >
-                                                            {isSavingInline ? (
-                                                              <CircularProgress
-                                                                size={16}
-                                                                color="inherit"
-                                                              />
-                                                            ) : (
-                                                              <CheckIcon fontSize="small" />
-                                                            )}
-                                                          </IconButton>
-                                                        </span>
-                                                      </Tooltip>
-                                                      <Tooltip title="Cancelar">
-                                                        <span>
-                                                          <IconButton
-                                                            size="small"
-                                                            color="error"
-                                                            aria-label={`Cancelar edição do valor da parcela ${installment.installmentNumber}`}
-                                                            disabled={
-                                                              isSavingInline
-                                                            }
-                                                            onClick={
-                                                              handleCancelEdit
-                                                            }
-                                                          >
-                                                            <CloseIcon fontSize="small" />
-                                                          </IconButton>
-                                                        </span>
-                                                      </Tooltip>
+                                                      <InlineEditActionButtons
+                                                        saveAriaLabel={`Salvar valor da parcela ${installment.installmentNumber}`}
+                                                        cancelAriaLabel={`Cancelar edição do valor da parcela ${installment.installmentNumber}`}
+                                                        isSaving={
+                                                          isSavingInline
+                                                        }
+                                                        onSave={() =>
+                                                          void handleSaveEdit(
+                                                            account,
+                                                            installment
+                                                          )
+                                                        }
+                                                        onCancel={
+                                                          handleCancelEdit
+                                                        }
+                                                      />
                                                     </Box>
                                                     {inlineEditError && (
                                                       <Typography
@@ -1623,50 +1646,22 @@ export function AccountsTable<
                                                           shrink: true,
                                                         }}
                                                       />
-                                                      <Tooltip title="Salvar">
-                                                        <span>
-                                                          <IconButton
-                                                            size="small"
-                                                            color="success"
-                                                            aria-label={`Salvar vencimento da parcela ${installment.installmentNumber}`}
-                                                            disabled={
-                                                              isSavingInline
-                                                            }
-                                                            onClick={() =>
-                                                              void handleSaveEditDueDate(
-                                                                account,
-                                                                installment
-                                                              )
-                                                            }
-                                                          >
-                                                            {isSavingInline ? (
-                                                              <CircularProgress
-                                                                size={16}
-                                                                color="inherit"
-                                                              />
-                                                            ) : (
-                                                              <CheckIcon fontSize="small" />
-                                                            )}
-                                                          </IconButton>
-                                                        </span>
-                                                      </Tooltip>
-                                                      <Tooltip title="Cancelar">
-                                                        <span>
-                                                          <IconButton
-                                                            size="small"
-                                                            color="error"
-                                                            aria-label={`Cancelar edição do vencimento da parcela ${installment.installmentNumber}`}
-                                                            disabled={
-                                                              isSavingInline
-                                                            }
-                                                            onClick={
-                                                              handleCancelEdit
-                                                            }
-                                                          >
-                                                            <CloseIcon fontSize="small" />
-                                                          </IconButton>
-                                                        </span>
-                                                      </Tooltip>
+                                                      <InlineEditActionButtons
+                                                        saveAriaLabel={`Salvar vencimento da parcela ${installment.installmentNumber}`}
+                                                        cancelAriaLabel={`Cancelar edição do vencimento da parcela ${installment.installmentNumber}`}
+                                                        isSaving={
+                                                          isSavingInline
+                                                        }
+                                                        onSave={() =>
+                                                          void handleSaveEditDueDate(
+                                                            account,
+                                                            installment
+                                                          )
+                                                        }
+                                                        onCancel={
+                                                          handleCancelEdit
+                                                        }
+                                                      />
                                                     </Box>
                                                     {inlineEditError && (
                                                       <Typography

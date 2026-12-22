@@ -30,8 +30,6 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import PayableIcon from '@mui/icons-material/AccountBalance';
 import ReceivableIcon from '@mui/icons-material/RequestQuote';
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -39,6 +37,8 @@ import { z } from 'zod';
 import { api } from '../../../lib/api';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
+import { SortableTableCell } from '../../../shared/components/SortableTableCell';
+import { EntityColorPicker } from '../../../shared/components/EntityColorPicker';
 import { useUIStore } from '../../../lib/stores/uiStore';
 import {
   ENTITY_COLOR_PALETTE,
@@ -68,44 +68,6 @@ interface Category {
 }
 
 type OrderByColumn = 'name' | 'type' | 'usage' | 'color';
-
-interface SortableTableCellProps {
-  column: OrderByColumn;
-  children: React.ReactNode;
-  orderBy: OrderByColumn;
-  orderDirection: 'asc' | 'desc';
-  onSort: (column: OrderByColumn) => void;
-}
-
-const SortableTableCell: React.FC<SortableTableCellProps> = ({
-  column,
-  children,
-  orderBy,
-  orderDirection,
-  onSort,
-}) => (
-  <TableCell
-    onClick={() => onSort(column)}
-    sx={{
-      cursor: 'pointer',
-      userSelect: 'none',
-      '&:hover': {
-        backgroundColor: 'action.hover',
-      },
-      fontWeight: orderBy === column ? 600 : 400,
-    }}
-  >
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-      {children}
-      {orderBy === column &&
-        (orderDirection === 'asc' ? (
-          <ArrowUpwardIcon fontSize="small" />
-        ) : (
-          <ArrowDownwardIcon fontSize="small" />
-        ))}
-    </Box>
-  </TableCell>
-);
 
 export const CategoriesPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -570,38 +532,11 @@ export const CategoriesPage: React.FC = () => {
                 name="color"
                 control={control}
                 render={({ field }) => (
-                  <Box>
-                    <Typography
-                      variant="body2"
-                      color="text.secondary"
-                      gutterBottom
-                    >
-                      Cor
-                    </Typography>
-                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                      {ENTITY_COLOR_PALETTE.map(color => (
-                        <Box
-                          key={color}
-                          onClick={() => field.onChange(color)}
-                          sx={{
-                            width: 32,
-                            height: 32,
-                            borderRadius: '50%',
-                            backgroundColor: color,
-                            cursor: 'pointer',
-                            border:
-                              field.value?.toUpperCase() === color
-                                ? '3px solid #000'
-                                : '3px solid transparent',
-                            '&:hover': {
-                              transform: 'scale(1.1)',
-                            },
-                            transition: 'all 0.2s',
-                          }}
-                        />
-                      ))}
-                    </Box>
-                  </Box>
+                  <EntityColorPicker
+                    value={field.value}
+                    onChange={field.onChange}
+                    swatchShape="circle"
+                  />
                 )}
               />
             </Box>

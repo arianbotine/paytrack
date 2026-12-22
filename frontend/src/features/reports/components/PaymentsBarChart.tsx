@@ -8,43 +8,18 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
-import { useTheme, alpha, Box, Typography, useMediaQuery } from '@mui/material';
-import {
-  formatChartDate,
-  formatCurrency,
-  formatCompactNumber,
-} from '../../../lib/utils/format';
+import { useTheme, alpha, useMediaQuery } from '@mui/material';
+import { formatCompactNumber } from '../../../lib/utils/format';
 import type { TimeSeriesData, ReportGroupBy } from '../types';
+import {
+  PaymentsChartTooltip,
+  formatPaymentsChartXAxis,
+} from './PaymentsChartShared';
 
 interface PaymentsBarChartProps {
   data: TimeSeriesData[];
   groupBy: ReportGroupBy;
 }
-
-const CustomTooltip = ({ active, payload, label, groupBy }: any) => {
-  if (active && payload && payload.length) {
-    return (
-      <Box
-        sx={{
-          bgcolor: 'background.paper',
-          p: 1.5,
-          borderRadius: 1,
-          boxShadow: 2,
-        }}
-      >
-        <Typography variant="subtitle2" gutterBottom>
-          {formatChartDate(label, groupBy)}
-        </Typography>
-        {payload.map((entry: any, index: number) => (
-          <Typography key={index} variant="body2" sx={{ color: entry.color }}>
-            {entry.name}: {formatCurrency(entry.value)}
-          </Typography>
-        ))}
-      </Box>
-    );
-  }
-  return null;
-};
 
 export const PaymentsBarChart: React.FC<PaymentsBarChartProps> = ({
   data,
@@ -53,10 +28,8 @@ export const PaymentsBarChart: React.FC<PaymentsBarChartProps> = ({
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
-  const formatXAxis = (value: string) => {
-    const formatted = formatChartDate(value, groupBy);
-    return isMobile ? formatted.split(' ')[0] : formatted;
-  };
+  const formatXAxis = (value: string) =>
+    formatPaymentsChartXAxis(value, groupBy, isMobile);
 
   return (
     <ResponsiveContainer width="100%" height={isMobile ? 300 : 400}>
@@ -76,7 +49,7 @@ export const PaymentsBarChart: React.FC<PaymentsBarChartProps> = ({
           stroke={theme.palette.text.secondary}
           style={{ fontSize: 12 }}
         />
-        <Tooltip content={<CustomTooltip groupBy={groupBy} />} />
+        <Tooltip content={<PaymentsChartTooltip groupBy={groupBy} />} />
         <Legend wrapperStyle={{ paddingTop: 20 }} />
         <Bar
           dataKey="receivables"

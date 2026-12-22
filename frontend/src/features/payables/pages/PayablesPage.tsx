@@ -1,5 +1,4 @@
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import React, { useState, useCallback } from 'react';
 import { Box, Alert, Button, Stack, Typography } from '@mui/material';
 import { AnimatedPage } from '../../../shared/components';
 import { PageHeader } from '../../../shared/components/PageHeader';
@@ -7,18 +6,11 @@ import { AccountSummaryBar } from '../../../shared/components/AccountSummaryBar'
 import { BatchSelectionBar } from '../../../shared/components/BatchSelectionBar';
 import { BatchPaymentDialog } from '../../../shared/components/BatchPaymentDialog';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
+import { OverpaymentConfirmDialog } from '../../../shared/components/OverpaymentConfirmDialog';
 import { PaymentHistoryDialog } from '../../../shared/components/PaymentHistoryDialog';
 import { useAccountPermissions } from '../../../shared/hooks/useAccountPermissions';
-import { useAuthStore } from '../../../lib/stores/authStore';
-import {
-  buildBatchContextKey,
-  toggleBatchSelection,
-  type BatchSelectableItem,
-} from '../../../shared/utils/batchSelection';
-import type {
-  AccountSortBy,
-  AccountSortOrder,
-} from '../../../shared/hooks/useAccounts';
+import { useAccountWorkbenchFilters } from '../../../shared/hooks/useAccountWorkbenchFilters';
+import { useOverpaymentConfirmation } from '../../../shared/hooks/useOverpaymentConfirmation';
 import {
   AppendInstallmentsDialog,
   type AppendInstallmentsPayload,
@@ -38,36 +30,13 @@ import {
   usePayableInstallmentItems,
   usePayableInstallmentItemOperations,
 } from '../hooks/usePayables';
-import {
-  usePayablePayments,
-  usePaymentOperations,
-} from '../../payments/hooks/usePayments';
+import { usePayablePayments } from '../../payments/hooks/usePayments';
 import { QuickPaymentDialog } from '../../payments/components';
 import type { Payable, PayableFormData, PayableInstallment } from '../types';
-import type { PaymentFormData } from '../../payments/types';
 import { getInstallmentSequenceLength } from '../../../shared/utils/installmentUtils';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
-import {
-  getDueDateRangeForPreset,
-  parseAccountFiltersFromSearchParams,
-  serializeAccountFiltersToSearchParams,
-  type AccountListFilterState,
-  type DueDatePreset,
-} from '../../../shared/utils/filterSearchParams';
-
-type OverpaymentIssue = {
-  installmentId: string;
-  installmentNumber: number;
-  accountType: 'PAYABLE' | 'RECEIVABLE';
-  currentAmount: number;
-  currentPaidOrReceivedAmount: number;
-  remainingAmount: number;
-  allocationAmount: number;
-  extraAmount: number;
-};
 
 export const PayablesPage: React.FC = () => {
-  // State
   const [dialogOpen, setDialogOpen] = useState(false);
   const [payableToAppendInstallments, setPayableToAppendInstallments] =
     useState<Payable | null>(null);
@@ -79,134 +48,44 @@ export const PayablesPage: React.FC = () => {
   const [paymentHistoryDialogOpen, setPaymentHistoryDialogOpen] =
     useState(false);
   const [quickPaymentDialogOpen, setQuickPaymentDialogOpen] = useState(false);
-  const [overpaymentConfirmOpen, setOverpaymentConfirmOpen] = useState(false);
-  const [pendingPaymentData, setPendingPaymentData] =
-    useState<PaymentFormData | null>(null);
-  const [overpaymentIssues, setOverpaymentIssues] = useState<
-    OverpaymentIssue[]
-  >([]);
   const [selectedPayable, setSelectedPayable] = useState<Payable | null>(null);
   const [duplicatePayable, setDuplicatePayable] = useState<Payable | null>(
     null
   );
-  const [batchSelection, setBatchSelection] = useState<
-    Map<string, BatchSelectableItem>
-  >(() => new Map());
-  const [batchDialogOpen, setBatchDialogOpen] = useState(false);
   const [selectedInstallment, setSelectedInstallment] =
     useState<PayableInstallment | null>(null);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const initialFilters = parseAccountFiltersFromSearchParams(
-    searchParams,
-    'vendorId'
-  );
-  const [statusFilter, setStatusFilter] = useState<string[]>(
-    initialFilters.status
-  );
-  const [vendorFilter, setVendorFilter] = useState<string | null>(
-    initialFilters.entityId
-  );
-  const [categoryFilter, setCategoryFilter] = useState<string | null>(
-    initialFilters.categoryId
-  );
-  const [tagFilters, setTagFilters] = useState<string[]>(initialFilters.tagIds);
-  const [duePreset, setDuePreset] = useState<DueDatePreset | null>(
-    initialFilters.duePreset
-  );
-  const [searchFilter, setSearchFilter] = useState<string>(
-    initialFilters.search
-  );
-  const [sortBy, setSortBy] = useState<AccountSortBy>(initialFilters.sortBy);
-  const [sortOrder, setSortOrder] = useState<AccountSortOrder>(
-    initialFilters.sortOrder
-  );
-  const [installmentTagFilters, setInstallmentTagFilters] = useState<string[]>(
-    initialFilters.installmentTagIds
-  );
-  const [nextDueMonth, setNextDueMonth] = useState<string | null>(
-    initialFilters.nextDueMonth
-  );
-  const [focusedAccountId, setFocusedAccountId] = useState<string | null>(() =>
-    searchParams.get('accountId')
-  );
-  const [focusedInstallmentId, setFocusedInstallmentId] = useState<
-    string | null
-  >(() => searchParams.get('installmentId'));
 
-  const syncFiltersToUrl = useCallback(
-    (nextPartial: Partial<AccountListFilterState>, clearFocus = false) => {
-      const nextPreset =
-        nextPartial.duePreset !== undefined ? nextPartial.duePreset : duePreset;
-      const merged: AccountListFilterState = {
-        status: nextPartial.status ?? statusFilter,
-        entityId:
-          nextPartial.entityId !== undefined
-            ? nextPartial.entityId
-            : vendorFilter,
-        categoryId:
-          nextPartial.categoryId !== undefined
-            ? nextPartial.categoryId
-            : categoryFilter,
-        tagIds: nextPartial.tagIds ?? tagFilters,
-        installmentTagIds:
-          nextPartial.installmentTagIds ?? installmentTagFilters,
-        duePreset: nextPreset,
-        nextDueMonth:
-          nextPartial.nextDueMonth !== undefined
-            ? nextPartial.nextDueMonth
-            : nextDueMonth,
-        search:
-          nextPartial.search !== undefined ? nextPartial.search : searchFilter,
-        sortBy: nextPartial.sortBy ?? sortBy,
-        sortOrder: nextPartial.sortOrder ?? sortOrder,
-      };
-
-      const nextParams = serializeAccountFiltersToSearchParams(
-        searchParams,
-        merged,
-        'vendorId'
-      );
-
-      if (clearFocus) {
-        nextParams.delete('accountId');
-        nextParams.delete('installmentId');
-        setFocusedAccountId(null);
-        setFocusedInstallmentId(null);
-      }
-
-      setSearchParams(nextParams, { replace: true });
-    },
-    [
-      statusFilter,
-      vendorFilter,
-      categoryFilter,
-      tagFilters,
-      installmentTagFilters,
-      duePreset,
-      nextDueMonth,
-      searchFilter,
-      sortBy,
-      sortOrder,
-      searchParams,
-      setSearchParams,
-    ]
-  );
-
-  useEffect(() => {
-    const accountIdParam = searchParams.get('accountId');
-    const installmentIdParam = searchParams.get('installmentId');
-    const vendorIdParam = searchParams.get('vendorId');
-
-    if (!accountIdParam && !installmentIdParam) {
-      return;
-    }
-
-    if (vendorIdParam) {
-      setVendorFilter(vendorIdParam);
-    }
-    setFocusedAccountId(accountIdParam);
-    setFocusedInstallmentId(installmentIdParam);
-  }, [searchParams]);
+  const {
+    statusFilter,
+    entityFilter: vendorFilter,
+    categoryFilter,
+    tagFilters,
+    installmentTagFilters,
+    duePreset,
+    nextDueMonth,
+    searchFilter,
+    sortBy,
+    sortOrder,
+    focusedAccountId,
+    focusedInstallmentId,
+    dueRange,
+    batchDialogOpen,
+    setBatchDialogOpen,
+    selectedBatchIds,
+    selectedBatchItems,
+    handleToggleBatchSelect,
+    handleClearBatchSelection,
+    handleStatusChange,
+    handleEntityChange: handleVendorChange,
+    handleCategoryChange,
+    handleTagsChange,
+    handleInstallmentTagsChange,
+    handleDuePresetChange,
+    handleSearchChange,
+    handleSortChange,
+    handleNextDueMonthChange,
+    handleClearAllFilters,
+  } = useAccountWorkbenchFilters('vendorId');
 
   const {
     canCreate,
@@ -215,70 +94,12 @@ export const PayablesPage: React.FC = () => {
     canRegisterPayment,
     canManageInstallments,
   } = useAccountPermissions();
-  const organizationId = useAuthStore(
-    state => state.user?.currentOrganization?.id
-  );
-
-  const batchContextKey = useMemo(
-    () =>
-      buildBatchContextKey({
-        organizationId,
-        status: statusFilter,
-        entityId: vendorFilter,
-        categoryId: categoryFilter,
-        tagIds: tagFilters,
-        installmentTagIds: installmentTagFilters,
-        duePreset,
-        nextDueMonth,
-        search: searchFilter,
-        sortBy,
-        sortOrder,
-      }),
-    [
-      organizationId,
-      statusFilter,
-      vendorFilter,
-      categoryFilter,
-      tagFilters,
-      installmentTagFilters,
-      duePreset,
-      nextDueMonth,
-      searchFilter,
-      sortBy,
-      sortOrder,
-    ]
-  );
-
-  useEffect(() => {
-    setBatchSelection(prev => (prev.size > 0 ? new Map() : prev));
-    setBatchDialogOpen(false);
-  }, [batchContextKey]);
-
-  const selectedBatchIds = useMemo(
-    () => new Set(batchSelection.keys()),
-    [batchSelection]
-  );
-  const selectedBatchItems = useMemo(
-    () => Array.from(batchSelection.values()),
-    [batchSelection]
-  );
-
-  const handleToggleBatchSelect = useCallback((item: BatchSelectableItem) => {
-    setBatchSelection(prev => toggleBatchSelection(prev, item));
-  }, []);
-
-  const handleClearBatchSelection = useCallback(() => {
-    setBatchSelection(new Map());
-    setBatchDialogOpen(false);
-  }, []);
 
   const handleDuplicate = useCallback((payable: Payable) => {
     setSelectedPayable(null);
     setDuplicatePayable(payable);
     setDialogOpen(true);
   }, []);
-
-  const dueRange = getDueDateRangeForPreset(duePreset);
 
   const {
     data: payables,
@@ -352,13 +173,24 @@ export const PayablesPage: React.FC = () => {
     setSelectedInstallment(null);
   }, []);
 
-  const handleCloseQuickPaymentDialog = useCallback(() => {
+  const handlePaymentDialogDismiss = useCallback(() => {
     setQuickPaymentDialogOpen(false);
     setSelectedInstallment(null);
-    setOverpaymentConfirmOpen(false);
-    setPendingPaymentData(null);
-    setOverpaymentIssues([]);
   }, []);
+
+  const {
+    isCreating,
+    overpaymentConfirmOpen,
+    overpaymentIssues,
+    resetOverpayment,
+    handleQuickPaymentSubmit,
+    handleConfirmOverpayment,
+  } = useOverpaymentConfirmation(handlePaymentDialogDismiss);
+
+  const handleCloseQuickPaymentDialog = useCallback(() => {
+    handlePaymentDialogDismiss();
+    resetOverpayment();
+  }, [handlePaymentDialogDismiss, resetOverpayment]);
 
   const handleClosePaymentHistoryDialog = useCallback(() => {
     setPaymentHistoryDialogOpen(false);
@@ -381,10 +213,6 @@ export const PayablesPage: React.FC = () => {
     onDeleteInstallmentSuccess: handleCloseDeleteInstallmentDialog,
     onAppendInstallmentsSuccess: handleCloseAppendInstallmentsDialog,
     onUpdateInstallmentSuccess: handleCloseEditInstallmentDialog,
-  });
-
-  const { createMutation, isCreating } = usePaymentOperations({
-    onCreateSuccess: handleCloseQuickPaymentDialog,
   });
 
   const {
@@ -417,168 +245,10 @@ export const PayablesPage: React.FC = () => {
     }
   }, []);
 
-  const handleQuickPaymentSubmit = useCallback(
-    (data: PaymentFormData) => {
-      createMutation.mutate(data, {
-        onError: error => {
-          const code = (error as { response?: { data?: { code?: string } } })
-            ?.response?.data?.code;
-
-          if (code === 'OVERPAYMENT_CONFIRMATION_REQUIRED') {
-            const issues = (
-              error as {
-                response?: {
-                  data?: { overpayments?: OverpaymentIssue[] };
-                };
-              }
-            )?.response?.data?.overpayments;
-
-            setPendingPaymentData(data);
-            setOverpaymentIssues(issues ?? []);
-            setOverpaymentConfirmOpen(true);
-          }
-        },
-      });
-    },
-    [createMutation]
-  );
-
-  const handleConfirmOverpayment = useCallback(() => {
-    if (!pendingPaymentData) return;
-
-    createMutation.mutate({
-      ...pendingPaymentData,
-      confirmOverpayment: true,
-    });
-  }, [createMutation, pendingPaymentData]);
-
-  const handleCancelOverpayment = useCallback(() => {
-    setOverpaymentConfirmOpen(false);
-    setPendingPaymentData(null);
-    setOverpaymentIssues([]);
-  }, []);
-
   const handleViewPayments = useCallback((payable: Payable) => {
     setSelectedPayable(payable);
     setPaymentHistoryDialogOpen(true);
   }, []);
-
-  const handleStatusChange = useCallback(
-    (status: string[]) => {
-      setStatusFilter(status);
-      syncFiltersToUrl({ status });
-    },
-    [syncFiltersToUrl]
-  );
-
-  const handleVendorChange = useCallback(
-    (vendorId: string | null) => {
-      setVendorFilter(vendorId);
-      syncFiltersToUrl({ entityId: vendorId }, true);
-    },
-    [syncFiltersToUrl]
-  );
-
-  const handleCategoryChange = useCallback(
-    (categoryId: string | null) => {
-      setCategoryFilter(categoryId);
-      syncFiltersToUrl({ categoryId });
-    },
-    [syncFiltersToUrl]
-  );
-
-  const handleTagsChange = useCallback(
-    (tagIds: string[]) => {
-      setTagFilters(tagIds);
-      syncFiltersToUrl({ tagIds });
-    },
-    [syncFiltersToUrl]
-  );
-
-  const handleInstallmentTagsChange = useCallback(
-    (tagIds: string[]) => {
-      setInstallmentTagFilters(tagIds);
-      syncFiltersToUrl({ installmentTagIds: tagIds });
-    },
-    [syncFiltersToUrl]
-  );
-
-  const handleDuePresetChange = useCallback(
-    (preset: DueDatePreset | null) => {
-      setDuePreset(preset);
-      if (preset) {
-        setNextDueMonth(null);
-      }
-      syncFiltersToUrl({
-        duePreset: preset,
-        nextDueMonth: preset ? null : nextDueMonth,
-      });
-    },
-    [nextDueMonth, syncFiltersToUrl]
-  );
-
-  const handleSearchChange = useCallback(
-    (search: string) => {
-      setSearchFilter(search);
-      syncFiltersToUrl({ search });
-    },
-    [syncFiltersToUrl]
-  );
-
-  const handleSortChange = useCallback(
-    (column: AccountSortBy) => {
-      const nextOrder: AccountSortOrder =
-        sortBy === column
-          ? sortOrder === 'asc'
-            ? 'desc'
-            : 'asc'
-          : column === 'amount' || column === 'createdAt'
-            ? 'desc'
-            : 'asc';
-      setSortBy(column);
-      setSortOrder(nextOrder);
-      syncFiltersToUrl({ sortBy: column, sortOrder: nextOrder });
-    },
-    [sortBy, sortOrder, syncFiltersToUrl]
-  );
-
-  const handleNextDueMonthChange = useCallback(
-    (month: string | null) => {
-      setNextDueMonth(month);
-      if (month) {
-        setDuePreset(null);
-      }
-      syncFiltersToUrl({
-        nextDueMonth: month,
-        duePreset: month ? null : duePreset,
-      });
-    },
-    [duePreset, syncFiltersToUrl]
-  );
-
-  const handleClearAllFilters = useCallback(() => {
-    setStatusFilter([]);
-    setVendorFilter(null);
-    setCategoryFilter(null);
-    setTagFilters([]);
-    setInstallmentTagFilters([]);
-    setDuePreset(null);
-    setSearchFilter('');
-    setNextDueMonth(null);
-    syncFiltersToUrl(
-      {
-        status: [],
-        entityId: null,
-        categoryId: null,
-        tagIds: [],
-        installmentTagIds: [],
-        duePreset: null,
-        search: '',
-        nextDueMonth: null,
-      },
-      true
-    );
-  }, [syncFiltersToUrl]);
 
   const handleSubmit = useCallback(
     (data: PayableFormData) => {
@@ -953,63 +623,12 @@ export const PayablesPage: React.FC = () => {
           isLoading={isDeletingInstallment}
         />
 
-        <ConfirmDialog
+        <OverpaymentConfirmDialog
           open={overpaymentConfirmOpen}
-          title="Valor maior que o saldo da parcela"
-          message={
-            overpaymentIssues.length > 0
-              ? `O valor informado excede o saldo pendente. Ao confirmar, o valor da parcela será ajustado para ${
-                  overpaymentIssues.length > 1
-                    ? 'os valores informados'
-                    : 'o valor informado'
-                } e o pagamento será registrado.`
-              : 'O valor informado é maior que o saldo da parcela. Ao confirmar, o sistema ajustará o valor da parcela e registrará o pagamento.'
-          }
-          details={
-            overpaymentIssues.length > 0 ? (
-              <Stack spacing={1}>
-                {overpaymentIssues.map(issue => (
-                  <Box
-                    key={issue.installmentId}
-                    sx={{
-                      p: 1.5,
-                      borderRadius: 1.5,
-                      border: 1,
-                      borderColor: 'warning.light',
-                      bgcolor: 'background.default',
-                    }}
-                  >
-                    <Typography
-                      variant="body2"
-                      sx={{ fontVariantNumeric: 'tabular-nums' }}
-                    >
-                      Saldo atual:{' '}
-                      <strong>{formatCurrency(issue.remainingAmount)}</strong>
-                    </Typography>
-                    <Typography
-                      variant="body2"
-                      sx={{ fontVariantNumeric: 'tabular-nums' }}
-                    >
-                      Valor informado:{' '}
-                      <strong>{formatCurrency(issue.allocationAmount)}</strong>
-                    </Typography>
-                    <Typography
-                      variant="body2"
-                      color="warning.dark"
-                      sx={{ fontVariantNumeric: 'tabular-nums' }}
-                    >
-                      Acréscimo na parcela:{' '}
-                      <strong>+{formatCurrency(issue.extraAmount)}</strong>
-                    </Typography>
-                  </Box>
-                ))}
-              </Stack>
-            ) : undefined
-          }
-          confirmColor="warning"
-          confirmLabel="Confirmar e Registrar"
+          issues={overpaymentIssues}
+          operationLabel="pagamento"
           onConfirm={handleConfirmOverpayment}
-          onCancel={handleCancelOverpayment}
+          onCancel={resetOverpayment}
           isLoading={isCreating}
         />
 

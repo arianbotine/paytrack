@@ -10,7 +10,7 @@ import { InstallmentsCalculator } from '../domain';
 import { CreatePayableDto } from '../dto/payable.dto';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 import { CreatePaymentUseCase } from '../../payments/use-cases/create-payment.use-case';
-import { parseDatetime } from '../../../shared/utils/date.utils';
+import { validatePaymentOnAccountCreation } from '../../../shared/utils/account.utils';
 
 @Injectable()
 export class CreatePayableUseCase {
@@ -41,7 +41,7 @@ export class CreatePayableUseCase {
     }
 
     if (payment) {
-      this.validatePaymentOnCreation(payment, installmentCount);
+      validatePaymentOnAccountCreation(payment, installmentCount, 'pagamento');
     }
 
     return this.transactionManager.run(async tx => {
@@ -98,37 +98,6 @@ export class CreatePayableUseCase {
 
       return payable;
     });
-  }
-
-  private validatePaymentOnCreation(
-    payment: CreatePayableDto['payment'],
-    totalInstallments: number
-  ): void {
-    if (!payment) return;
-
-    const { installmentNumbers } = payment;
-
-    const invalidNumbers = installmentNumbers.filter(
-      num => num < 1 || num > totalInstallments
-    );
-    if (invalidNumbers.length > 0) {
-      throw new BadRequestException(
-        `Números de parcela inválidos: ${invalidNumbers.join(', ')}. Deve estar entre 1 e ${totalInstallments}`
-      );
-    }
-
-    const uniqueNumbers = new Set(installmentNumbers);
-    if (uniqueNumbers.size !== installmentNumbers.length) {
-      throw new BadRequestException(
-        'Existem números de parcela duplicados na seleção'
-      );
-    }
-
-    const paymentDate = parseDatetime(payment.paymentDate);
-    const now = new Date();
-    if (paymentDate > now) {
-      throw new BadRequestException('Data do pagamento não pode ser futura');
-    }
   }
 
   private async registerPaymentOnCreation(

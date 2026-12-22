@@ -30,76 +30,15 @@ export class CreatePaymentUseCase {
 
   async execute(organizationId: string, dto: CreatePaymentDto) {
     try {
-      const {
-        allocations,
-        confirmOverpayment = false,
-        adjustInstallmentAmount = false,
-        ...paymentData
-      } = dto;
+      this.allocationsValidator.validateAllocationTargets(dto.allocations);
+      this.allocationsValidator.validateAllocationsSum(
+        dto.allocations,
+        dto.amount
+      );
 
-      this.allocationsValidator.validateAllocationTargets(allocations);
-      this.allocationsValidator.validateAllocationsSum(allocations, dto.amount);
-
-      return await this.transactionManager.run(async tx => {
-        await this.allocationsValidator.validateInstallmentsExist(
-          tx,
-          organizationId,
-          allocations
-        );
-
-        await this.allocationsValidator.validateOverpaymentAndGetIssues(
-          tx,
-          organizationId,
-          allocations,
-          confirmOverpayment,
-          adjustInstallmentAmount
-        );
-
-        const payment =
-          await this.paymentsRepository.createWithSummaryAllocations(
-            {
-              organizationId,
-              amount: MoneyUtils.toDecimal(paymentData.amount),
-              paymentDate: parseDatetime(paymentData.paymentDate),
-              paymentMethod: paymentData.paymentMethod,
-              reference: paymentData.reference,
-              notes: paymentData.notes,
-              allocations: allocations.map(a => ({
-                payableInstallmentId: a.payableInstallmentId,
-                receivableInstallmentId: a.receivableInstallmentId,
-                amount: MoneyUtils.toDecimal(a.amount),
-              })),
-            },
-            tx
-          );
-
-        for (const allocation of allocations) {
-          if (allocation.payableInstallmentId) {
-            await this.balanceManager.updatePayableInstallmentBalance(
-              tx,
-              allocation.payableInstallmentId,
-              allocation.amount,
-              {
-                allowOverpaymentAdjustment: confirmOverpayment,
-                adjustInstallmentAmount,
-                organizationId,
-              }
-            );
-          } else if (allocation.receivableInstallmentId) {
-            await this.balanceManager.updateReceivableInstallmentBalance(
-              tx,
-              allocation.receivableInstallmentId,
-              allocation.amount,
-              {
-                allowOverpaymentAdjustment: confirmOverpayment,
-                adjustInstallmentAmount,
-              }
-            );
-          }
-        }
-
-        return payment;
-      });
+      return await this.transactionManager.run(tx =>
+        this.persistPaymentAndUpdateBalances(tx, organizationId, dto, 'summary')
+      );
     } catch (error) {
       this.logger.error(
         `Erro ao criar pagamento: ${(error as Error).message}`,
@@ -134,15 +73,38 @@ export class CreatePaymentUseCase {
     organizationId: string,
     dto: CreatePaymentDto
   ) {
+    this.allocationsValidator.validateAllocationTargets(dto.allocations);
+    this.allocationsValidator.validateAllocationsSum(
+      dto.allocations,
+      dto.amount
+    );
+
+    const payment = await this.persistPaymentAndUpdateBalances(
+      tx,
+      organizationId,
+      dto,
+      'full'
+    );
+
+    this.logger.log(
+      `Pagamento de ${dto.amount} criado dentro da transação para ${dto.allocations.length} parcelas`
+    );
+
+    return payment;
+  }
+
+  private async persistPaymentAndUpdateBalances(
+    tx: TransactionContext,
+    organizationId: string,
+    dto: CreatePaymentDto,
+    includeMode: 'summary' | 'full'
+  ) {
     const {
       allocations,
       confirmOverpayment = false,
       adjustInstallmentAmount = false,
       ...paymentData
     } = dto;
-
-    this.allocationsValidator.validateAllocationTargets(allocations);
-    this.allocationsValidator.validateAllocationsSum(allocations, dto.amount);
 
     await this.allocationsValidator.validateInstallmentsExist(
       tx,
@@ -158,22 +120,27 @@ export class CreatePaymentUseCase {
       adjustInstallmentAmount
     );
 
-    const payment = await this.paymentsRepository.createWithAllocations(
-      {
-        organizationId,
-        amount: MoneyUtils.toDecimal(paymentData.amount),
-        paymentDate: parseDatetime(paymentData.paymentDate),
-        paymentMethod: paymentData.paymentMethod,
-        reference: paymentData.reference,
-        notes: paymentData.notes,
-        allocations: allocations.map(a => ({
-          payableInstallmentId: a.payableInstallmentId,
-          receivableInstallmentId: a.receivableInstallmentId,
-          amount: MoneyUtils.toDecimal(a.amount),
-        })),
-      },
-      tx
-    );
+    const payload = {
+      organizationId,
+      amount: MoneyUtils.toDecimal(paymentData.amount),
+      paymentDate: parseDatetime(paymentData.paymentDate),
+      paymentMethod: paymentData.paymentMethod,
+      reference: paymentData.reference,
+      notes: paymentData.notes,
+      allocations: allocations.map(a => ({
+        payableInstallmentId: a.payableInstallmentId,
+        receivableInstallmentId: a.receivableInstallmentId,
+        amount: MoneyUtils.toDecimal(a.amount),
+      })),
+    };
+
+    const payment =
+      includeMode === 'summary'
+        ? await this.paymentsRepository.createWithSummaryAllocations(
+            payload,
+            tx
+          )
+        : await this.paymentsRepository.createWithAllocations(payload, tx);
 
     for (const allocation of allocations) {
       if (allocation.payableInstallmentId) {
@@ -199,10 +166,6 @@ export class CreatePaymentUseCase {
         );
       }
     }
-
-    this.logger.log(
-      `Pagamento de ${dto.amount} criado dentro da transação para ${allocations.length} parcelas`
-    );
 
     return payment;
   }

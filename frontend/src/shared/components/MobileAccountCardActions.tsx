@@ -1,19 +1,9 @@
-import React, { useId, useState } from 'react';
-import {
-  Button,
-  CardActions,
-  Divider,
-  IconButton,
-  ListItemIcon,
-  ListItemText,
-  Menu,
-  MenuItem,
-} from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
+import React from 'react';
+import { Button, CardActions } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import HistoryIcon from '@mui/icons-material/History';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PaymentIcon from '@mui/icons-material/Payment';
+import { MobileOverflowActionsMenu } from './MobileOverflowActionsMenu';
 
 export interface MobileAccountCardActionsProps {
   accountType: 'payable' | 'receivable';
@@ -48,10 +38,6 @@ export const MobileAccountCardActions: React.FC<
   onViewPayments,
   onDelete,
 }) => {
-  const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
-  const menuId = useId();
-  const menuOpen = Boolean(menuAnchorEl);
-
   const verb = accountType === 'receivable' ? 'Receber' : 'Pagar';
   const showPaymentAsPrimary =
     accountStatus !== 'PAID' && Boolean(onPrimaryPayment);
@@ -76,14 +62,6 @@ export const MobileAccountCardActions: React.FC<
     totalInstallments > 1 && nextOpenInstallmentNumber
       ? `${verb} ${nextOpenInstallmentNumber}ª parcela`
       : verb;
-
-  const handleOpenMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
-    setMenuAnchorEl(event.currentTarget);
-  };
-
-  const handleCloseMenu = () => {
-    setMenuAnchorEl(null);
-  };
 
   return (
     <CardActions sx={{ px: 2, pb: 1.5, pt: 0.5, gap: 1 }}>
@@ -127,83 +105,18 @@ export const MobileAccountCardActions: React.FC<
       )}
 
       {hasMenuItems && (
-        <>
-          <IconButton
-            aria-label={`Mais ações de ${entityName}`}
-            aria-controls={menuOpen ? menuId : undefined}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen ? 'true' : undefined}
-            onClick={handleOpenMenu}
-            sx={{
-              minWidth: 44,
-              minHeight: 44,
-              border: 1,
-              borderColor: 'divider',
-              borderRadius: 1.5,
-              flexShrink: 0,
-            }}
-          >
-            <MoreVertIcon fontSize="small" />
-          </IconButton>
-
-          <Menu
-            id={menuId}
-            anchorEl={menuAnchorEl}
-            open={menuOpen}
-            onClose={handleCloseMenu}
-            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-            transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-          >
-            {showEditInMenu && onEdit && (
-              <MenuItem
-                sx={{ minHeight: 44 }}
-                onClick={() => {
-                  handleCloseMenu();
-                  onEdit();
-                }}
-              >
-                <ListItemIcon>
-                  <EditIcon fontSize="small" />
-                </ListItemIcon>
-                <ListItemText>Editar conta</ListItemText>
-              </MenuItem>
-            )}
-
-            {showHistoryInMenu && onViewPayments && (
-              <MenuItem
-                sx={{ minHeight: 44 }}
-                onClick={() => {
-                  handleCloseMenu();
-                  onViewPayments();
-                }}
-              >
-                <ListItemIcon>
-                  <HistoryIcon fontSize="small" />
-                </ListItemIcon>
-                <ListItemText>Ver histórico</ListItemText>
-              </MenuItem>
-            )}
-
-            {showDeleteInMenu && (showEditInMenu || showHistoryInMenu) && (
-              <Divider />
-            )}
-
-            {showDeleteInMenu && onDelete && (
-              <MenuItem
-                sx={{ minHeight: 44, color: 'error.main' }}
-                onClick={() => {
-                  handleCloseMenu();
-                  onDelete();
-                }}
-              >
-                <ListItemIcon sx={{ color: 'inherit' }}>
-                  <DeleteIcon fontSize="small" />
-                </ListItemIcon>
-                <ListItemText>Excluir conta</ListItemText>
-              </MenuItem>
-            )}
-          </Menu>
-        </>
+        <MobileOverflowActionsMenu
+          ariaLabel={`Mais ações de ${entityName}`}
+          editLabel="Editar conta"
+          deleteLabel="Excluir conta"
+          editIcon={<EditIcon fontSize="small" />}
+          showEdit={showEditInMenu}
+          showHistory={showHistoryInMenu}
+          showDelete={showDeleteInMenu}
+          onEdit={onEdit}
+          onViewPayments={onViewPayments}
+          onDelete={onDelete}
+        />
       )}
     </CardActions>
   );

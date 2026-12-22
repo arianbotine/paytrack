@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { test, expect, fulfillJson } from '../../fixtures/mocked.ts';
 
 const MOCK_USER = {
@@ -55,45 +56,94 @@ const MOCK_DASHBOARD_DATA = {
   receivedInPeriod: 1200,
 };
 
+interface WakeupTimingConfig {
+  proactiveThresholdMs: number;
+  healthTimeoutMs: number;
+  pollIntervalMs: number;
+  maxWakeupDurationMs: number;
+  readyDisplayDurationMs: number;
+}
+
+const DEFAULT_WAKEUP_CONFIG: WakeupTimingConfig = {
+  proactiveThresholdMs: 300,
+  healthTimeoutMs: 500,
+  pollIntervalMs: 250,
+  maxWakeupDurationMs: 10_000,
+  readyDisplayDurationMs: 200,
+};
+
+async function configureWakeupTiming(
+  page: Page,
+  overrides: Partial<WakeupTimingConfig> = {}
+) {
+  const config: WakeupTimingConfig = {
+    ...DEFAULT_WAKEUP_CONFIG,
+    ...overrides,
+  };
+  await page.addInitScript(injectedConfig => {
+    (window as unknown as Record<string, unknown>).__PAYTRACK_WAKEUP_CONFIG__ =
+      injectedConfig;
+  }, config);
+}
+
+async function setupColdStartRoutes(
+  page: Page,
+  options: {
+    isServerReady: () => boolean;
+    refreshToken?: string;
+    refreshUnauthorized?: boolean;
+    includeDashboard?: boolean;
+  }
+) {
+  await page.route('**/api/health', async route => {
+    if (!options.isServerReady()) {
+      await fulfillJson(route, { status: 'starting' }, 503);
+      return;
+    }
+    await fulfillJson(route, { status: 'ok' }, 200);
+  });
+
+  await page.route('**/api/auth/refresh', async route => {
+    if (!options.isServerReady()) {
+      await fulfillJson(route, { message: 'Service Unavailable' }, 503);
+      return;
+    }
+    if (options.refreshUnauthorized) {
+      await fulfillJson(route, { message: 'Unauthorized' }, 401);
+      return;
+    }
+    await fulfillJson(route, {
+      user: MOCK_USER,
+      accessToken: options.refreshToken ?? 'recovered-access-token',
+    });
+  });
+
+  if (options.includeDashboard !== false) {
+    await page.route('**/api/dashboard**', async route => {
+      await fulfillJson(route, MOCK_DASHBOARD_DATA);
+    });
+  }
+}
+
+async function expectDashboardRecovered(page: Page) {
+  const dialog = page.getByTestId('server-wakeup-dialog');
+  await expect(dialog).toBeHidden({ timeout: 10_000 });
+  await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page.locator('main').first()).toBeVisible({
+    timeout: 10_000,
+  });
+}
+
 test.describe('Server Wakeup Recovery (Mocked)', () => {
   test('(a) acesso direto a /dashboard durante cold start com sessão válida recupera automaticamente sem F5', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      (
-        window as unknown as Record<string, unknown>
-      ).__PAYTRACK_WAKEUP_CONFIG__ = {
-        proactiveThresholdMs: 300,
-        healthTimeoutMs: 500,
-        pollIntervalMs: 250,
-        maxWakeupDurationMs: 10_000,
-        readyDisplayDurationMs: 250,
-      };
-    });
+    await configureWakeupTiming(page, { readyDisplayDurationMs: 250 });
 
     let serverReady = false;
-
-    await page.route('**/api/health', async route => {
-      if (!serverReady) {
-        await fulfillJson(route, { status: 'starting' }, 503);
-        return;
-      }
-      await fulfillJson(route, { status: 'ok' }, 200);
-    });
-
-    await page.route('**/api/auth/refresh', async route => {
-      if (!serverReady) {
-        await fulfillJson(route, { message: 'Service Unavailable' }, 503);
-        return;
-      }
-      await fulfillJson(route, {
-        user: MOCK_USER,
-        accessToken: 'recovered-access-token',
-      });
-    });
-
-    await page.route('**/api/dashboard**', async route => {
-      await fulfillJson(route, MOCK_DASHBOARD_DATA);
+    await setupColdStartRoutes(page, {
+      isServerReady: () => serverReady,
+      refreshToken: 'recovered-access-token',
     });
 
     await page.goto('/dashboard');
@@ -105,45 +155,19 @@ test.describe('Server Wakeup Recovery (Mocked)', () => {
     await expect(dialog.getByText(/costuma levar ~50s/)).toBeVisible();
 
     serverReady = true;
-
-    await expect(dialog).toBeHidden({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/dashboard/);
-    await expect(page.locator('main').first()).toBeVisible({
-      timeout: 10_000,
-    });
+    await expectDashboardRecovered(page);
   });
 
   test('(b) acesso direto a /dashboard durante cold start com refresh 401 redireciona para /login e fecha o diálogo', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      (
-        window as unknown as Record<string, unknown>
-      ).__PAYTRACK_WAKEUP_CONFIG__ = {
-        proactiveThresholdMs: 300,
-        healthTimeoutMs: 500,
-        pollIntervalMs: 250,
-        maxWakeupDurationMs: 10_000,
-        readyDisplayDurationMs: 200,
-      };
-    });
+    await configureWakeupTiming(page);
 
     let serverReady = false;
-
-    await page.route('**/api/health', async route => {
-      if (!serverReady) {
-        await fulfillJson(route, { status: 'starting' }, 503);
-        return;
-      }
-      await fulfillJson(route, { status: 'ok' }, 200);
-    });
-
-    await page.route('**/api/auth/refresh', async route => {
-      if (!serverReady) {
-        await fulfillJson(route, { message: 'Service Unavailable' }, 503);
-        return;
-      }
-      await fulfillJson(route, { message: 'Unauthorized' }, 401);
+    await setupColdStartRoutes(page, {
+      isServerReady: () => serverReady,
+      refreshUnauthorized: true,
+      includeDashboard: false,
     });
 
     await page.goto('/dashboard');
@@ -161,17 +185,7 @@ test.describe('Server Wakeup Recovery (Mocked)', () => {
   test('(c) múltiplas requisições paralelas falhando com 503 não estouram tentativas e recarregam dados automaticamente', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      (
-        window as unknown as Record<string, unknown>
-      ).__PAYTRACK_WAKEUP_CONFIG__ = {
-        proactiveThresholdMs: 300,
-        healthTimeoutMs: 500,
-        pollIntervalMs: 250,
-        maxWakeupDurationMs: 10_000,
-        readyDisplayDurationMs: 200,
-      };
-    });
+    await configureWakeupTiming(page);
 
     let serverReady = false;
     let healthChecksDuringColdStart = 0;
@@ -225,28 +239,13 @@ test.describe('Server Wakeup Recovery (Mocked)', () => {
     expect(healthChecksDuringColdStart).toBeLessThan(10);
 
     serverReady = true;
-
-    await expect(dialog).toBeHidden({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/dashboard/);
-    await expect(page.locator('main').first()).toBeVisible({
-      timeout: 10_000,
-    });
+    await expectDashboardRecovered(page);
   });
 
   test('(d) requisição lenta com /api/health retornando 200 OK não abre o diálogo', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      (
-        window as unknown as Record<string, unknown>
-      ).__PAYTRACK_WAKEUP_CONFIG__ = {
-        proactiveThresholdMs: 250,
-        healthTimeoutMs: 500,
-        pollIntervalMs: 250,
-        maxWakeupDurationMs: 10_000,
-        readyDisplayDurationMs: 200,
-      };
-    });
+    await configureWakeupTiming(page, { proactiveThresholdMs: 250 });
 
     let healthProbeCount = 0;
 
@@ -280,41 +279,12 @@ test.describe('Server Wakeup Recovery (Mocked)', () => {
     page,
     context,
   }) => {
-    await page.addInitScript(() => {
-      (
-        window as unknown as Record<string, unknown>
-      ).__PAYTRACK_WAKEUP_CONFIG__ = {
-        proactiveThresholdMs: 300,
-        healthTimeoutMs: 500,
-        pollIntervalMs: 250,
-        maxWakeupDurationMs: 10_000,
-        readyDisplayDurationMs: 200,
-      };
-    });
+    await configureWakeupTiming(page);
 
     let serverReady = false;
-
-    await page.route('**/api/health', async route => {
-      if (!serverReady) {
-        await fulfillJson(route, { status: 'starting' }, 503);
-        return;
-      }
-      await fulfillJson(route, { status: 'ok' }, 200);
-    });
-
-    await page.route('**/api/auth/refresh', async route => {
-      if (!serverReady) {
-        await fulfillJson(route, { message: 'Service Unavailable' }, 503);
-        return;
-      }
-      await fulfillJson(route, {
-        user: MOCK_USER,
-        accessToken: 'online-recovered-token',
-      });
-    });
-
-    await page.route('**/api/dashboard**', async route => {
-      await fulfillJson(route, MOCK_DASHBOARD_DATA);
+    await setupColdStartRoutes(page, {
+      isServerReady: () => serverReady,
+      refreshToken: 'online-recovered-token',
     });
 
     await page.goto('/dashboard');
@@ -331,51 +301,23 @@ test.describe('Server Wakeup Recovery (Mocked)', () => {
     serverReady = true;
     await context.setOffline(false);
 
-    await expect(dialog).toBeHidden({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/dashboard/);
-    await expect(page.locator('main').first()).toBeVisible({
-      timeout: 10_000,
-    });
+    await expectDashboardRecovered(page);
   });
 
   test('(f) estado failed permite recuperação manual ao clicar em "Tentar novamente"', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      (
-        window as unknown as Record<string, unknown>
-      ).__PAYTRACK_WAKEUP_CONFIG__ = {
-        proactiveThresholdMs: 200,
-        healthTimeoutMs: 300,
-        pollIntervalMs: 150,
-        maxWakeupDurationMs: 450,
-        readyDisplayDurationMs: 200,
-      };
+    await configureWakeupTiming(page, {
+      proactiveThresholdMs: 200,
+      healthTimeoutMs: 300,
+      pollIntervalMs: 150,
+      maxWakeupDurationMs: 450,
     });
 
     let serverReady = false;
-
-    await page.route('**/api/health', async route => {
-      if (!serverReady) {
-        await fulfillJson(route, { status: 'starting' }, 503);
-        return;
-      }
-      await fulfillJson(route, { status: 'ok' }, 200);
-    });
-
-    await page.route('**/api/auth/refresh', async route => {
-      if (!serverReady) {
-        await fulfillJson(route, { message: 'Service Unavailable' }, 503);
-        return;
-      }
-      await fulfillJson(route, {
-        user: MOCK_USER,
-        accessToken: 'manual-retry-token',
-      });
-    });
-
-    await page.route('**/api/dashboard**', async route => {
-      await fulfillJson(route, MOCK_DASHBOARD_DATA);
+    await setupColdStartRoutes(page, {
+      isServerReady: () => serverReady,
+      refreshToken: 'manual-retry-token',
     });
 
     await page.goto('/dashboard');
@@ -395,10 +337,6 @@ test.describe('Server Wakeup Recovery (Mocked)', () => {
     serverReady = true;
     await dialog.getByRole('button', { name: 'Tentar novamente' }).click();
 
-    await expect(dialog).toBeHidden({ timeout: 10_000 });
-    await expect(page).toHaveURL(/\/dashboard/);
-    await expect(page.locator('main').first()).toBeVisible({
-      timeout: 10_000,
-    });
+    await expectDashboardRecovered(page);
   });
 });

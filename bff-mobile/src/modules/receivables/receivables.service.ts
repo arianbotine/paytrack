@@ -2,33 +2,20 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { HttpClientService } from '../../infrastructure/http-client.service';
 import {
+  buildAccountListQueryParams,
+  buildCreateAccountPayload,
+  buildQuickSettlementPayload,
+  buildUpdateInstallmentPayload,
+  flattenTags,
+  resolveNextInstallment,
+  unpackPaginatedResponse,
+} from '../../shared/account-bff.helpers';
+import {
   ReceivableFilterDto,
   QuickReceiveDto,
   CreateReceivableBffDto,
   UpdateInstallmentBffDto,
 } from './receivables.dto';
-
-/**
- * Backend returns tags as join-table objects: { tag: {id, name, color} }
- * or sometimes flat: { id, name }. Normalize to flat { id, name }.
- */
-function flattenTags(
-  tags?: Array<
-    | { id: string; name: string; color?: string }
-    | { tag: { id: string; name: string; color?: string } }
-  >
-): Array<{ id: string; name: string; color: string }> {
-  if (!tags) return [];
-  return tags.map(t => {
-    if ('tag' in t)
-      return {
-        id: t.tag.id,
-        name: t.tag.name,
-        color: t.tag.color ?? '#3B82F6',
-      };
-    return { id: t.id, name: t.name, color: t.color ?? '#3B82F6' };
-  });
-}
 
 interface BackendReceivable {
   id: string;
@@ -92,22 +79,6 @@ export interface MobileReceivableDetail {
   }>;
 }
 
-function buildMonthlyDueDates(firstDueDate: string, count: number): string[] {
-  const [y, m, d] = firstDueDate.split('-').map(Number);
-  const dates: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const month = m - 1 + i;
-    const year = y + Math.floor(month / 12);
-    const monthInYear = month % 12;
-    const maxDay = new Date(year, monthInYear + 1, 0).getDate();
-    const day = Math.min(d, maxDay);
-    dates.push(
-      `${year}-${String(monthInYear + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-    );
-  }
-  return dates;
-}
-
 @Injectable()
 export class ReceivablesService {
   constructor(private readonly httpClient: HttpClientService) {}
@@ -119,36 +90,17 @@ export class ReceivablesService {
     accessToken: string,
     filters: ReceivableFilterDto
   ): Promise<{ items: MobileReceivableListItem[]; total: number }> {
-    // Build query string
-    const params = new URLSearchParams();
-    if (filters.status) {
-      const statuses = Array.isArray(filters.status)
-        ? filters.status
-        : [filters.status];
-      statuses.forEach(s => params.append('status', s));
-    }
-    if (filters.customerId) params.set('customerId', filters.customerId);
-    if (filters.categoryId) params.set('categoryId', filters.categoryId);
-    if (filters.dueDateFrom)
-      params.set('installmentDueDateFrom', filters.dueDateFrom);
-    if (filters.dueDateTo)
-      params.set('installmentDueDateTo', filters.dueDateTo);
-    if (filters.nextDueMonth) params.set('nextDueMonth', filters.nextDueMonth);
-
-    // Mobile defaults: smaller page size
-    params.set('take', String(filters.take || 15));
-    params.set('skip', String(filters.skip || 0));
+    const params = buildAccountListQueryParams(filters, {
+      key: 'customerId',
+      value: filters.customerId,
+    });
 
     const url = `/receivables?${params.toString()}`;
     const response = await this.httpClient.get<
       { data: BackendReceivable[]; total: number } | BackendReceivable[]
     >(url, accessToken);
 
-    // Backend returns { data, total } from paginated endpoint
-    const list = Array.isArray(response) ? response : response.data;
-    const total = Array.isArray(response) ? response.length : response.total;
-
-    // Transform for mobile
+    const { list, total } = unpackPaginatedResponse(response);
     const items = list.map(receivable => this.transformToListItem(receivable));
 
     return { items, total };
@@ -177,18 +129,11 @@ export class ReceivablesService {
     installmentId: string,
     dto: QuickReceiveDto
   ) {
-    const payload = {
-      type: 'receivable',
+    const payload = buildQuickSettlementPayload(
+      'receivable',
       installmentId,
-      amount: dto.amount,
-      paymentDate: dto.paymentDate || new Date().toISOString().split('T')[0],
-      paymentMethod: dto.paymentMethod,
-      reference: dto.reference,
-      notes: dto.notes,
-      ...(dto.adjustInstallmentAmount !== undefined && {
-        adjustInstallmentAmount: dto.adjustInstallmentAmount,
-      }),
-    };
+      dto
+    );
 
     return this.httpClient.post('/payments/quick', payload, accessToken, {
       headers: { 'idempotency-key': randomUUID() },
@@ -202,18 +147,11 @@ export class ReceivablesService {
     accessToken: string,
     dto: CreateReceivableBffDto
   ): Promise<{ id: string }> {
-    const count = dto.installmentCount ?? 1;
-    const dueDates = buildMonthlyDueDates(dto.firstDueDate, count);
-
-    const payload: Record<string, unknown> = {
-      customerId: dto.customerId,
-      amount: dto.amount,
-      installmentCount: count,
-      dueDates,
-    };
-    if (dto.categoryId) payload.categoryId = dto.categoryId;
-    if (dto.notes) payload.notes = dto.notes;
-    if (dto.tagIds && dto.tagIds.length > 0) payload.tagIds = dto.tagIds;
+    const payload = buildCreateAccountPayload(
+      'customerId',
+      dto.customerId,
+      dto
+    );
 
     return this.httpClient.post<{ id: string }>(
       '/receivables',
@@ -232,9 +170,7 @@ export class ReceivablesService {
     installmentId: string,
     dto: UpdateInstallmentBffDto
   ): Promise<unknown> {
-    const payload: Record<string, unknown> = {};
-    if (dto.amount !== undefined) payload.amount = dto.amount;
-    if (dto.notes !== undefined) payload.notes = dto.notes;
+    const payload = buildUpdateInstallmentPayload(dto);
     return this.httpClient.patch<unknown>(
       `/receivables/${receivableId}/installments/${installmentId}`,
       payload,
@@ -252,19 +188,10 @@ export class ReceivablesService {
   private transformToListItem(
     receivable: BackendReceivable
   ): MobileReceivableListItem {
-    // Find the next pending/partial installment
-    const pendingInstallments = receivable.installments
-      .filter(i => i.status !== 'PAID')
-      .sort(
-        (a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()
-      );
+    const { nextInstallment, settledCount } = resolveNextInstallment(
+      receivable.installments
+    );
 
-    const nextInstallment = pendingInstallments[0];
-    const receivedCount = receivable.installments.filter(
-      i => i.status === 'PAID'
-    ).length;
-
-    // Compute remaining amount: use backend's field if present, else calculate
     const nextDueAmount = nextInstallment
       ? (nextInstallment.remaining ??
         nextInstallment.amount -
@@ -284,7 +211,7 @@ export class ReceivablesService {
       nextDueAmount,
       nextInstallmentId: nextInstallment?.id ?? null,
       installmentsCount: receivable.installments.length,
-      receivedInstallments: receivedCount,
+      receivedInstallments: settledCount,
     };
   }
 

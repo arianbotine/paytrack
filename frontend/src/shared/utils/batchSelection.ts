@@ -44,6 +44,10 @@ export function toggleBatchSelection(
   return next;
 }
 
+function sortStrings(values: readonly string[]): string[] {
+  return [...values].sort((a, b) => a.localeCompare(b));
+}
+
 /**
  * Retorna uma chave serializada representando o contexto atual de filtros,
  * ordenação e organização para invalidar automaticamente seleções obsoletas.
@@ -63,11 +67,11 @@ export function buildBatchContextKey(parts: {
 }): string {
   return JSON.stringify({
     org: parts.organizationId ?? '',
-    status: [...parts.status].sort(),
+    status: sortStrings(parts.status),
     entity: parts.entityId ?? '',
     category: parts.categoryId ?? '',
-    tags: [...parts.tagIds].sort(),
-    instTags: [...parts.installmentTagIds].sort(),
+    tags: sortStrings(parts.tagIds),
+    instTags: sortStrings(parts.installmentTagIds),
     preset: parts.duePreset ?? '',
     month: parts.nextDueMonth ?? '',
     search: (parts.search ?? '').trim(),

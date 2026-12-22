@@ -1,24 +1,12 @@
-import React, { useId, useState } from 'react';
-import {
-  Box,
-  Button,
-  Chip,
-  Divider,
-  IconButton,
-  ListItemIcon,
-  ListItemText,
-  Menu,
-  MenuItem,
-  Typography,
-} from '@mui/material';
+import React from 'react';
+import { Box, Button, Chip, Typography } from '@mui/material';
 import CommentIcon from '@mui/icons-material/Comment';
-import DeleteIcon from '@mui/icons-material/Delete';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import HistoryIcon from '@mui/icons-material/History';
 import ListAltIcon from '@mui/icons-material/ListAlt';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PaymentIcon from '@mui/icons-material/Payment';
 import { StatusChip } from './StatusChip';
+import { MobileOverflowActionsMenu } from './MobileOverflowActionsMenu';
 import { formatLocalDate } from '../utils/dateUtils';
 import { formatCurrency } from '../utils/currencyUtils';
 
@@ -80,10 +68,6 @@ export const MobileInstallmentCard: React.FC<MobileInstallmentCardProps> = ({
   onViewPayments,
   onDelete,
 }) => {
-  const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
-  const menuId = useId();
-  const menuOpen = Boolean(menuAnchorEl);
-
   const isPaid = installment.status === 'PAID';
   const isOverdueOpen = Boolean(installment.isOverdue) && !isPaid;
   const hasSettledAmount = installment.settledAmount > 0;
@@ -124,14 +108,6 @@ export const MobileInstallmentCard: React.FC<MobileInstallmentCardProps> = ({
     accountType,
     installment.status
   );
-
-  const handleOpenMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
-    setMenuAnchorEl(event.currentTarget);
-  };
-
-  const handleCloseMenu = () => {
-    setMenuAnchorEl(null);
-  };
 
   return (
     <Box
@@ -354,83 +330,18 @@ export const MobileInstallmentCard: React.FC<MobileInstallmentCardProps> = ({
           )}
 
           {hasMenuItems && (
-            <>
-              <IconButton
-                aria-label={`Mais ações da parcela ${installment.installmentNumber}`}
-                aria-controls={menuOpen ? menuId : undefined}
-                aria-haspopup="menu"
-                aria-expanded={menuOpen ? 'true' : undefined}
-                onClick={handleOpenMenu}
-                sx={{
-                  minWidth: 44,
-                  minHeight: 44,
-                  border: 1,
-                  borderColor: 'divider',
-                  borderRadius: 1.5,
-                  flexShrink: 0,
-                }}
-              >
-                <MoreVertIcon fontSize="small" />
-              </IconButton>
-
-              <Menu
-                id={menuId}
-                anchorEl={menuAnchorEl}
-                open={menuOpen}
-                onClose={handleCloseMenu}
-                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-              >
-                {showEditInMenu && onEdit && (
-                  <MenuItem
-                    sx={{ minHeight: 44 }}
-                    onClick={() => {
-                      handleCloseMenu();
-                      onEdit();
-                    }}
-                  >
-                    <ListItemIcon>
-                      <EditNoteIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText>Editar parcela</ListItemText>
-                  </MenuItem>
-                )}
-
-                {showHistoryInMenu && onViewPayments && (
-                  <MenuItem
-                    sx={{ minHeight: 44 }}
-                    onClick={() => {
-                      handleCloseMenu();
-                      onViewPayments();
-                    }}
-                  >
-                    <ListItemIcon>
-                      <HistoryIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText>Ver histórico</ListItemText>
-                  </MenuItem>
-                )}
-
-                {showDeleteInMenu && (showEditInMenu || showHistoryInMenu) && (
-                  <Divider />
-                )}
-
-                {showDeleteInMenu && onDelete && (
-                  <MenuItem
-                    sx={{ minHeight: 44, color: 'error.main' }}
-                    onClick={() => {
-                      handleCloseMenu();
-                      onDelete();
-                    }}
-                  >
-                    <ListItemIcon sx={{ color: 'inherit' }}>
-                      <DeleteIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText>Excluir parcela</ListItemText>
-                  </MenuItem>
-                )}
-              </Menu>
-            </>
+            <MobileOverflowActionsMenu
+              ariaLabel={`Mais ações da parcela ${installment.installmentNumber}`}
+              editLabel="Editar parcela"
+              deleteLabel="Excluir parcela"
+              editIcon={<EditNoteIcon fontSize="small" />}
+              showEdit={showEditInMenu}
+              showHistory={showHistoryInMenu}
+              showDelete={showDeleteInMenu}
+              onEdit={onEdit}
+              onViewPayments={onViewPayments}
+              onDelete={onDelete}
+            />
           )}
         </Box>
       )}

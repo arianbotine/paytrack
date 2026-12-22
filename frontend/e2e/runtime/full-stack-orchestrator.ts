@@ -157,7 +157,11 @@ async function main(): Promise<void> {
 
   const databaseUrl = await provisionDatabase();
 
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+  const prismaCli = path.resolve(
+    BACKEND_ROOT,
+    'node_modules/prisma/build/index.js'
+  );
+  execFileSync(process.execPath, [prismaCli, 'migrate', 'deploy'], {
     cwd: BACKEND_ROOT,
     env: {
       ...process.env,
@@ -171,7 +175,11 @@ async function main(): Promise<void> {
 
   const backendDistMain = path.resolve(BACKEND_ROOT, 'dist/main.js');
   if (!fs.existsSync(backendDistMain)) {
-    execFileSync('npm', ['run', 'build'], {
+    const nestCli = path.resolve(
+      BACKEND_ROOT,
+      'node_modules/@nestjs/cli/bin/nest.js'
+    );
+    execFileSync(process.execPath, [nestCli, 'build'], {
       cwd: BACKEND_ROOT,
       env: process.env,
       stdio: 'inherit',
@@ -182,7 +190,7 @@ async function main(): Promise<void> {
     path.resolve(RUNTIME_STATE_DIR, 'full-stack-backend.log'),
     'w'
   );
-  backendProcess = spawn('node', ['dist/main.js'], {
+  backendProcess = spawn(process.execPath, ['dist/main.js'], {
     cwd: BACKEND_ROOT,
     env: {
       ...process.env,
@@ -199,10 +207,11 @@ async function main(): Promise<void> {
     path.resolve(RUNTIME_STATE_DIR, 'full-stack-vite.log'),
     'w'
   );
+  const viteCli = path.resolve(FRONTEND_ROOT, 'node_modules/vite/bin/vite.js');
   frontendProcess = spawn(
-    'npx',
+    process.execPath,
     [
-      'vite',
+      viteCli,
       '--host',
       '127.0.0.1',
       '--port',
