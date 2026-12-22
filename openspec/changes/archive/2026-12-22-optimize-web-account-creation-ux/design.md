@@ -22,13 +22,14 @@ O nome da organização ativa já está disponível no cliente via `useAuthStore
 
 ## Decisions
 
-### 1. Estrutura visual em 3 zonas e navegação de teclado linear
-- **Decisão:** Dividir o `DialogContent` em três blocos bem delimitados:
-  1. **Zona 1 — Dados Obrigatórios** (superfície destacada com borda sutil e legenda `* Obrigatório`): `Fornecedor/Cliente *` (linha inteira com `autoFocus` no input do `Autocomplete`), `Valor *` e `Data de Vencimento *` lado a lado, e barra compacta de parcelamento (`À vista`, `2x`, `3x`, `6x`, `12x`, `Outro`) com resumo em 1 linha + `Collapse` opcional `"Ver cronograma das N parcelas"`.
-  2. **Zona 2 — Classificação (Opcional):** `Categoria` e `Tags` lado a lado com rótulo de seção `"Classificação (Opcional)"`, mantendo ambos visíveis por alta frequência de uso.
-  3. **Zona 3 — Detalhes Complementares (Opcional):** `Observações` recolhida atrás de um botão leve `"+ Adicionar observação"` quando vazia (auto-expandida se `account?.notes` ou `initialDuplicateData?.notes` tiver texto) e `InlinePaymentForm` sempre renderizado em modo criação como card com `Switch` explícito.
-- **Ordem de `Tab`:** Botões auxiliares inline (`+` de cadastro rápido, botão de alternar Total/Parcela, chips de sugestão) usam `tabIndex={-1}` apenas quando duplicarem navegação secundária ou ficam posicionados após os campos obrigatórios, garantindo que `Tab` vá diretamente de `Fornecedor/Cliente *` → `Valor *` → `Data de Vencimento *` → `Categoria` → `Tags` sem ziguezague. Todos os botões continuam acessíveis via clique e atalhos/navegação dedicada sem quebrar acessibilidade.
-- **Alternativa considerada:** Recolher `Categoria` e `Tags` também dentro de um acordeão único. Rejeitada porque usuários preenchem categoria e tags na grande maioria dos lançamentos.
+### 1. Estrutura compacta, classificação entre contraparte e valor, validação discreta e rodapé fixo
+- **Decisão:** Em vez de caixas aninhadas com cabeçalhos `"Dados Obrigatórios"` / `"(Opcional)"`, estruturar o `DialogContent` por proximidade e ritmo limpo (`size="small"` consistente):
+  1. **Identificação e Classificação:** `Fornecedor`/`Cliente` (linha inteira com foco automático ao abrir) seguido imediatamente por `Categoria` e `Tags` lado a lado. Essa ordem acompanha a causalidade real do preenchimento: escolher a contraparte sugere `Categoria` logo abaixo e destrava os chips de último valor/tags sem saltos visuais.
+  2. **Valores, Vencimento e Parcelamento:** separados por um `Divider` sutil, `Valor` e `Data de Vencimento` lado a lado, seguidos pela barra compacta de parcelamento (`À vista`, `2x`, `3x`, `6x`, `12x`, `Outro`) com resumo em 1 linha + `Collapse` `"Ver cronograma das N parcelas"`.
+  3. **Complementos recolhidos:** `Observações` atrás de `"+ Adicionar observação"` quando vazia (auto-expandida se `account?.notes` ou `initialDuplicateData?.notes` tiver texto) e `InlinePaymentForm` como card discreto com `Switch` explícito sem badge `"Opcional"`.
+- **Sem rótulos "Obrigatório"/"Opcional":** remover textos `"Obrigatório"`, `"Opcional"`, `"(opcional)"` e asteriscos visuais nos rótulos; quando o usuário tentar enviar com algum campo faltando, React Hook Form destaca os campos pendentes inline e move o foco automaticamente para o primeiro campo com erro.
+- **Ergonomia de viewport (ações sempre visíveis):** no desktop, o `Dialog` usa `PaperProps.sx={{ maxHeight: '90dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}` e `<form>` em coluna flex (`minHeight: 0`), mantendo `DialogTitle` fixo no topo, `DialogContent` com rolagem interna (`flex: 1, overflowY: 'auto'`) e `AccountFormSummaryBar` + `DialogActions` sempre fixos na base.
+- **Ordem de `Tab`:** linear acompanhando a ordem visual (`Fornecedor/Cliente` → `Categoria` → `Tags` → `Valor` → `Data de Vencimento`), com botões auxiliares `+` e alternância Total/Parcela usando `tabIndex={-1}` para não interromper a digitação rápida.
 
 ### 2. `CurrencyField` ATM preservado + fonte única de verdade + colagem segura
 - **Decisão:**

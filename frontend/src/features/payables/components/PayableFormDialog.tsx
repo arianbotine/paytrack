@@ -3,6 +3,7 @@ import type { Payable, PayableFormData, Vendor, Category, Tag } from '../types';
 import {
   AccountFormDialog,
   type AccountFormPayload,
+  type AccountFormSubmitOptions,
   type DuplicateAccountData,
   type EditableAccountData,
 } from '../../../shared/components/AccountFormDialog';
@@ -22,7 +23,8 @@ interface PayableFormDialogProps {
   categories: Category[];
   tags: Tag[];
   isSubmitting: boolean;
-  onSubmit: (data: PayableFormData) => void;
+  resetSignal?: number;
+  onSubmit: (data: PayableFormData, options?: AccountFormSubmitOptions) => void;
   onClose: () => void;
 }
 
@@ -35,6 +37,7 @@ export const PayableFormDialog: React.FC<PayableFormDialogProps> = ({
   categories,
   tags,
   isSubmitting,
+  resetSignal = 0,
   onSubmit,
   onClose,
 }) => {
@@ -70,22 +73,32 @@ export const PayableFormDialog: React.FC<PayableFormDialogProps> = ({
     };
   }, [duplicateFrom]);
 
-  const handleSubmit = (data: AccountFormPayload, isEditing: boolean) => {
+  const handleSubmit = (
+    data: AccountFormPayload,
+    isEditing: boolean,
+    options?: AccountFormSubmitOptions
+  ) => {
     const { counterpartyId, ...rest } = data;
     if (isEditing) {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { installmentCount, firstDueDate, dueDates, ...editData } = rest;
-      onSubmit({
-        ...editData,
-        vendorId: counterpartyId,
-      } as unknown as PayableFormData);
+      onSubmit(
+        {
+          ...editData,
+          vendorId: counterpartyId,
+        } as unknown as PayableFormData,
+        options
+      );
       return;
     }
 
-    onSubmit({
-      ...rest,
-      vendorId: counterpartyId,
-    } as PayableFormData);
+    onSubmit(
+      {
+        ...rest,
+        vendorId: counterpartyId,
+      } as PayableFormData,
+      options
+    );
   };
 
   return (
@@ -99,6 +112,7 @@ export const PayableFormDialog: React.FC<PayableFormDialogProps> = ({
       categories={categories}
       tags={tags}
       isSubmitting={isSubmitting}
+      resetSignal={resetSignal}
       useLatestAccount={useLatestPayableAccount}
       useLatestByCategory={useLatestPayableByCategory}
       onSubmit={handleSubmit}

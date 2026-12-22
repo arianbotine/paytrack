@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { Box, Alert, Button, Stack, Typography } from '@mui/material';
 import { AnimatedPage } from '../../../shared/components';
 import { PageHeader } from '../../../shared/components/PageHeader';
@@ -33,11 +33,14 @@ import {
 import { usePayablePayments } from '../../payments/hooks/usePayments';
 import { QuickPaymentDialog } from '../../payments/components';
 import type { Payable, PayableFormData, PayableInstallment } from '../types';
+import type { AccountFormSubmitOptions } from '../../../shared/components/AccountFormDialog';
 import { getInstallmentSequenceLength } from '../../../shared/utils/installmentUtils';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
 
 export const PayablesPage: React.FC = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [formResetSignal, setFormResetSignal] = useState(0);
+  const keepDialogOpenAfterCreateRef = useRef(false);
   const [payableToAppendInstallments, setPayableToAppendInstallments] =
     useState<Payable | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -147,10 +150,22 @@ export const PayablesPage: React.FC = () => {
 
   // Mutations
   const handleCloseDialog = useCallback(() => {
+    keepDialogOpenAfterCreateRef.current = false;
     setDialogOpen(false);
     setSelectedPayable(null);
     setDuplicatePayable(null);
   }, []);
+
+  const handleCreateSuccess = useCallback(() => {
+    if (keepDialogOpenAfterCreateRef.current) {
+      keepDialogOpenAfterCreateRef.current = false;
+      setSelectedPayable(null);
+      setDuplicatePayable(null);
+      setFormResetSignal(prev => prev + 1);
+      return;
+    }
+    handleCloseDialog();
+  }, [handleCloseDialog]);
 
   const handleCloseAppendInstallmentsDialog = useCallback(() => {
     setPayableToAppendInstallments(null);
@@ -207,7 +222,7 @@ export const PayablesPage: React.FC = () => {
     isDeleting,
     isDeletingInstallment,
   } = usePayableOperations({
-    onCreateSuccess: handleCloseDialog,
+    onCreateSuccess: handleCreateSuccess,
     onUpdateSuccess: handleCloseDialog,
     onDeleteSuccess: handleCloseDeleteDialog,
     onDeleteInstallmentSuccess: handleCloseDeleteInstallmentDialog,
@@ -251,7 +266,10 @@ export const PayablesPage: React.FC = () => {
   }, []);
 
   const handleSubmit = useCallback(
-    (data: PayableFormData) => {
+    (data: PayableFormData, options?: AccountFormSubmitOptions) => {
+      keepDialogOpenAfterCreateRef.current = Boolean(
+        !selectedPayable && options?.keepOpen
+      );
       submitPayable(data, selectedPayable?.id);
     },
     [submitPayable, selectedPayable]
@@ -547,6 +565,7 @@ export const PayablesPage: React.FC = () => {
           categories={categories}
           tags={tags}
           isSubmitting={isSubmitting}
+          resetSignal={formResetSignal}
           onSubmit={handleSubmit}
           onClose={handleCloseDialog}
         />

@@ -30,9 +30,14 @@ export interface ApiDataHelper {
     type: 'PAYABLE' | 'RECEIVABLE';
     color?: string;
   }): Promise<{ id: string; name: string; type: 'PAYABLE' | 'RECEIVABLE' }>;
+  createTag(input: {
+    name: string;
+    color?: string;
+  }): Promise<{ id: string; name: string; color?: string }>;
   createPayable(input: {
     vendorId: string;
     categoryId?: string;
+    tagIds?: string[];
     amount: number;
     dueDate: string;
     installmentCount?: number;
@@ -52,6 +57,7 @@ export interface ApiDataHelper {
   createReceivable(input: {
     customerId: string;
     categoryId?: string;
+    tagIds?: string[];
     amount: number;
     dueDate: string;
     installmentCount?: number;
@@ -148,6 +154,7 @@ async function createApiDataHelper(
     createCustomer: input => postJson('customers', input),
     createCategory: input =>
       postJson('categories', { color: '#1976d2', ...input }),
+    createTag: input => postJson('tags', { color: '#3B82F6', ...input }),
     createPayable: ({ dueDate, installmentCount = 1, ...rest }) => {
       const dueDates = Array.from({ length: installmentCount }, (_, idx) => {
         const d = new Date(`${dueDate}T12:00:00.000Z`);
@@ -189,6 +196,30 @@ export const test = base.extend<{
   apiDataForOrg: (organizationId: string) => Promise<ApiDataHelper>;
 }>({
   storageState: STANDARD_AUTH_STATE_PATH,
+  page: async ({ page, context }, use) => {
+    const loginRes = await context.request.post(
+      `${E2E_URLS.backendApi}/auth/login`,
+      {
+        data: {
+          email: E2E_USERS.standard.email,
+          password: E2E_USERS.standard.password,
+        },
+      }
+    );
+    if (loginRes.ok()) {
+      const loginBody = (await loginRes.json()) as { accessToken?: string };
+      if (loginBody.accessToken) {
+        await context.request.post(
+          `${E2E_URLS.backendApi}/auth/select-organization`,
+          {
+            headers: { Authorization: `Bearer ${loginBody.accessToken}` },
+            data: { organizationId: E2E_ORGS.alpha.id },
+          }
+        );
+      }
+    }
+    await use(page);
+  },
   apiData: async ({}, use) => {
     const helper = await createApiDataHelper(E2E_ORGS.alpha.id);
     await use(helper);

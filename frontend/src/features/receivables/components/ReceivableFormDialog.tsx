@@ -9,6 +9,7 @@ import type {
 import {
   AccountFormDialog,
   type AccountFormPayload,
+  type AccountFormSubmitOptions,
   type DuplicateAccountData,
   type EditableAccountData,
 } from '../../../shared/components/AccountFormDialog';
@@ -28,7 +29,11 @@ interface ReceivableFormDialogProps {
   categories: Category[];
   tags: Tag[];
   isSubmitting: boolean;
-  onSubmit: (data: ReceivableFormData) => void;
+  resetSignal?: number;
+  onSubmit: (
+    data: ReceivableFormData,
+    options?: AccountFormSubmitOptions
+  ) => void;
   onClose: () => void;
 }
 
@@ -41,6 +46,7 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
   categories,
   tags,
   isSubmitting,
+  resetSignal = 0,
   onSubmit,
   onClose,
 }) => {
@@ -76,22 +82,32 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
     };
   }, [duplicateFrom]);
 
-  const handleSubmit = (data: AccountFormPayload, isEditing: boolean) => {
+  const handleSubmit = (
+    data: AccountFormPayload,
+    isEditing: boolean,
+    options?: AccountFormSubmitOptions
+  ) => {
     const { counterpartyId, ...rest } = data;
     if (isEditing) {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { installmentCount, firstDueDate, dueDates, ...editData } = rest;
-      onSubmit({
-        ...editData,
-        customerId: counterpartyId,
-      } as unknown as ReceivableFormData);
+      onSubmit(
+        {
+          ...editData,
+          customerId: counterpartyId,
+        } as unknown as ReceivableFormData,
+        options
+      );
       return;
     }
 
-    onSubmit({
-      ...rest,
-      customerId: counterpartyId,
-    } as ReceivableFormData);
+    onSubmit(
+      {
+        ...rest,
+        customerId: counterpartyId,
+      } as ReceivableFormData,
+      options
+    );
   };
 
   return (
@@ -105,6 +121,7 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
       categories={categories}
       tags={tags}
       isSubmitting={isSubmitting}
+      resetSignal={resetSignal}
       useLatestAccount={useLatestReceivableAccount}
       useLatestByCategory={useLatestReceivableByCategory}
       onSubmit={handleSubmit}

@@ -1,21 +1,21 @@
-# Accounts Web Creation UX Specification
+# accounts-web-creation-ux Specification
 
 ## Purpose
 
 Define os requisitos de experiência do usuário, agilidade operacional, clareza de campos obrigatórios versus opcionais, sugestões facilitadoras e prevenção de erros no formulário web de criação e edição de Contas a Pagar e Contas a Receber.
 
-## ADDED Requirements
+## Requirements
 
-### Requirement: Hierarquia em três zonas com obrigatórios sinalizados e navegação linear
-O formulário web de criação de Contas a Pagar e Contas a Receber SHALL organizar seus campos em três zonas distintas — **Dados Obrigatórios**, **Classificação (Opcional)** e **Detalhes Complementares (Opcional)** — sinalizando explicitamente os campos obrigatórios (`Fornecedor`/`Cliente`, `Valor` e `Data de Vencimento`) e mantendo ordem linear de navegação por teclado entre eles.
+### Requirement: Fluxo natural com classificação integrada, validação discreta e ações sempre acessíveis
+O formulário web de criação de Contas a Pagar e Contas a Receber SHALL organizar seus campos na sequência natural de preenchimento — `Fornecedor`/`Cliente`, `Categoria` e `Tags`, `Valor`, `Data de Vencimento` e parcelamento, seguidos por `Observações` e baixa imediata recolhidos por padrão — sem exibir rótulos ruidosos de `"Obrigatório"` ou `"Opcional"`, mantendo o modal compacto no desktop com cabeçalho e barra de ações sempre fixos e acessíveis sem necessidade de rolar até o final para clicar nos botões.
 
-#### Scenario: Abertura do formulário de criação com foco automático e obrigatórios claros
-- **WHEN** o usuário abre o diálogo de criação de Conta a Pagar ou Conta a Receber
-- **THEN** o foco inicial é posicionado automaticamente no campo `Fornecedor *` (ou `Cliente *`), os três campos obrigatórios exibem marcação visual clara de obrigatoriedade na zona superior, e avançar com `Tab` percorre diretamente `Fornecedor/Cliente *` → `Valor *` → `Data de Vencimento *` sem desviar por botões auxiliares ou campos opcionais
+#### Scenario: Abertura do formulário com foco automático, classificação entre contraparte e valor e botões sempre visíveis
+- **WHEN** o usuário abre o diálogo de criação de Conta a Pagar ou Conta a Receber em visualização web
+- **THEN** o foco inicial é posicionado automaticamente em `Fornecedor` (ou `Cliente`), `Categoria` e `Tags` aparecem posicionados logo abaixo entre `Fornecedor`/`Cliente` e `Valor`, nenhum campo ou seção exibe os termos `"Obrigatório"` ou `"Opcional"`, `Observações` inicia recolhida (`"+ Adicionar observação"`) e os botões de ação (`Cancelar`, `Criar e nova`, `Criar`) permanecem fixos e visíveis na base do modal mesmo quando seções expansíveis forem abertas
 
-#### Scenario: Classificação frequente visível e detalhes complementares recolhidos por padrão
-- **WHEN** o usuário abre o diálogo de criação de uma nova conta vazia
-- **THEN** `Categoria` e `Tags` aparecem visíveis em uma seção secundária rotulada `"Classificação (Opcional)"`, enquanto `Observações` inicia recolhida (`"+ Adicionar observação"`) e a opção de baixa imediata aparece recolhida como toggle explícito
+#### Scenario: Direcionamento moderno e discreto quando um campo essencial é esquecido
+- **WHEN** o usuário tenta enviar o formulário sem preencher `Fornecedor`/`Cliente`, `Valor` ou `Data de Vencimento`
+- **THEN** o formulário destaca o campo pendente com mensagem de erro clara inline e direciona o foco automaticamente para o primeiro campo que precisa de atenção
 
 #### Scenario: Observações abertas automaticamente quando já há conteúdo
 - **WHEN** o usuário abre o formulário em modo de edição ou duplicação de uma conta que já possui observações preenchidas

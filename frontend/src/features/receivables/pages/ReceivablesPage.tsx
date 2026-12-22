@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { Box, Alert, Button, Stack, Typography } from '@mui/material';
 import { AnimatedPage } from '../../../shared/components';
 import { PageHeader } from '../../../shared/components/PageHeader';
@@ -35,11 +35,14 @@ import type {
   ReceivableFormData,
   ReceivableInstallment,
 } from '../types';
+import type { AccountFormSubmitOptions } from '../../../shared/components/AccountFormDialog';
 import { getInstallmentSequenceLength } from '../../../shared/utils/installmentUtils';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
 
 export const ReceivablesPage: React.FC = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [formResetSignal, setFormResetSignal] = useState(0);
+  const keepDialogOpenAfterCreateRef = useRef(false);
   const [receivableToAppendInstallments, setReceivableToAppendInstallments] =
     useState<Receivable | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -143,10 +146,22 @@ export const ReceivablesPage: React.FC = () => {
 
   // Mutations
   const handleCloseDialog = useCallback(() => {
+    keepDialogOpenAfterCreateRef.current = false;
     setDialogOpen(false);
     setSelectedReceivable(null);
     setDuplicateReceivable(null);
   }, []);
+
+  const handleCreateSuccess = useCallback(() => {
+    if (keepDialogOpenAfterCreateRef.current) {
+      keepDialogOpenAfterCreateRef.current = false;
+      setSelectedReceivable(null);
+      setDuplicateReceivable(null);
+      setFormResetSignal(prev => prev + 1);
+      return;
+    }
+    handleCloseDialog();
+  }, [handleCloseDialog]);
 
   const handleCloseAppendInstallmentsDialog = useCallback(() => {
     setReceivableToAppendInstallments(null);
@@ -205,7 +220,7 @@ export const ReceivablesPage: React.FC = () => {
     isDeleting,
     isDeletingInstallment,
   } = useReceivableOperations({
-    onCreateSuccess: handleCloseDialog,
+    onCreateSuccess: handleCreateSuccess,
     onUpdateSuccess: handleCloseDialog,
     onDeleteSuccess: handleCloseDeleteDialog,
     onDeleteInstallmentSuccess: handleCloseDeleteInstallmentDialog,
@@ -243,7 +258,10 @@ export const ReceivablesPage: React.FC = () => {
   );
 
   const handleSubmit = useCallback(
-    (data: ReceivableFormData) => {
+    (data: ReceivableFormData, options?: AccountFormSubmitOptions) => {
+      keepDialogOpenAfterCreateRef.current = Boolean(
+        !selectedReceivable && options?.keepOpen
+      );
       submitReceivable(data, selectedReceivable?.id);
     },
     [submitReceivable, selectedReceivable]
@@ -487,6 +505,7 @@ export const ReceivablesPage: React.FC = () => {
           categories={categories}
           tags={tags}
           isSubmitting={isSubmitting}
+          resetSignal={formResetSignal}
           onSubmit={handleSubmit}
           onClose={handleCloseDialog}
         />

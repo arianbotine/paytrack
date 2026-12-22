@@ -74,3 +74,52 @@ export function pickLeastUsedColor(
   const index = Math.max(0, Math.min(rawIndex, candidates.length - 1));
   return candidates[index];
 }
+
+const parseHexColor = (hex: string): [number, number, number] | null => {
+  const cleaned = hex.trim().replace(/^#/, '');
+  const expanded =
+    cleaned.length === 3
+      ? cleaned
+          .split('')
+          .map(char => `${char}${char}`)
+          .join('')
+      : cleaned;
+
+  if (!/^[0-9a-fA-F]{6}$/.test(expanded)) return null;
+
+  return [
+    Number.parseInt(expanded.slice(0, 2), 16),
+    Number.parseInt(expanded.slice(2, 4), 16),
+    Number.parseInt(expanded.slice(4, 6), 16),
+  ];
+};
+
+const toLinearChannel = (value: number): number => {
+  const normalized = value / 255;
+  return normalized <= 0.03928
+    ? normalized / 12.92
+    : Math.pow((normalized + 0.055) / 1.055, 2.4);
+};
+
+const getRelativeLuminance = (rgb: [number, number, number]): number =>
+  0.2126 * toLinearChannel(rgb[0]) +
+  0.7152 * toLinearChannel(rgb[1]) +
+  0.0722 * toLinearChannel(rgb[2]);
+
+/**
+ * Retorna a cor de texto (`#111827` ou `#ffffff`) com maior contraste WCAG sobre um fundo hexadecimal.
+ */
+export function getAccessibleTextColor(backgroundColor?: string): string {
+  if (!backgroundColor) return '#111827';
+  const rgb = parseHexColor(backgroundColor);
+  if (!rgb) return '#111827';
+
+  const backgroundLuminance = getRelativeLuminance(rgb);
+  const contrastWithWhite = 1.05 / (backgroundLuminance + 0.05);
+  const darkLuminance = getRelativeLuminance([17, 24, 39]);
+  const contrastWithDark =
+    (Math.max(backgroundLuminance, darkLuminance) + 0.05) /
+    (Math.min(backgroundLuminance, darkLuminance) + 0.05);
+
+  return contrastWithDark >= contrastWithWhite ? '#111827' : '#ffffff';
+}

@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export class AccountsPage {
   readonly page: Page;
@@ -16,6 +16,23 @@ export class AccountsPage {
     await expect(
       this.page.getByRole('heading', { name: headingRegex })
     ).toBeVisible();
+  }
+
+  async openCreateDialog(): Promise<Locator> {
+    await this.page
+      .getByRole('button', { name: 'Nova Conta', exact: true })
+      .click();
+    const dialog = this.page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    return dialog;
+  }
+
+  async selectCounterparty(dialog: Locator, name: string): Promise<void> {
+    const labelRegex =
+      this.routePath === '/payables' ? /Fornecedor/i : /Cliente/i;
+    const input = dialog.getByRole('combobox', { name: labelRegex });
+    await input.fill(name);
+    await this.page.getByRole('option', { name }).first().click();
   }
 
   async expectAccountVisible(text: string | RegExp): Promise<void> {

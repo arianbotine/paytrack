@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Box,
   Button,
@@ -18,8 +24,6 @@ import {
   Alert,
   useMediaQuery,
   useTheme,
-  FormControlLabel,
-  Switch,
   Typography,
   Paper,
   Stack,
@@ -27,24 +31,29 @@ import {
   IconButton,
   Tooltip,
   CircularProgress,
+  Collapse,
 } from '@mui/material';
 import { createFilterOptions } from '@mui/material/Autocomplete';
 import CalendarToday from '@mui/icons-material/CalendarToday';
-import AttachMoney from '@mui/icons-material/AttachMoney';
-import Numbers from '@mui/icons-material/Numbers';
 import SwapHoriz from '@mui/icons-material/SwapHoriz';
 import AddIcon from '@mui/icons-material/Add';
-import ContentCopy from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
-import { useForm, Controller } from 'react-hook-form';
+import BusinessIcon from '@mui/icons-material/Business';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import NotesIcon from '@mui/icons-material/Notes';
+import { useForm, Controller, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import { useAuthStore } from '../../lib/stores/authStore';
+import { PAYMENT_METHODS } from '../../features/payments/types';
 import { formatCurrency } from '../utils/currencyUtils';
 import { getTodayLocalInput } from '../utils/dateUtils';
+import { getAccessibleTextColor } from '../utils/entityColors';
 import { ConfirmDialog } from './ConfirmDialog';
 import { QuickCreateCounterparty } from './QuickCreateCounterparty';
 import {
@@ -114,6 +123,10 @@ export interface AccountFormPayload {
   };
 }
 
+export interface AccountFormSubmitOptions {
+  keepOpen?: boolean;
+}
+
 interface LatestAccountQueryResult {
   data?: { categoryId?: string | null } | null;
   isFetching: boolean;
@@ -145,6 +158,7 @@ interface AccountFormDialogProps {
   categories: AccountFormCategory[];
   tags: AccountFormTag[];
   isSubmitting: boolean;
+  resetSignal?: number;
   useLatestAccount: (
     counterpartyId: string | undefined,
     enabled: boolean
@@ -154,9 +168,21 @@ interface AccountFormDialogProps {
     categoryId: string | undefined,
     enabled: boolean
   ) => LatestCategoryAccountQueryResult;
-  onSubmit: (data: AccountFormPayload, isEditing: boolean) => void;
+  onSubmit: (
+    data: AccountFormPayload,
+    isEditing: boolean,
+    options?: AccountFormSubmitOptions
+  ) => void;
   onClose: () => void;
 }
+
+interface InstallmentPreviewItem {
+  number: number;
+  dueDate: string;
+  amount: number;
+}
+
+const QUICK_INSTALLMENT_OPTIONS = [1, 2, 3, 6, 12] as const;
 
 const filterCounterpartiesFromStart =
   createFilterOptions<AccountFormCounterparty>({
@@ -184,12 +210,6 @@ const getBorderColor = (index: number, totalLength: number) => {
   return 'divider';
 };
 
-const getHoverBorderColor = (index: number, totalLength: number) => {
-  if (index === 0) return 'primary.dark';
-  if (index === totalLength - 1) return 'success.dark';
-  return 'primary.light';
-};
-
 const getChipColor = (index: number, totalLength: number) => {
   if (index === 0) return 'primary' as const;
   if (index === totalLength - 1) return 'success' as const;
@@ -206,8 +226,9 @@ const MODE_COPY = {
     counterpartyRequired: 'Fornecedor é obrigatório',
     settlementPlural: 'pagamentos',
     settlementButton: 'Ver Pagamentos',
-    installmentToggleLabel: 'Parcelar pagamento',
     actionLabel: 'pagamento' as const,
+    settledStatusLabel: 'pago',
+    settledPluralStatusLabel: 'pagas',
     categoryType: 'PAYABLE' as const,
   },
   receivable: {
@@ -219,8 +240,9 @@ const MODE_COPY = {
     counterpartyRequired: 'Cliente é obrigatório',
     settlementPlural: 'recebimentos',
     settlementButton: 'Ver Recebimentos',
-    installmentToggleLabel: 'Parcelar recebimento',
     actionLabel: 'recebimento' as const,
+    settledStatusLabel: 'recebido',
+    settledPluralStatusLabel: 'recebidas',
     categoryType: 'RECEIVABLE' as const,
   },
 };
@@ -234,8 +256,264 @@ function getDefaultAccountValues(): AccountFormPayload {
     tagIds: [],
     notes: '',
     installmentCount: 1,
+    payment: {
+      installmentNumbers: [],
+      paymentDate: getTodayLocalInput(),
+      paymentMethod: undefined,
+      reference: '',
+      notes: '',
+    },
   };
 }
+
+function serializePaymentDate(dateStr?: string): string | undefined {
+  if (!dateStr) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    if (dateStr === getTodayLocalInput()) {
+      return new Date().toISOString();
+    }
+    return new Date(`${dateStr}T12:00:00`).toISOString();
+  }
+  return dateStr;
+}
+
+function getPaymentMethodLabel(method?: string): string {
+  if (!method) return '';
+  return PAYMENT_METHODS.find(item => item.value === method)?.label ?? method;
+}
+
+interface InstallmentPreviewCompactProps {
+  installmentCount: number;
+  amount: number;
+  installmentPreview: InstallmentPreviewItem[];
+  expanded: boolean;
+  onToggleExpanded: () => void;
+}
+
+const InstallmentPreviewCompact: React.FC<InstallmentPreviewCompactProps> = ({
+  installmentCount,
+  amount,
+  installmentPreview,
+  expanded,
+  onToggleExpanded,
+}) => {
+  const averageAmount = useMemo(() => {
+    const amounts = calculateInstallmentAmounts(amount, installmentCount || 1);
+    return amounts.reduce((sum, val) => sum + val, 0) / amounts.length;
+  }, [amount, installmentCount]);
+
+  if (installmentPreview.length <= 1) return null;
+
+  const firstDateFormatted = format(
+    new Date(`${installmentPreview[0].dueDate}T12:00:00`),
+    'dd/MM/yyyy'
+  );
+  const lastDateFormatted = format(
+    new Date(
+      `${installmentPreview[installmentPreview.length - 1].dueDate}T12:00:00`
+    ),
+    'dd/MM/yyyy'
+  );
+
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        p: 1.5,
+        border: 1,
+        borderColor: 'divider',
+        borderRadius: 2,
+        bgcolor: 'action.hover',
+      }}
+    >
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        justifyContent="space-between"
+        alignItems={{ xs: 'flex-start', sm: 'center' }}
+        spacing={1}
+      >
+        <Typography
+          variant="body2"
+          fontWeight={500}
+          sx={{ fontVariantNumeric: 'tabular-nums' }}
+        >
+          {installmentCount}x de ~{formatCurrency(averageAmount)} ·{' '}
+          {firstDateFormatted} → {lastDateFormatted}
+        </Typography>
+        <Button
+          size="small"
+          variant="text"
+          onClick={onToggleExpanded}
+          endIcon={expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+          aria-expanded={expanded}
+          sx={{ minHeight: 36, flexShrink: 0 }}
+        >
+          {expanded
+            ? 'Ocultar cronograma'
+            : `Ver cronograma das ${installmentCount} parcelas`}
+        </Button>
+      </Stack>
+
+      <Collapse in={expanded}>
+        <Divider sx={{ my: 1.5 }} />
+        <Box
+          sx={{
+            maxHeight: {
+              xs: 'none',
+              md: installmentCount <= 6 ? 'auto' : 280,
+            },
+            overflow: { xs: 'visible', md: 'auto' },
+            pr: { xs: 0, md: 0.5 },
+          }}
+        >
+          <Grid container spacing={1}>
+            {installmentPreview.map((preview, index) => {
+              const gridSize = getGridSize(installmentCount);
+              return (
+                <Grid
+                  item
+                  xs={gridSize.xs}
+                  sm={gridSize.sm}
+                  md={gridSize.md}
+                  key={preview.number}
+                >
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      p: 1.25,
+                      border: 1,
+                      borderColor: getBorderColor(
+                        index,
+                        installmentPreview.length
+                      ),
+                      borderRadius: 1.5,
+                      backgroundColor: 'background.paper',
+                    }}
+                  >
+                    <Stack spacing={0.5}>
+                      <Stack
+                        direction="row"
+                        justifyContent="space-between"
+                        alignItems="center"
+                      >
+                        <Chip
+                          label={`${preview.number}/${installmentCount}`}
+                          size="small"
+                          color={getChipColor(index, installmentPreview.length)}
+                          sx={{
+                            fontWeight: 600,
+                            fontSize: '0.75rem',
+                          }}
+                        />
+                        <Typography
+                          variant="subtitle2"
+                          fontWeight={700}
+                          color="primary.main"
+                          sx={{ fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          {formatCurrency(preview.amount)}
+                        </Typography>
+                      </Stack>
+                      <Stack direction="row" spacing={0.5} alignItems="center">
+                        <CalendarToday
+                          sx={{ fontSize: 13, color: 'text.secondary' }}
+                        />
+                        <Typography variant="caption" color="text.secondary">
+                          {format(
+                            new Date(`${preview.dueDate}T12:00:00`),
+                            "dd 'de' MMMM 'de' yyyy",
+                            { locale: ptBR }
+                          )}
+                        </Typography>
+                      </Stack>
+                    </Stack>
+                  </Paper>
+                </Grid>
+              );
+            })}
+          </Grid>
+        </Box>
+      </Collapse>
+    </Paper>
+  );
+};
+
+interface AccountFormSummaryBarProps {
+  amount: number;
+  isInstallment: boolean;
+  installmentCount: number;
+  firstDueDate: string;
+  paymentEnabled: boolean;
+  selectedInstallmentNumbers: number[];
+  paymentMethod?: string;
+  mode: 'payable' | 'receivable';
+}
+
+const AccountFormSummaryBar: React.FC<AccountFormSummaryBarProps> = ({
+  amount,
+  isInstallment,
+  installmentCount,
+  firstDueDate,
+  paymentEnabled,
+  selectedInstallmentNumbers,
+  paymentMethod,
+  mode,
+}) => {
+  if (!amount || amount <= 0) return null;
+
+  const copy = MODE_COPY[mode];
+  const conditionText =
+    isInstallment && installmentCount > 1
+      ? `${installmentCount}x de ~${formatCurrency(amount / installmentCount)}`
+      : 'À vista';
+
+  const dueText = firstDueDate
+    ? format(new Date(`${firstDueDate}T12:00:00`), 'dd/MM/yyyy')
+    : '';
+
+  let statusText = 'Pendente';
+  if (paymentEnabled && selectedInstallmentNumbers.length > 0) {
+    const methodLabel = getPaymentMethodLabel(paymentMethod);
+    const viaSuffix = methodLabel ? ` via ${methodLabel}` : '';
+    if (!isInstallment || installmentCount <= 1) {
+      statusText = `${copy.settledStatusLabel.charAt(0).toUpperCase()}${copy.settledStatusLabel.slice(1)}${viaSuffix}`;
+    } else if (selectedInstallmentNumbers.length === installmentCount) {
+      statusText = `Todas ${copy.settledPluralStatusLabel}${viaSuffix}`;
+    } else {
+      statusText = `${selectedInstallmentNumbers.length}/${installmentCount} ${copy.settledPluralStatusLabel}${viaSuffix}`;
+    }
+  }
+
+  return (
+    <Box
+      sx={{
+        px: { xs: 2, sm: 3 },
+        py: 1,
+        borderTop: 1,
+        borderColor: 'divider',
+        bgcolor: 'action.hover',
+      }}
+    >
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        sx={{
+          fontVariantNumeric: 'tabular-nums',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+        }}
+      >
+        <Box component="strong" sx={{ color: 'text.primary' }}>
+          {formatCurrency(amount)}
+        </Box>
+        {` · ${conditionText}`}
+        {dueText ? ` · 1º venc. ${dueText}` : ''}
+        {` · ${statusText}`}
+      </Typography>
+    </Box>
+  );
+};
 
 export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
   mode,
@@ -247,6 +525,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
   categories,
   tags,
   isSubmitting,
+  resetSignal = 0,
   useLatestAccount,
   useLatestByCategory,
   onSubmit,
@@ -255,12 +534,26 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
   const copy = MODE_COPY[mode];
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('md'));
+  const activeOrganizationName = useAuthStore(
+    state => state.user?.currentOrganization?.name
+  );
+
   const isEditing = !!account;
   const hasRecordedSettlements =
     !!account && (account.settledAmount > 0 || account.status !== 'PENDING');
 
-  const [paymentFormValid, setPaymentFormValid] = useState(true);
+  const counterpartyInputRef = useRef<HTMLInputElement | null>(null);
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const keepOpenSubmitRef = useRef(false);
+  const previousResetSignalRef = useRef(resetSignal);
+  const protectedDuplicateCounterpartyRef = useRef<string | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
+
   const [isInstallment, setIsInstallment] = useState(false);
+  const [showCustomInstallments, setShowCustomInstallments] = useState(false);
+  const [scheduleExpanded, setScheduleExpanded] = useState(false);
+  const [notesExpanded, setNotesExpanded] = useState(false);
+  const [paymentEnabled, setPaymentEnabled] = useState(false);
   const [userInputValue, setUserInputValue] = useState<number | null>(null);
   const [userInputMode, setUserInputMode] = useState<
     'total' | 'perInstallment'
@@ -295,10 +588,6 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     [copy.actionLabel, copy.counterpartyRequired]
   );
 
-  useEffect(() => {
-    if (!open) setCounterpartySearchValue('');
-  }, [open]);
-
   const {
     control,
     handleSubmit,
@@ -311,11 +600,13 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     defaultValues: getDefaultAccountValues(),
   });
 
-  const installmentCount = watch('installmentCount');
+  const installmentCount = watch('installmentCount') || 1;
   const amount = watch('amount');
   const firstDueDate = watch('firstDueDate');
   const counterpartyId = watch('counterpartyId');
   const selectedCategoryId = watch('categoryId');
+  const selectedPaymentInstallments = watch('payment.installmentNumbers') || [];
+  const selectedPaymentMethod = watch('payment.paymentMethod');
 
   const { data: latestAccount, isFetching: isFetchingLatestAccount } =
     useLatestAccount(counterpartyId, open && !isEditing);
@@ -329,12 +620,72 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     open && !isEditing
   );
 
-  const latestTagIds = latestCategoryAccount?.tagIds ?? [];
+  const latestTagIds = useMemo(
+    () => latestCategoryAccount?.tagIds ?? [],
+    [latestCategoryAccount?.tagIds]
+  );
+  const latestTagNames = useMemo(
+    () =>
+      latestTagIds
+        .map(id => tags.find(tag => tag.id === id)?.name)
+        .filter((name): name is string => Boolean(name)),
+    [latestTagIds, tags]
+  );
   const currentTagSourceKey = `${counterpartyId ?? ''}:${selectedCategoryId ?? ''}`;
+
+  const resetForNextCreation = useCallback(() => {
+    reset(getDefaultAccountValues());
+    setIsInstallment(false);
+    setShowCustomInstallments(false);
+    setScheduleExpanded(false);
+    setNotesExpanded(false);
+    setPaymentEnabled(false);
+    setUserInputValue(null);
+    setUserInputMode('total');
+    setCopiedTagSourceKey(null);
+    setCopiedAmountSourceKey(null);
+    setCategoryManuallyChanged(false);
+    setCategoryAutoApplied(false);
+    protectedDuplicateCounterpartyRef.current = null;
+    window.setTimeout(() => {
+      counterpartyInputRef.current?.focus();
+    }, 50);
+  }, [reset]);
+
+  useEffect(() => {
+    if (!open) {
+      setCounterpartySearchValue('');
+      return;
+    }
+
+    if (!isEditing) {
+      const timeoutId = window.setTimeout(() => {
+        counterpartyInputRef.current?.focus();
+      }, 60);
+      return () => window.clearTimeout(timeoutId);
+    }
+  }, [open, isEditing]);
+
+  useEffect(() => {
+    if (resetSignal !== previousResetSignalRef.current) {
+      previousResetSignalRef.current = resetSignal;
+      if (open && !isEditing) {
+        resetForNextCreation();
+      }
+    }
+  }, [resetSignal, open, isEditing, resetForNextCreation]);
 
   useEffect(() => {
     if (!open || isEditing) return;
 
+    if (
+      protectedDuplicateCounterpartyRef.current &&
+      counterpartyId === protectedDuplicateCounterpartyRef.current
+    ) {
+      return;
+    }
+
+    protectedDuplicateCounterpartyRef.current = null;
     setValue('categoryId', '');
     setCategoryManuallyChanged(false);
     setCategoryAutoApplied(false);
@@ -356,15 +707,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
 
     const categoryId = latestAccount?.categoryId ?? '';
     setValue('categoryId', categoryId);
-
-    if (!categoryId) return;
-
-    setCategoryAutoApplied(true);
-    const timeoutId = window.setTimeout(
-      () => setCategoryAutoApplied(false),
-      1800
-    );
-    return () => window.clearTimeout(timeoutId);
+    setCategoryAutoApplied(Boolean(categoryId));
   }, [
     open,
     isEditing,
@@ -374,6 +717,89 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     categoryManuallyChanged,
     setValue,
   ]);
+
+  const applyAmountChange = useCallback(
+    (
+      nextInputValue: number | null,
+      nextMode: 'total' | 'perInstallment' = userInputMode,
+      nextIsInstallment: boolean = isInstallment,
+      nextInstallmentCount: number = installmentCount
+    ) => {
+      setUserInputValue(nextInputValue);
+      if (nextInputValue === null) {
+        setValue('amount', 0, { shouldDirty: true, shouldValidate: true });
+        return;
+      }
+
+      const computedAmount =
+        nextMode === 'perInstallment' &&
+        nextIsInstallment &&
+        nextInstallmentCount > 1
+          ? Math.round(nextInputValue * nextInstallmentCount * 100) / 100
+          : nextInputValue;
+
+      setValue('amount', computedAmount, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+    },
+    [isInstallment, installmentCount, setValue, userInputMode]
+  );
+
+  const handleInstallmentSelection = (count: number) => {
+    const nextIsInstallment = count > 1;
+    setIsInstallment(nextIsInstallment);
+    setShowCustomInstallments(
+      nextIsInstallment &&
+        !QUICK_INSTALLMENT_OPTIONS.includes(
+          count as (typeof QUICK_INSTALLMENT_OPTIONS)[number]
+        )
+    );
+    setValue('installmentCount', count, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+
+    if (!nextIsInstallment) {
+      setScheduleExpanded(false);
+      if (userInputMode === 'perInstallment') {
+        setUserInputMode('total');
+        if (userInputValue !== null) {
+          setValue('amount', userInputValue, {
+            shouldDirty: true,
+            shouldValidate: true,
+          });
+        }
+      }
+      return;
+    }
+
+    if (userInputValue !== null && userInputMode === 'perInstallment') {
+      setValue('amount', Math.round(userInputValue * count * 100) / 100, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+    }
+  };
+
+  const handleCustomInstallmentChange = (rawValue: string) => {
+    const parsed = Number.parseInt(rawValue, 10);
+    if (Number.isNaN(parsed)) {
+      setValue('installmentCount', undefined, { shouldDirty: true });
+      return;
+    }
+    const clamped = Math.min(120, Math.max(2, parsed));
+    setValue('installmentCount', clamped, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+    if (userInputValue !== null && userInputMode === 'perInstallment') {
+      setValue('amount', Math.round(userInputValue * clamped * 100) / 100, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+    }
+  };
 
   const copyLatestTags = () => {
     if (!counterpartyId || !selectedCategoryId || latestTagIds.length === 0) {
@@ -393,30 +819,14 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     if (!counterpartyId || !selectedCategoryId || latestAmount == null) return;
 
     setUserInputMode('total');
-    setUserInputValue(latestAmount);
+    applyAmountChange(latestAmount, 'total', isInstallment, installmentCount);
     setCopiedAmountSourceKey(currentTagSourceKey);
   };
 
-  useEffect(() => {
-    if (userInputValue === null) return;
-
-    if (userInputMode === 'total') {
-      setValue('amount', userInputValue);
-    } else if (isInstallment && installmentCount && installmentCount > 1) {
-      setValue('amount', userInputValue * installmentCount);
-    }
-  }, [
-    userInputMode,
-    userInputValue,
-    isInstallment,
-    installmentCount,
-    setValue,
-  ]);
-
-  const installmentPreview = useMemo(() => {
+  const installmentPreview = useMemo<InstallmentPreviewItem[]>(() => {
     if (!amount || amount <= 0 || !firstDueDate) return [];
 
-    if (!isInstallment || !installmentCount || installmentCount <= 1) {
+    if (!isInstallment || installmentCount <= 1) {
       return [
         {
           number: 1,
@@ -448,7 +858,6 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
       userInputMode === 'total' &&
       isInstallment &&
       userInputValue &&
-      installmentCount &&
       installmentCount > 1
     ) {
       return `${installmentCount}x de ${formatCurrency(userInputValue / installmentCount)}`;
@@ -457,7 +866,6 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
       userInputMode === 'perInstallment' &&
       isInstallment &&
       userInputValue &&
-      installmentCount &&
       installmentCount > 1
     ) {
       return `Total: ${formatCurrency(userInputValue * installmentCount)} (${installmentCount}x)`;
@@ -472,9 +880,23 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     if (!open) return;
 
     setCopiedTagSourceKey(null);
+    setCopiedAmountSourceKey(null);
+    setScheduleExpanded(false);
+    setPaymentEnabled(false);
+
     if (account) {
       const hasMultipleInstallments = account.totalInstallments > 1;
       setIsInstallment(hasMultipleInstallments && !hasRecordedSettlements);
+      setShowCustomInstallments(
+        hasMultipleInstallments &&
+          !QUICK_INSTALLMENT_OPTIONS.includes(
+            account.totalInstallments as (typeof QUICK_INSTALLMENT_OPTIONS)[number]
+          )
+      );
+      setNotesExpanded(Boolean(account.notes?.trim()));
+      setCategoryManuallyChanged(Boolean(account.categoryId));
+      setCategoryAutoApplied(false);
+      protectedDuplicateCounterpartyRef.current = null;
 
       reset({
         amount: account.amount,
@@ -494,6 +916,18 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
         initialDuplicateData.installmentCount || 1
       );
       setIsInstallment(duplicatedCount > 1);
+      setShowCustomInstallments(
+        duplicatedCount > 1 &&
+          !QUICK_INSTALLMENT_OPTIONS.includes(
+            duplicatedCount as (typeof QUICK_INSTALLMENT_OPTIONS)[number]
+          )
+      );
+      setNotesExpanded(Boolean(initialDuplicateData.notes?.trim()));
+      setCategoryManuallyChanged(Boolean(initialDuplicateData.categoryId));
+      setCategoryAutoApplied(false);
+      protectedDuplicateCounterpartyRef.current =
+        initialDuplicateData.counterpartyId;
+
       reset({
         amount: initialDuplicateData.amount,
         firstDueDate: initialDuplicateData.firstDueDate || getTodayLocalInput(),
@@ -506,19 +940,29 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
       setUserInputValue(initialDuplicateData.amount);
       setUserInputMode('total');
     } else {
+      setIsInstallment(false);
+      setShowCustomInstallments(false);
+      setNotesExpanded(false);
+      setCategoryManuallyChanged(false);
+      setCategoryAutoApplied(false);
+      protectedDuplicateCounterpartyRef.current = null;
       reset(getDefaultAccountValues());
       setUserInputValue(null);
       setUserInputMode('total');
-      setIsInstallment(false);
     }
   }, [open, account, initialDuplicateData, hasRecordedSettlements, reset]);
 
   const performClose = () => {
     setDiscardConfirmOpen(false);
-    reset();
+    reset(getDefaultAccountValues());
     setIsInstallment(false);
+    setShowCustomInstallments(false);
+    setScheduleExpanded(false);
+    setNotesExpanded(false);
+    setPaymentEnabled(false);
     setUserInputValue(null);
     setUserInputMode('total');
+    protectedDuplicateCounterpartyRef.current = null;
     onClose();
   };
 
@@ -532,8 +976,11 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
   };
 
   const handleFormSubmit = (data: AccountFormPayload) => {
+    const keepOpen = keepOpenSubmitRef.current;
+    keepOpenSubmitRef.current = false;
+
     if (isEditing) {
-      onSubmit(data, true);
+      onSubmit(data, true, { keepOpen: false });
       return;
     }
 
@@ -541,14 +988,47 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
       ? installmentPreview.map(p => p.dueDate)
       : [data.firstDueDate];
 
+    const normalizedPayment =
+      paymentEnabled && data.payment
+        ? {
+            ...data.payment,
+            paymentDate: serializePaymentDate(data.payment.paymentDate),
+          }
+        : undefined;
+
     onSubmit(
       {
         ...data,
-        installmentCount: data.installmentCount || 1,
+        installmentCount: isInstallment ? data.installmentCount || 1 : 1,
         dueDates,
+        payment: normalizedPayment,
       },
-      false
+      false,
+      { keepOpen }
     );
+  };
+
+  const handleFormError = (formErrors: FieldErrors<AccountFormPayload>) => {
+    if (formErrors.counterpartyId) {
+      counterpartyInputRef.current?.focus();
+    } else if (formErrors.amount) {
+      amountInputRef.current?.focus();
+    }
+  };
+
+  const handleFormKeyDown = (event: React.KeyboardEvent<HTMLFormElement>) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      if (!isSubmitting) {
+        keepOpenSubmitRef.current = false;
+        formRef.current?.requestSubmit();
+      }
+    }
+  };
+
+  const handleCreateAndNewClick = () => {
+    keepOpenSubmitRef.current = true;
+    formRef.current?.requestSubmit();
   };
 
   let currencyFieldLabel: string;
@@ -558,48 +1038,23 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     currencyFieldLabel = 'Valor por Parcela';
   }
 
-  const getCopyAmountTooltip = () => {
-    if (!counterpartyId) {
-      return `Selecione um ${copy.counterpartyLower} para buscar o valor`;
-    }
-    if (!selectedCategoryId) {
-      return 'Selecione uma categoria para buscar o valor';
-    }
-    if (isFetchingLatestTags) return 'Buscando valor da última conta...';
-    if (hasLatestTagsError) {
-      return 'Não foi possível carregar o valor da última conta';
-    }
-    if (latestCategoryAccount === null) {
-      return 'Nenhuma conta anterior encontrada para esta categoria';
-    }
-    if (copiedAmountSourceKey === currentTagSourceKey) {
-      return 'Valor da última conta copiado';
-    }
-    return 'Copiar valor da última conta';
-  };
+  const canOfferLatestAmount =
+    !isEditing &&
+    Boolean(counterpartyId) &&
+    Boolean(selectedCategoryId) &&
+    !isFetchingLatestTags &&
+    !hasLatestTagsError &&
+    latestCategoryAccount?.amount != null;
 
-  const getCopyTagsTooltip = () => {
-    if (!counterpartyId) {
-      return `Selecione um ${copy.counterpartyLower} para buscar tags`;
-    }
-    if (!selectedCategoryId) {
-      return 'Selecione uma categoria para buscar tags';
-    }
-    if (isFetchingLatestTags) return 'Buscando tags da última conta...';
-    if (hasLatestTagsError) {
-      return 'Não foi possível carregar as tags da última conta';
-    }
-    if (latestCategoryAccount === null) {
-      return 'Nenhuma conta anterior encontrada para esta categoria';
-    }
-    if (latestTagIds.length === 0) {
-      return 'A última conta desta categoria não possui tags';
-    }
-    if (copiedTagSourceKey === currentTagSourceKey) {
-      return 'Tags copiadas da última conta';
-    }
-    return 'Copiar tags da última conta';
-  };
+  const canOfferLatestTags =
+    !isEditing &&
+    Boolean(counterpartyId) &&
+    Boolean(selectedCategoryId) &&
+    !isFetchingLatestTags &&
+    !hasLatestTagsError &&
+    latestTagIds.length > 0;
+
+  const categoryLabelId = `account-form-category-label-${mode}`;
 
   return (
     <AnimatePresence>
@@ -618,24 +1073,29 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
               animate: { opacity: 1, scale: 1, y: 0 },
               exit: { opacity: 0, scale: 0.95, y: 20 },
               transition: { duration: 0.2 },
-              sx: fullScreen
-                ? { height: '100dvh', maxHeight: '100dvh' }
-                : undefined,
+              sx: {
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                ...(fullScreen
+                  ? { height: '100dvh', maxHeight: '100dvh' }
+                  : { maxHeight: '90dvh' }),
+              },
             } as Record<string, unknown>
           }
         >
           <form
-            onSubmit={handleSubmit(handleFormSubmit)}
-            style={
-              fullScreen
-                ? {
-                    display: 'flex',
-                    flexDirection: 'column',
-                    height: '100%',
-                    minHeight: 0,
-                  }
-                : undefined
-            }
+            ref={formRef}
+            onSubmit={handleSubmit(handleFormSubmit, handleFormError)}
+            onKeyDown={handleFormKeyDown}
+            noValidate
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              flex: 1,
+              minHeight: 0,
+              overflow: 'hidden',
+            }}
           >
             <DialogTitle
               sx={{
@@ -643,19 +1103,38 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 1,
-                ...(fullScreen
-                  ? {
-                      borderBottom: 1,
-                      borderColor: 'divider',
-                      px: 2,
-                      py: 1.5,
-                    }
-                  : {}),
+                flexShrink: 0,
+                borderBottom: 1,
+                borderColor: 'divider',
+                px: { xs: 2, sm: 3 },
+                py: 1.25,
               }}
             >
-              <Typography variant="h6" component="span" fontWeight={600} noWrap>
-                {isEditing ? copy.editTitle : copy.createTitle}
-              </Typography>
+              <Stack
+                direction="row"
+                spacing={1.25}
+                alignItems="center"
+                flexWrap="wrap"
+                sx={{ minWidth: 0 }}
+              >
+                <Typography
+                  variant="h6"
+                  component="span"
+                  fontWeight={600}
+                  noWrap
+                >
+                  {isEditing ? copy.editTitle : copy.createTitle}
+                </Typography>
+                {activeOrganizationName && (
+                  <Chip
+                    icon={<BusinessIcon sx={{ fontSize: 16 }} />}
+                    label={activeOrganizationName}
+                    size="small"
+                    variant="outlined"
+                    sx={{ maxWidth: 220 }}
+                  />
+                )}
+              </Stack>
               <IconButton
                 onClick={handleClose}
                 aria-label="Fechar"
@@ -665,33 +1144,41 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                 <CloseIcon />
               </IconButton>
             </DialogTitle>
-            <DialogContent
-              sx={
-                fullScreen
-                  ? { flex: 1, overflowY: 'auto', px: 2, py: 2 }
-                  : undefined
-              }
-            >
-              {account && account.settledAmount > 0 && (
-                <Alert severity="warning" sx={{ mb: 2 }}>
-                  Esta conta possui {copy.settlementPlural} no valor de{' '}
-                  {formatCurrency(account.settledAmount)}. Não é possível
-                  alterar o valor total, parcelamento ou datas de vencimento.
-                  Para visualizar o histórico completo, use o botão &quot;
-                  {copy.settlementButton}&quot; na lista de contas.
-                </Alert>
-              )}
 
-              <Grid container spacing={2} sx={{ mt: 0.5 }}>
-                <Grid item xs={12} tablet={4} md={6}>
+            <DialogContent
+              sx={{
+                flex: 1,
+                overflowY: 'auto',
+                px: { xs: 2, sm: 3 },
+                pb: 2,
+                '&&': { pt: 2.5 },
+              }}
+            >
+              <Stack spacing={2}>
+                {account && account.settledAmount > 0 && (
+                  <Alert severity="warning">
+                    Esta conta possui {copy.settlementPlural} no valor de{' '}
+                    {formatCurrency(account.settledAmount)}. Não é possível
+                    alterar o valor total, parcelamento ou datas de vencimento.
+                    Para visualizar o histórico completo, use o botão &quot;
+                    {copy.settlementButton}&quot; na lista de contas.
+                  </Alert>
+                )}
+
+                <Stack spacing={1.5}>
                   <Box
-                    sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}
+                    sx={{
+                      display: 'flex',
+                      gap: 1,
+                      alignItems: 'flex-start',
+                    }}
                   >
                     <Controller
                       name="counterpartyId"
                       control={control}
                       render={({ field }) => (
                         <Autocomplete
+                          size="small"
                           sx={{ flexGrow: 1 }}
                           options={counterparties}
                           filterOptions={filterCounterpartiesFromStart}
@@ -718,7 +1205,11 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                           renderInput={params => (
                             <TextField
                               {...params}
-                              inputRef={field.ref}
+                              autoFocus={!isEditing}
+                              inputRef={node => {
+                                field.ref(node);
+                                counterpartyInputRef.current = node;
+                              }}
                               label={copy.counterpartyLabel}
                               placeholder={`Selecione ou busque um ${copy.counterpartyLower}...`}
                               error={!!errors.counterpartyId}
@@ -735,11 +1226,12 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                       >
                         <IconButton
                           aria-label={`Cadastrar novo ${copy.counterpartyLower}`}
+                          tabIndex={-1}
                           onClick={() => setQuickCounterpartyOpen(true)}
                           disabled={isSubmitting}
                           sx={{
-                            width: 40,
-                            height: 40,
+                            minWidth: 40,
+                            minHeight: 40,
                             flexShrink: 0,
                             color: 'primary.main',
                             backgroundColor: 'primary.lighter',
@@ -753,132 +1245,233 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                       </Tooltip>
                     )}
                   </Box>
-                </Grid>
 
-                <Grid item xs={12} tablet={4} md={6}>
-                  <Box sx={{ position: 'relative' }}>
-                    <Controller
-                      name="categoryId"
-                      control={control}
-                      render={({ field }) => (
-                        <FormControl fullWidth size="small">
-                          <InputLabel>Categoria</InputLabel>
-                          <Select
-                            {...field}
-                            label="Categoria"
-                            IconComponent={
-                              isFetchingLatestAccount
-                                ? CategoryLoadingIcon
-                                : undefined
-                            }
-                            onChange={event => {
-                              setCategoryManuallyChanged(true);
-                              setCategoryAutoApplied(false);
-                              setCopiedTagSourceKey(null);
-                              setCopiedAmountSourceKey(null);
-                              field.onChange(event);
-                            }}
+                  <Grid container spacing={1.5}>
+                    <Grid item xs={12} sm={6}>
+                      <Controller
+                        name="categoryId"
+                        control={control}
+                        render={({ field }) => (
+                          <FormControl fullWidth size="small">
+                            <InputLabel id={categoryLabelId}>
+                              Categoria
+                            </InputLabel>
+                            <Select
+                              {...field}
+                              labelId={categoryLabelId}
+                              label="Categoria"
+                              IconComponent={
+                                isFetchingLatestAccount
+                                  ? CategoryLoadingIcon
+                                  : undefined
+                              }
+                              onChange={event => {
+                                setCategoryManuallyChanged(true);
+                                setCategoryAutoApplied(false);
+                                setCopiedTagSourceKey(null);
+                                setCopiedAmountSourceKey(null);
+                                field.onChange(event);
+                              }}
+                            >
+                              <MenuItem value="">Sem categoria</MenuItem>
+                              {categories.map(category => (
+                                <MenuItem key={category.id} value={category.id}>
+                                  <Box
+                                    sx={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 1,
+                                    }}
+                                  >
+                                    <Box
+                                      sx={{
+                                        width: 14,
+                                        height: 14,
+                                        borderRadius: '50%',
+                                        backgroundColor:
+                                          category.color || '#e0e0e0',
+                                      }}
+                                    />
+                                    {category.name}
+                                  </Box>
+                                </MenuItem>
+                              ))}
+                              <MenuItem
+                                onClick={() => setQuickCategoryOpen(true)}
+                                sx={{
+                                  borderTop: 1,
+                                  borderColor: 'divider',
+                                  color: 'primary.main',
+                                  fontWeight: 600,
+                                  '&:hover': {
+                                    backgroundColor: 'primary.lighter',
+                                  },
+                                }}
+                              >
+                                <AddIcon sx={{ mr: 1, fontSize: 20 }} />
+                                Criar nova categoria
+                              </MenuItem>
+                            </Select>
+                          </FormControl>
+                        )}
+                      />
+                      <Box aria-live="polite" sx={{ mt: 0.25 }}>
+                        {categoryAutoApplied && (
+                          <Typography variant="caption" color="text.secondary">
+                            Sugerida da última conta
+                          </Typography>
+                        )}
+                      </Box>
+                    </Grid>
+
+                    <Grid item xs={12} sm={6}>
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          gap: 1,
+                          alignItems: 'flex-start',
+                        }}
+                      >
+                        <Controller
+                          name="tagIds"
+                          control={control}
+                          render={({ field }) => (
+                            <Autocomplete
+                              multiple
+                              size="small"
+                              options={tags}
+                              getOptionLabel={option => option.name}
+                              value={tags.filter(tag =>
+                                field.value?.includes(tag.id)
+                              )}
+                              onChange={(_, newValue) => {
+                                field.onChange(newValue.map(tag => tag.id));
+                              }}
+                              renderInput={params => (
+                                <TextField {...params} label="Tags" />
+                              )}
+                              renderTags={(value, getTagProps) =>
+                                value.map((option, index) => (
+                                  <Chip
+                                    {...getTagProps({ index })}
+                                    key={option.id}
+                                    label={option.name}
+                                    size="small"
+                                    sx={{
+                                      backgroundColor:
+                                        option.color || '#e0e0e0',
+                                      color: getAccessibleTextColor(
+                                        option.color
+                                      ),
+                                    }}
+                                  />
+                                ))
+                              }
+                              sx={{ flexGrow: 1 }}
+                            />
+                          )}
+                        />
+                        <Tooltip title="Criar nova tag" arrow>
+                          <IconButton
+                            aria-label="Criar nova tag"
+                            tabIndex={-1}
+                            onClick={() => setQuickTagOpen(true)}
                             sx={{
-                              transition: theme.transitions.create(
-                                ['background-color'],
-                                { duration: 250 }
-                              ),
-                              backgroundColor: categoryAutoApplied
-                                ? 'action.selected'
-                                : 'transparent',
-                              '& .MuiOutlinedInput-notchedOutline': {
-                                transition: theme.transitions.create(
-                                  ['border-color'],
-                                  { duration: 250 }
-                                ),
-                                borderColor: categoryAutoApplied
-                                  ? 'success.main'
-                                  : undefined,
+                              minWidth: 40,
+                              minHeight: 40,
+                              flexShrink: 0,
+                              color: 'primary.main',
+                              backgroundColor: 'primary.lighter',
+                              '&:hover': {
+                                backgroundColor: 'primary.light',
                               },
                             }}
                           >
-                            <MenuItem value="">Sem categoria</MenuItem>
-                            {categories.map(category => (
-                              <MenuItem key={category.id} value={category.id}>
-                                <Box
-                                  sx={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 1,
-                                  }}
-                                >
-                                  <Box
-                                    sx={{
-                                      width: 16,
-                                      height: 16,
-                                      borderRadius: '50%',
-                                      backgroundColor:
-                                        category.color || '#e0e0e0',
-                                    }}
-                                  />
-                                  {category.name}
-                                </Box>
-                              </MenuItem>
-                            ))}
-                            <MenuItem
-                              onClick={() => setQuickCategoryOpen(true)}
-                              sx={{
-                                borderTop: 1,
-                                borderColor: 'divider',
-                                color: 'primary.main',
-                                fontWeight: 600,
-                                '&:hover': {
-                                  backgroundColor: 'primary.lighter',
-                                },
-                              }}
-                            >
-                              <AddIcon sx={{ mr: 1, fontSize: 20 }} />
-                              Criar nova categoria
-                            </MenuItem>
-                          </Select>
-                        </FormControl>
+                            <AddIcon />
+                          </IconButton>
+                        </Tooltip>
+                      </Box>
+                      {canOfferLatestTags && (
+                        <Box sx={{ mt: 0.75 }}>
+                          <Chip
+                            size="small"
+                            variant={
+                              copiedTagSourceKey === currentTagSourceKey
+                                ? 'filled'
+                                : 'outlined'
+                            }
+                            color={
+                              copiedTagSourceKey === currentTagSourceKey
+                                ? 'success'
+                                : 'primary'
+                            }
+                            icon={
+                              copiedTagSourceKey === currentTagSourceKey ? (
+                                <CheckIcon fontSize="small" />
+                              ) : undefined
+                            }
+                            label={
+                              copiedTagSourceKey === currentTagSourceKey
+                                ? 'Aplicado'
+                                : `Usar últimas tags: ${latestTagNames.join(', ')}`
+                            }
+                            onClick={copyLatestTags}
+                            clickable
+                            sx={{ maxWidth: '100%' }}
+                          />
+                        </Box>
                       )}
-                    />
-                  </Box>
-                </Grid>
+                    </Grid>
+                  </Grid>
+                </Stack>
 
-                <Grid item xs={12} tablet={4} md={6}>
-                  <CurrencyField
-                    label={currencyFieldLabel}
-                    fullWidth
-                    value={userInputValue}
-                    onChange={value => {
-                      setUserInputValue(value);
-                      setCopiedAmountSourceKey(null);
-                    }}
-                    disabled={isEditing && hasRecordedSettlements}
-                    error={!!errors.amount}
-                    helperText={
-                      errors.amount?.message || currencyFieldHelperText
-                    }
-                    InputProps={{
-                      endAdornment: !fullScreen &&
-                        (!isEditing ||
-                          (isInstallment && !hasRecordedSettlements)) && (
-                          <InputAdornment position="end">
-                            <Stack
-                              direction="row"
-                              alignItems="center"
-                              spacing={0.25}
-                            >
-                              {isInstallment && (
+                <Divider />
+
+                <Stack spacing={1.5}>
+                  <Grid container spacing={1.5}>
+                    <Grid item xs={12} sm={6}>
+                      <CurrencyField
+                        size="small"
+                        label={currencyFieldLabel}
+                        fullWidth
+                        inputRef={amountInputRef}
+                        value={userInputValue}
+                        onChange={value => {
+                          applyAmountChange(value);
+                          setCopiedAmountSourceKey(null);
+                        }}
+                        disabled={isEditing && hasRecordedSettlements}
+                        error={!!errors.amount}
+                        helperText={
+                          errors.amount?.message || currencyFieldHelperText
+                        }
+                        InputProps={{
+                          endAdornment: !fullScreen &&
+                            isInstallment &&
+                            (!isEditing || !hasRecordedSettlements) && (
+                              <InputAdornment position="end">
                                 <Tooltip
                                   title={`Alternar para valor ${userInputMode === 'total' ? 'por parcela' : 'total'}`}
                                   arrow
                                 >
                                   <IconButton
                                     size="small"
+                                    tabIndex={-1}
+                                    aria-label={`Alternar para valor ${userInputMode === 'total' ? 'por parcela' : 'total'}`}
                                     onClick={() => {
-                                      setUserInputMode(
+                                      const nextMode =
                                         userInputMode === 'total'
                                           ? 'perInstallment'
-                                          : 'total'
-                                      );
+                                          : 'total';
+                                      setUserInputMode(nextMode);
+                                      if (userInputValue !== null) {
+                                        applyAmountChange(
+                                          userInputValue,
+                                          nextMode,
+                                          isInstallment,
+                                          installmentCount
+                                        );
+                                      }
                                     }}
                                     sx={{
                                       color: 'primary.main',
@@ -890,621 +1483,286 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                                     <SwapHoriz />
                                   </IconButton>
                                 </Tooltip>
-                              )}
-                              {!isEditing && (
-                                <Tooltip title={getCopyAmountTooltip()} arrow>
-                                  <span>
-                                    <IconButton
-                                      size="small"
-                                      onClick={copyLatestAmount}
-                                      disabled={
-                                        !counterpartyId ||
-                                        !selectedCategoryId ||
-                                        isFetchingLatestTags ||
-                                        hasLatestTagsError ||
-                                        latestCategoryAccount?.amount == null
-                                      }
-                                      aria-label={`Copiar valor da última conta deste ${copy.counterpartyLower} e categoria`}
-                                      sx={{
-                                        color:
-                                          copiedAmountSourceKey ===
-                                          currentTagSourceKey
-                                            ? 'success.main'
-                                            : 'primary.main',
-                                      }}
-                                    >
-                                      {isFetchingLatestTags ? (
-                                        <CircularProgress size={18} />
-                                      ) : copiedAmountSourceKey ===
-                                        currentTagSourceKey ? (
-                                        <CheckIcon />
-                                      ) : (
-                                        <ContentCopy />
-                                      )}
-                                    </IconButton>
-                                  </span>
-                                </Tooltip>
-                              )}
-                            </Stack>
-                          </InputAdornment>
-                        ),
-                    }}
-                  />
-                  {fullScreen &&
-                    (!isEditing ||
-                      (isInstallment && !hasRecordedSettlements)) && (
-                      <Stack
-                        direction="row"
-                        spacing={1}
-                        flexWrap="wrap"
-                        useFlexGap
-                        sx={{ mt: 1 }}
-                      >
-                        {isInstallment && (
+                              </InputAdornment>
+                            ),
+                        }}
+                      />
+
+                      {fullScreen &&
+                        isInstallment &&
+                        (!isEditing || !hasRecordedSettlements) && (
                           <Button
                             size="small"
                             variant="outlined"
                             startIcon={<SwapHoriz />}
                             onClick={() => {
-                              setUserInputMode(
+                              const nextMode =
                                 userInputMode === 'total'
                                   ? 'perInstallment'
-                                  : 'total'
-                              );
+                                  : 'total';
+                              setUserInputMode(nextMode);
+                              if (userInputValue !== null) {
+                                applyAmountChange(
+                                  userInputValue,
+                                  nextMode,
+                                  isInstallment,
+                                  installmentCount
+                                );
+                              }
                             }}
-                            sx={{ minHeight: 44 }}
+                            sx={{ mt: 1, minHeight: 44 }}
                           >
                             {userInputMode === 'total'
                               ? 'Informar por parcela'
                               : 'Informar valor total'}
                           </Button>
                         )}
-                        {!isEditing && (
-                          <Button
+
+                      {canOfferLatestAmount && (
+                        <Box sx={{ mt: 0.75 }}>
+                          <Chip
                             size="small"
-                            variant="outlined"
+                            variant={
+                              copiedAmountSourceKey === currentTagSourceKey
+                                ? 'filled'
+                                : 'outlined'
+                            }
                             color={
                               copiedAmountSourceKey === currentTagSourceKey
                                 ? 'success'
                                 : 'primary'
                             }
+                            icon={
+                              copiedAmountSourceKey === currentTagSourceKey ? (
+                                <CheckIcon fontSize="small" />
+                              ) : undefined
+                            }
+                            label={
+                              copiedAmountSourceKey === currentTagSourceKey
+                                ? 'Aplicado'
+                                : `Usar último: ${formatCurrency(latestCategoryAccount!.amount!)}`
+                            }
                             onClick={copyLatestAmount}
-                            disabled={
-                              !counterpartyId ||
-                              !selectedCategoryId ||
-                              isFetchingLatestTags ||
-                              hasLatestTagsError ||
-                              latestCategoryAccount?.amount == null
-                            }
-                            startIcon={
-                              isFetchingLatestTags ? (
-                                <CircularProgress size={16} />
-                              ) : copiedAmountSourceKey ===
-                                currentTagSourceKey ? (
-                                <CheckIcon />
-                              ) : (
-                                <ContentCopy />
-                              )
-                            }
-                            sx={{ minHeight: 44 }}
-                          >
-                            {copiedAmountSourceKey === currentTagSourceKey
-                              ? 'Valor copiado'
-                              : 'Copiar último valor'}
-                          </Button>
-                        )}
-                      </Stack>
-                    )}
-                </Grid>
-
-                <Grid item xs={12} tablet={4} md={6}>
-                  <Controller
-                    name="firstDueDate"
-                    control={control}
-                    render={({ field }) => (
-                      <TextField
-                        {...field}
-                        label={
-                          isInstallment
-                            ? 'Vencimento da 1ª Parcela'
-                            : 'Data de Vencimento'
-                        }
-                        type="date"
-                        fullWidth
-                        InputLabelProps={{ shrink: true }}
-                        error={!!errors.firstDueDate}
-                        helperText={errors.firstDueDate?.message}
-                        disabled={isEditing}
-                      />
-                    )}
-                  />
-                </Grid>
-
-                <Grid item xs={12} md={6}>
-                  <Box
-                    sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}
-                  >
-                    <Controller
-                      name="tagIds"
-                      control={control}
-                      render={({ field }) => (
-                        <Autocomplete
-                          multiple
-                          options={tags}
-                          getOptionLabel={option => option.name}
-                          value={tags.filter(tag =>
-                            field.value?.includes(tag.id)
-                          )}
-                          onChange={(_, newValue) => {
-                            field.onChange(newValue.map(tag => tag.id));
-                          }}
-                          renderInput={params => (
-                            <TextField {...params} label="Tags" />
-                          )}
-                          renderTags={(value, getTagProps) =>
-                            value.map((option, index) => (
-                              <Chip
-                                {...getTagProps({ index })}
-                                key={option.id}
-                                label={option.name}
-                                size="small"
-                                sx={{
-                                  backgroundColor: option.color || '#e0e0e0',
-                                  color: '#fff',
-                                }}
-                              />
-                            ))
-                          }
-                          sx={{ flexGrow: 1 }}
-                        />
+                            clickable
+                            sx={{ maxWidth: '100%' }}
+                          />
+                        </Box>
                       )}
-                    />
-                    {!fullScreen && (
-                      <>
-                        <Tooltip title="Criar nova tag" arrow>
-                          <IconButton
-                            onClick={() => setQuickTagOpen(true)}
-                            sx={{
-                              color: 'primary.main',
-                              backgroundColor: 'primary.lighter',
-                              '&:hover': {
-                                backgroundColor: 'primary.light',
-                              },
-                            }}
-                          >
-                            <AddIcon />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title={getCopyTagsTooltip()} arrow>
-                          <span style={{ display: 'inline-flex' }}>
-                            <IconButton
-                              onClick={copyLatestTags}
-                              disabled={
-                                !counterpartyId ||
-                                !selectedCategoryId ||
-                                isFetchingLatestTags ||
-                                hasLatestTagsError ||
-                                latestCategoryAccount === null ||
-                                latestCategoryAccount === undefined ||
-                                latestTagIds.length === 0
-                              }
-                              aria-label={`Copiar tags da última conta deste ${copy.counterpartyLower} e categoria`}
-                              sx={{
-                                color:
-                                  copiedTagSourceKey === currentTagSourceKey
-                                    ? 'success.main'
-                                    : 'primary.main',
-                              }}
-                            >
-                              {isFetchingLatestTags ? (
-                                <CircularProgress size={20} />
-                              ) : copiedTagSourceKey === currentTagSourceKey ? (
-                                <CheckIcon />
-                              ) : (
-                                <ContentCopy />
-                              )}
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                      </>
-                    )}
-                  </Box>
-                  {fullScreen && (
-                    <Stack
-                      direction="row"
-                      spacing={1}
-                      flexWrap="wrap"
-                      useFlexGap
-                      sx={{ mt: 1 }}
-                    >
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        startIcon={<AddIcon />}
-                        onClick={() => setQuickTagOpen(true)}
-                        sx={{ minHeight: 44 }}
-                      >
-                        Nova tag
-                      </Button>
-                      {!isEditing && (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color={
-                            copiedTagSourceKey === currentTagSourceKey
-                              ? 'success'
-                              : 'primary'
-                          }
-                          onClick={copyLatestTags}
-                          disabled={
-                            !counterpartyId ||
-                            !selectedCategoryId ||
-                            isFetchingLatestTags ||
-                            hasLatestTagsError ||
-                            latestCategoryAccount === null ||
-                            latestCategoryAccount === undefined ||
-                            latestTagIds.length === 0
-                          }
-                          startIcon={
-                            isFetchingLatestTags ? (
-                              <CircularProgress size={16} />
-                            ) : copiedTagSourceKey === currentTagSourceKey ? (
-                              <CheckIcon />
-                            ) : (
-                              <ContentCopy />
-                            )
-                          }
-                          sx={{ minHeight: 44 }}
-                        >
-                          {copiedTagSourceKey === currentTagSourceKey
-                            ? 'Tags copiadas'
-                            : 'Copiar tags'}
-                        </Button>
-                      )}
-                    </Stack>
-                  )}
-                </Grid>
+                    </Grid>
 
-                <Grid item xs={12}>
-                  <Controller
-                    name="notes"
-                    control={control}
-                    render={({ field }) => (
-                      <TextField
-                        {...field}
-                        label="Observações"
-                        fullWidth
-                        multiline
-                        rows={3}
-                      />
-                    )}
-                  />
-                </Grid>
-
-                <Grid item xs={12}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={isInstallment}
-                        onChange={e => {
-                          setIsInstallment(e.target.checked);
-                          setValue(
-                            'installmentCount',
-                            e.target.checked ? 2 : 1
-                          );
-                        }}
-                        disabled={isEditing}
-                      />
-                    }
-                    label={copy.installmentToggleLabel}
-                  />
-                </Grid>
-
-                {isInstallment && (
-                  <>
                     <Grid item xs={12} sm={6}>
                       <Controller
-                        name="installmentCount"
+                        name="firstDueDate"
                         control={control}
                         render={({ field }) => (
                           <TextField
                             {...field}
-                            label="Quantidade de Parcelas"
-                            type="number"
+                            size="small"
+                            inputRef={field.ref}
+                            label={
+                              isInstallment
+                                ? 'Vencimento da 1ª Parcela'
+                                : 'Data de Vencimento'
+                            }
+                            type="date"
                             fullWidth
-                            InputProps={{
-                              inputProps: { min: 2, max: 120 },
-                            }}
-                            error={!!errors.installmentCount}
-                            helperText={errors.installmentCount?.message}
+                            InputLabelProps={{ shrink: true }}
+                            error={!!errors.firstDueDate}
+                            helperText={errors.firstDueDate?.message}
                             disabled={isEditing}
                           />
                         )}
                       />
                     </Grid>
+                  </Grid>
 
-                    {installmentPreview.length > 0 && (
-                      <Grid item xs={12}>
-                        <Paper
-                          elevation={0}
-                          sx={{
-                            mt: 1,
-                            p: 2.5,
-                            background: currentTheme =>
-                              `linear-gradient(135deg, ${currentTheme.palette.primary.main}08 0%, ${currentTheme.palette.primary.main}03 100%)`,
-                            border: 1,
-                            borderColor: 'primary.light',
-                            borderRadius: 2,
-                          }}
-                        >
-                          <Stack spacing={2}>
-                            <Box>
-                              <Typography
-                                variant="subtitle1"
-                                fontWeight={600}
-                                color="primary"
-                                gutterBottom
-                              >
-                                Prévia do Parcelamento
-                              </Typography>
-                              <Stack
-                                direction="row"
-                                spacing={3}
-                                flexWrap="wrap"
-                                sx={{ mt: 1.5 }}
-                              >
-                                <Stack
-                                  direction="row"
-                                  spacing={0.5}
-                                  alignItems="center"
-                                >
-                                  <Numbers fontSize="small" color="action" />
-                                  <Typography
-                                    variant="body2"
-                                    color="text.secondary"
-                                  >
-                                    {installmentCount}x parcelas
-                                  </Typography>
-                                </Stack>
-                                <Stack
-                                  direction="row"
-                                  spacing={0.5}
-                                  alignItems="center"
-                                >
-                                  <AttachMoney
-                                    fontSize="small"
-                                    color="action"
-                                  />
-                                  <Typography
-                                    variant="body2"
-                                    color="text.secondary"
-                                    sx={{ fontVariantNumeric: 'tabular-nums' }}
-                                  >
-                                    Média:{' '}
-                                    {formatCurrency(
-                                      (() => {
-                                        const amounts =
-                                          calculateInstallmentAmounts(
-                                            amount,
-                                            installmentCount || 1
-                                          );
-                                        return (
-                                          amounts.reduce(
-                                            (sum, val) => sum + val,
-                                            0
-                                          ) / amounts.length
-                                        );
-                                      })()
-                                    )}
-                                  </Typography>
-                                </Stack>
-                                <Stack
-                                  direction="row"
-                                  spacing={0.5}
-                                  alignItems="center"
-                                >
-                                  <CalendarToday
-                                    fontSize="small"
-                                    color="action"
-                                  />
-                                  <Typography
-                                    variant="body2"
-                                    color="text.secondary"
-                                  >
-                                    {format(
-                                      new Date(
-                                        installmentPreview[0].dueDate +
-                                          'T12:00:00'
-                                      ),
-                                      'dd/MM/yyyy'
-                                    )}
-                                    {' → '}
-                                    {format(
-                                      new Date(
-                                        installmentPreview[
-                                          installmentPreview.length - 1
-                                        ].dueDate + 'T12:00:00'
-                                      ),
-                                      'dd/MM/yyyy'
-                                    )}
-                                  </Typography>
-                                </Stack>
-                              </Stack>
-                            </Box>
+                  {!isEditing && (
+                    <Stack
+                      direction="row"
+                      spacing={0.75}
+                      flexWrap="wrap"
+                      useFlexGap
+                      alignItems="center"
+                    >
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ mr: 0.5 }}
+                      >
+                        Parcelamento
+                      </Typography>
+                      {QUICK_INSTALLMENT_OPTIONS.map(option => {
+                        const isSelected =
+                          !showCustomInstallments &&
+                          installmentCount === option;
+                        return (
+                          <Chip
+                            key={option}
+                            size="small"
+                            label={option === 1 ? 'À vista' : `${option}x`}
+                            clickable
+                            color={isSelected ? 'primary' : 'default'}
+                            variant={isSelected ? 'filled' : 'outlined'}
+                            onClick={() => handleInstallmentSelection(option)}
+                            sx={{ minHeight: 32 }}
+                          />
+                        );
+                      })}
+                      <Chip
+                        size="small"
+                        label="Outro"
+                        clickable
+                        color={showCustomInstallments ? 'primary' : 'default'}
+                        variant={showCustomInstallments ? 'filled' : 'outlined'}
+                        onClick={() => {
+                          setShowCustomInstallments(true);
+                          if (installmentCount <= 1) {
+                            handleInstallmentSelection(4);
+                            setShowCustomInstallments(true);
+                          }
+                        }}
+                        sx={{ minHeight: 32 }}
+                      />
+                      {showCustomInstallments && (
+                        <TextField
+                          label="Parcelas"
+                          type="number"
+                          size="small"
+                          value={installmentCount || ''}
+                          onChange={e =>
+                            handleCustomInstallmentChange(e.target.value)
+                          }
+                          inputProps={{ min: 2, max: 120 }}
+                          error={!!errors.installmentCount}
+                          helperText={errors.installmentCount?.message}
+                          sx={{ width: 100 }}
+                        />
+                      )}
+                    </Stack>
+                  )}
 
-                            <Divider />
+                  {isInstallment && installmentPreview.length > 1 && (
+                    <InstallmentPreviewCompact
+                      installmentCount={installmentCount}
+                      amount={amount}
+                      installmentPreview={installmentPreview}
+                      expanded={scheduleExpanded}
+                      onToggleExpanded={() =>
+                        setScheduleExpanded(prev => !prev)
+                      }
+                    />
+                  )}
+                </Stack>
 
-                            <Box
-                              sx={{
-                                maxHeight: {
-                                  xs: 'none',
-                                  md:
-                                    (installmentCount || 1) <= 6 ? 'auto' : 340,
-                                },
-                                overflow: { xs: 'visible', md: 'auto' },
-                                pr: { xs: 0, md: 0.5 },
-                                '&::-webkit-scrollbar': {
-                                  width: '8px',
-                                },
-                                '&::-webkit-scrollbar-track': {
-                                  background: 'rgba(0,0,0,0.05)',
-                                  borderRadius: '4px',
-                                },
-                                '&::-webkit-scrollbar-thumb': {
-                                  background: 'rgba(0,0,0,0.2)',
-                                  borderRadius: '4px',
-                                  '&:hover': {
-                                    background: 'rgba(0,0,0,0.3)',
-                                  },
-                                },
-                              }}
-                            >
-                              <Grid container spacing={1.5}>
-                                {installmentPreview.map((preview, index) => {
-                                  const gridSize =
-                                    getGridSize(installmentCount);
-                                  return (
-                                    <Grid
-                                      item
-                                      xs={gridSize.xs}
-                                      sm={gridSize.sm}
-                                      md={gridSize.md}
-                                      key={preview.number}
-                                    >
-                                      <Paper
-                                        elevation={0}
-                                        sx={{
-                                          p: 1.5,
-                                          border: 1,
-                                          borderColor: getBorderColor(
-                                            index,
-                                            installmentPreview.length
-                                          ),
-                                          borderRadius: 1.5,
-                                          backgroundColor: 'background.paper',
-                                          transition: 'all 0.2s ease-in-out',
-                                          '&:hover': {
-                                            boxShadow: 2,
-                                            transform: 'translateY(-2px)',
-                                            borderColor: getHoverBorderColor(
-                                              index,
-                                              installmentPreview.length
-                                            ),
-                                          },
-                                        }}
-                                      >
-                                        <Stack spacing={0.5}>
-                                          <Stack
-                                            direction="row"
-                                            justifyContent="space-between"
-                                            alignItems="center"
-                                          >
-                                            <Chip
-                                              label={`${preview.number}/${installmentCount}`}
-                                              size="small"
-                                              color={getChipColor(
-                                                index,
-                                                installmentPreview.length
-                                              )}
-                                              sx={{
-                                                fontWeight: 600,
-                                                fontSize: '0.75rem',
-                                              }}
-                                            />
-                                            <Typography
-                                              variant="subtitle2"
-                                              fontWeight={700}
-                                              color="primary.main"
-                                              sx={{
-                                                fontVariantNumeric:
-                                                  'tabular-nums',
-                                              }}
-                                            >
-                                              {formatCurrency(preview.amount)}
-                                            </Typography>
-                                          </Stack>
-                                          <Stack
-                                            direction="row"
-                                            spacing={0.5}
-                                            alignItems="center"
-                                          >
-                                            <CalendarToday
-                                              sx={{
-                                                fontSize: 14,
-                                                color: 'text.secondary',
-                                              }}
-                                            />
-                                            <Typography
-                                              variant="body2"
-                                              color="text.secondary"
-                                            >
-                                              {format(
-                                                new Date(
-                                                  preview.dueDate + 'T12:00:00'
-                                                ),
-                                                "dd 'de' MMMM 'de' yyyy",
-                                                { locale: ptBR }
-                                              )}
-                                            </Typography>
-                                          </Stack>
-                                        </Stack>
-                                      </Paper>
-                                    </Grid>
-                                  );
-                                })}
-                              </Grid>
-                            </Box>
-                          </Stack>
-                        </Paper>
-                      </Grid>
-                    )}
-                  </>
-                )}
+                <Divider />
 
-                {!isEditing && installmentPreview.length > 0 && (
-                  <Grid item xs={12}>
+                <Stack spacing={1.25}>
+                  {!notesExpanded ? (
+                    <Box>
+                      <Button
+                        size="small"
+                        variant="text"
+                        startIcon={<NotesIcon />}
+                        onClick={() => setNotesExpanded(true)}
+                        sx={{ minHeight: 36 }}
+                      >
+                        + Adicionar observação
+                      </Button>
+                    </Box>
+                  ) : (
+                    <Controller
+                      name="notes"
+                      control={control}
+                      render={({ field }) => (
+                        <TextField
+                          {...field}
+                          size="small"
+                          label="Observações"
+                          fullWidth
+                          multiline
+                          rows={2}
+                          placeholder="Informações adicionais sobre esta conta..."
+                        />
+                      )}
+                    />
+                  )}
+
+                  {!isEditing && (
                     <InlinePaymentForm
                       control={control}
                       watch={watch}
                       errors={errors}
                       installmentPreview={installmentPreview}
                       accountType={mode}
-                      onValidationChange={setPaymentFormValid}
+                      enabled={paymentEnabled}
+                      onEnabledChange={setPaymentEnabled}
                     />
-                  </Grid>
-                )}
-              </Grid>
+                  )}
+                </Stack>
+              </Stack>
             </DialogContent>
-            <DialogActions
-              sx={
-                fullScreen
-                  ? {
-                      borderTop: 1,
-                      borderColor: 'divider',
-                      px: 2,
-                      pt: 1.5,
-                      pb: 'max(16px, env(safe-area-inset-bottom))',
-                      gap: 1,
-                      '& .MuiButton-root': {
-                        minHeight: 44,
-                        flex: 1,
-                      },
-                    }
-                  : { px: 3, pb: 2 }
-              }
-            >
-              <Button onClick={handleClose} disabled={isSubmitting}>
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                variant="contained"
-                disabled={isSubmitting || !paymentFormValid}
-                startIcon={isSubmitting ? <CircularProgress size={16} /> : null}
+
+            <Box sx={{ flexShrink: 0 }}>
+              <AccountFormSummaryBar
+                amount={amount}
+                isInstallment={isInstallment}
+                installmentCount={installmentCount}
+                firstDueDate={firstDueDate}
+                paymentEnabled={paymentEnabled}
+                selectedInstallmentNumbers={selectedPaymentInstallments}
+                paymentMethod={selectedPaymentMethod}
+                mode={mode}
+              />
+
+              <DialogActions
+                sx={
+                  fullScreen
+                    ? {
+                        borderTop: 1,
+                        borderColor: 'divider',
+                        px: 2,
+                        pt: 1.5,
+                        pb: 'max(16px, env(safe-area-inset-bottom))',
+                        gap: 1,
+                        flexWrap: 'wrap',
+                        '& .MuiButton-root': {
+                          minHeight: 44,
+                        },
+                      }
+                    : {
+                        borderTop: 1,
+                        borderColor: 'divider',
+                        px: 3,
+                        py: 1.25,
+                        gap: 1,
+                      }
+                }
               >
-                {isEditing ? 'Salvar' : 'Criar'}
-              </Button>
-            </DialogActions>
+                <Button onClick={handleClose} disabled={isSubmitting}>
+                  Cancelar
+                </Button>
+                {!isEditing && (
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    onClick={handleCreateAndNewClick}
+                    disabled={isSubmitting}
+                  >
+                    Criar e nova
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  variant="contained"
+                  disabled={isSubmitting}
+                  startIcon={
+                    isSubmitting ? <CircularProgress size={16} /> : null
+                  }
+                >
+                  {isEditing ? 'Salvar' : 'Criar'}
+                </Button>
+              </DialogActions>
+            </Box>
           </form>
         </Dialog>
       )}
@@ -1515,7 +1773,9 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
         type={copy.categoryType}
         onClose={() => setQuickCategoryOpen(false)}
         onCreated={category => {
-          setValue('categoryId', category.id);
+          setCategoryManuallyChanged(true);
+          setCategoryAutoApplied(false);
+          setValue('categoryId', category.id, { shouldDirty: true });
         }}
       />
 
@@ -1525,7 +1785,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
         onClose={() => setQuickTagOpen(false)}
         onCreated={tag => {
           const currentTags = watch('tagIds') || [];
-          setValue('tagIds', [...currentTags, tag.id]);
+          setValue('tagIds', [...currentTags, tag.id], { shouldDirty: true });
         }}
       />
 
