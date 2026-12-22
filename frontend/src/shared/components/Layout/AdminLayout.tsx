@@ -19,6 +19,7 @@ import {
   Select,
   FormControl,
   Chip,
+  CircularProgress,
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import DashboardIcon from '@mui/icons-material/Dashboard';
@@ -31,6 +32,9 @@ import HomeIcon from '@mui/icons-material/Home';
 import LockIcon from '@mui/icons-material/Lock';
 import { useAuthStore } from '../../../lib/stores/authStore';
 import { api } from '../../../lib/api';
+import { preloadRoute } from '../../../lib/routing/routeModules';
+import { NavigationProgressBar } from '../NavigationProgressBar';
+import { RouteContentBoundary } from '../RouteContentBoundary';
 
 const drawerWidth = 240;
 
@@ -61,6 +65,11 @@ export function AdminLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [switchingOrg, setSwitchingOrg] = useState(false);
+  const [isRouteLoading, setIsRouteLoading] = useState(false);
+
+  const currentRouteTitle =
+    adminMenuItems.find(item => item.path === location.pathname)?.text ??
+    'Painel Administrativo';
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
@@ -124,17 +133,32 @@ export function AdminLayout() {
       </Toolbar>
       <Divider />
       <List>
-        {adminMenuItems.map(item => (
-          <ListItem key={item.text} disablePadding>
-            <ListItemButton
-              selected={location.pathname === item.path}
-              onClick={() => navigate(item.path)}
-            >
-              <ListItemIcon>{item.icon}</ListItemIcon>
-              <ListItemText primary={item.text} />
-            </ListItemButton>
-          </ListItem>
-        ))}
+        {adminMenuItems.map(item => {
+          const isSelected = location.pathname === item.path;
+          return (
+            <ListItem key={item.text} disablePadding>
+              <ListItemButton
+                selected={isSelected}
+                onClick={() => navigate(item.path)}
+                onMouseEnter={() => preloadRoute(item.path)}
+                onFocus={() => preloadRoute(item.path)}
+                onTouchStart={() => preloadRoute(item.path)}
+              >
+                <ListItemIcon>{item.icon}</ListItemIcon>
+                <ListItemText primary={item.text} />
+                {isSelected && isRouteLoading && (
+                  <CircularProgress
+                    size={16}
+                    thickness={5}
+                    color="inherit"
+                    aria-hidden="true"
+                    sx={{ ml: 1, flexShrink: 0 }}
+                  />
+                )}
+              </ListItemButton>
+            </ListItem>
+          );
+        })}
       </List>
       <Divider />
       <List>
@@ -251,6 +275,10 @@ export function AdminLayout() {
             </MenuItem>
           </Menu>
         </Toolbar>
+        <NavigationProgressBar
+          isRouteLoading={isRouteLoading}
+          color="inherit"
+        />
       </AppBar>
       <Box
         component="nav"
@@ -294,7 +322,13 @@ export function AdminLayout() {
           mt: 8,
         }}
       >
-        <Outlet />
+        <RouteContentBoundary
+          routeKey={location.pathname}
+          routeTitle={currentRouteTitle}
+          onLoadingChange={setIsRouteLoading}
+        >
+          <Outlet />
+        </RouteContentBoundary>
       </Box>
     </Box>
   );

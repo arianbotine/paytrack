@@ -20,6 +20,7 @@ import {
   useMediaQuery,
   useTheme,
   Button,
+  CircularProgress,
   Paper,
   BottomNavigation,
   BottomNavigationAction,
@@ -48,7 +49,10 @@ import MoreIcon from '@mui/icons-material/MoreHoriz';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useUIStore } from '@/lib/stores/uiStore';
 import { api } from '@/lib/api';
+import { preloadRoute } from '@/lib/routing/routeModules';
 import { OrganizationSwitcher } from '../OrganizationSwitcher';
+import { NavigationProgressBar } from '../NavigationProgressBar';
+import { RouteContentBoundary } from '../RouteContentBoundary';
 import { NotificationCenter } from '@/features/notifications/components/NotificationCenter';
 
 const drawerWidth = 260;
@@ -131,6 +135,7 @@ export function MainLayout() {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [orgSwitcherOpen, setOrgSwitcherOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [isRouteLoading, setIsRouteLoading] = useState(false);
 
   const handleProfileMenu = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -244,14 +249,26 @@ export function MainLayout() {
       </Toolbar>
       <Divider />
       <List sx={{ flex: 1, pt: 1 }}>
-        {filteredMenuItems.map((item, index) =>
-          'divider' in item ? (
-            <Divider key={item.key || `divider-${index}`} sx={{ my: 1 }} />
-          ) : (
+        {filteredMenuItems.map((item, index) => {
+          if ('divider' in item) {
+            return (
+              <Divider key={item.key || `divider-${index}`} sx={{ my: 1 }} />
+            );
+          }
+
+          const isSelected =
+            location.pathname === item.path ||
+            (item.path === '/reports' &&
+              location.pathname.startsWith('/reports/'));
+
+          return (
             <ListItem key={item.text} disablePadding sx={{ px: 1 }}>
               <ListItemButton
-                selected={location.pathname === item.path}
+                selected={isSelected}
                 onClick={() => handleNavigation(item.path)}
+                onMouseEnter={() => preloadRoute(item.path)}
+                onFocus={() => preloadRoute(item.path)}
+                onTouchStart={() => preloadRoute(item.path)}
                 sx={{
                   borderRadius: 1,
                   mb: 0.5,
@@ -269,10 +286,19 @@ export function MainLayout() {
               >
                 <ListItemIcon sx={{ minWidth: 40 }}>{item.icon}</ListItemIcon>
                 <ListItemText primary={item.text} />
+                {isSelected && isRouteLoading && (
+                  <CircularProgress
+                    size={16}
+                    thickness={5}
+                    color="inherit"
+                    aria-hidden="true"
+                    sx={{ ml: 1, flexShrink: 0 }}
+                  />
+                )}
               </ListItemButton>
             </ListItem>
-          )
-        )}
+          );
+        })}
       </List>
       <Divider />
       <Box sx={{ p: 2 }}>
@@ -435,6 +461,7 @@ export function MainLayout() {
             </MenuItem>
           </Menu>
         </Toolbar>
+        <NavigationProgressBar isRouteLoading={isRouteLoading} />
       </AppBar>
 
       <Box
@@ -498,7 +525,13 @@ export function MainLayout() {
           bgcolor: 'background.default',
         }}
       >
-        <Outlet />
+        <RouteContentBoundary
+          routeKey={location.pathname}
+          routeTitle={currentRouteTitle}
+          onLoadingChange={setIsRouteLoading}
+        >
+          <Outlet />
+        </RouteContentBoundary>
       </Box>
 
       <Paper
@@ -545,21 +578,33 @@ export function MainLayout() {
             label="Dashboard"
             value="/dashboard"
             icon={<DashboardIcon fontSize="small" />}
+            onMouseEnter={() => preloadRoute('/dashboard')}
+            onFocus={() => preloadRoute('/dashboard')}
+            onTouchStart={() => preloadRoute('/dashboard')}
           />
           <BottomNavigationAction
             label="Pagar"
             value="/payables"
             icon={<PayablesIcon fontSize="small" />}
+            onMouseEnter={() => preloadRoute('/payables')}
+            onFocus={() => preloadRoute('/payables')}
+            onTouchStart={() => preloadRoute('/payables')}
           />
           <BottomNavigationAction
             label="Receber"
             value="/receivables"
             icon={<ReceivablesIcon fontSize="small" />}
+            onMouseEnter={() => preloadRoute('/receivables')}
+            onFocus={() => preloadRoute('/receivables')}
+            onTouchStart={() => preloadRoute('/receivables')}
           />
           <BottomNavigationAction
             label="Pagamentos"
             value="/payments"
             icon={<PaymentsIcon fontSize="small" />}
+            onMouseEnter={() => preloadRoute('/payments')}
+            onFocus={() => preloadRoute('/payments')}
+            onTouchStart={() => preloadRoute('/payments')}
           />
           <BottomNavigationAction
             label="Mais"

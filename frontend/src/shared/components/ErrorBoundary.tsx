@@ -1,11 +1,15 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
-import { Box, Typography, Button, Paper, alpha } from '@mui/material';
+import { Box, Typography, Button, Paper, Stack, alpha } from '@mui/material';
 import ErrorIcon from '@mui/icons-material/ErrorOutline';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import { isChunkLoadError } from '../../lib/routing/moduleLoader';
 
 interface Props {
   children: ReactNode;
   fallback?: ReactNode;
+  resetKey?: string | number;
+  onReset?: () => void;
+  routeTitle?: string;
 }
 
 interface State {
@@ -38,11 +42,37 @@ export class ErrorBoundary extends Component<Props, State> {
       errorInfo,
     });
 
-    // Log error to an error reporting service
     console.error('Error caught by boundary:', error, errorInfo);
   }
 
+  componentDidUpdate(prevProps: Props) {
+    if (
+      this.state.hasError &&
+      this.props.resetKey !== undefined &&
+      prevProps.resetKey !== this.props.resetKey
+    ) {
+      this.setState({
+        hasError: false,
+        error: null,
+        errorInfo: null,
+      });
+    }
+  }
+
   handleRetry = () => {
+    if (this.props.onReset) {
+      this.setState({
+        hasError: false,
+        error: null,
+        errorInfo: null,
+      });
+      this.props.onReset();
+      return;
+    }
+    window.location.reload();
+  };
+
+  handleReload = () => {
     window.location.reload();
   };
 
@@ -52,8 +82,19 @@ export class ErrorBoundary extends Component<Props, State> {
         return this.props.fallback;
       }
 
+      const chunkError = isChunkLoadError(this.state.error);
+      const title = chunkError
+        ? this.props.routeTitle
+          ? `Não foi possível carregar ${this.props.routeTitle}`
+          : 'Não foi possível carregar esta tela'
+        : 'Algo deu errado';
+      const description = chunkError
+        ? 'Houve uma instabilidade de rede ou uma atualização do sistema. Tente novamente ou recarregue a página.'
+        : 'Ocorreu um erro inesperado. Tente novamente ou entre em contato com o suporte se o problema persistir.';
+
       return (
         <Box
+          data-testid="error-boundary-fallback"
           sx={{
             display: 'flex',
             alignItems: 'center',
@@ -91,12 +132,11 @@ export class ErrorBoundary extends Component<Props, State> {
             </Box>
 
             <Typography variant="h5" fontWeight={600} gutterBottom>
-              Algo deu errado
+              {title}
             </Typography>
 
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              Ocorreu um erro inesperado. Tente novamente ou entre em contato
-              com o suporte se o problema persistir.
+              {description}
             </Typography>
 
             {import.meta.env.DEV && this.state.error && (
@@ -129,13 +169,24 @@ export class ErrorBoundary extends Component<Props, State> {
               </Box>
             )}
 
-            <Button
-              variant="contained"
-              startIcon={<RefreshIcon />}
-              onClick={this.handleRetry}
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1.5}
+              justifyContent="center"
             >
-              Tentar novamente
-            </Button>
+              <Button
+                variant="contained"
+                startIcon={<RefreshIcon />}
+                onClick={this.handleRetry}
+              >
+                Tentar novamente
+              </Button>
+              {this.props.onReset && (
+                <Button variant="outlined" onClick={this.handleReload}>
+                  Recarregar página
+                </Button>
+              )}
+            </Stack>
           </Paper>
         </Box>
       );

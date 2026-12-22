@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore, isAuthenticated } from './lib/stores/authStore';
 import {
@@ -14,133 +14,47 @@ import { GlobalNotification } from './shared/components/GlobalNotification';
 import { LoadingOverlay } from './shared/components';
 import { ErrorBoundary } from './shared/components/ErrorBoundary';
 import { ServerWakeupDialog } from './shared/components/ServerWakeupDialog';
+import {
+  AccountRankingReportPage,
+  AdminDashboardPage,
+  AdminInviteCodesPage,
+  AdminOrganizationsPage,
+  AdminSystemSettingsPage,
+  AdminUsersPage,
+  BatchImportPage,
+  CategoriesPage,
+  ChangePasswordPage,
+  CustomersPage,
+  DashboardPage,
+  InstallmentItemsReportPage,
+  LoginPage,
+  OrganizationSettingsPage,
+  PayablesPage,
+  PaymentsPage,
+  PaymentsReportPage,
+  PendingAccountsReportPage,
+  ReceivablesPage,
+  RegisterPage,
+  ReportsPage,
+  SelectOrganizationPage,
+  TagsPage,
+  UsersPage,
+  VendorsPage,
+} from './lib/routing/routeModules';
 
-// Lazy load pages for code splitting
-const LoginPage = lazy(() =>
-  import('./features/auth/pages/LoginPage').then(m => ({
-    default: m.LoginPage,
-  }))
-);
-const RegisterPage = lazy(() =>
-  import('./features/auth/pages/RegisterPage').then(m => ({
-    default: m.RegisterPage,
-  }))
-);
-const SelectOrganizationPage = lazy(() =>
-  import('./features/auth/pages/SelectOrganizationPage').then(m => ({
-    default: m.SelectOrganizationPage,
-  }))
-);
-const ChangePasswordPage = lazy(() =>
-  import('./features/auth/pages/ChangePasswordPage').then(m => ({
-    default: m.ChangePasswordPage,
-  }))
-);
-const DashboardPage = lazy(() =>
-  import('./features/dashboard/pages/DashboardPage').then(m => ({
-    default: m.DashboardPage,
-  }))
-);
-const AdminDashboardPage = lazy(() =>
-  import('./features/admin/pages/AdminDashboardPage').then(m => ({
-    default: m.AdminDashboardPage,
-  }))
-);
-const AdminOrganizationsPage = lazy(() =>
-  import('./features/admin/pages/AdminOrganizationsPage').then(m => ({
-    default: m.AdminOrganizationsPage,
-  }))
-);
-const AdminUsersPage = lazy(() =>
-  import('./features/admin/pages/AdminUsersPage').then(m => ({
-    default: m.AdminUsersPage,
-  }))
-);
-const AdminInviteCodesPage = lazy(() =>
-  import('./features/admin/pages/AdminInviteCodesPage').then(m => ({
-    default: m.AdminInviteCodesPage,
-  }))
-);
-const AdminSystemSettingsPage = lazy(() =>
-  import('./features/admin/pages/AdminSystemSettingsPage').then(m => ({
-    default: m.AdminSystemSettingsPage,
-  }))
-);
-const CustomersPage = lazy(() =>
-  import('./features/customers/pages/CustomersPage').then(m => ({
-    default: m.CustomersPage,
-  }))
-);
-const VendorsPage = lazy(() =>
-  import('./features/vendors/pages/VendorsPage').then(m => ({
-    default: m.VendorsPage,
-  }))
-);
-const CategoriesPage = lazy(() =>
-  import('./features/categories/pages/CategoriesPage').then(m => ({
-    default: m.CategoriesPage,
-  }))
-);
-const TagsPage = lazy(() =>
-  import('./features/tags/pages/TagsPage').then(m => ({
-    default: m.TagsPage,
-  }))
-);
-const PayablesPage = lazy(() =>
-  import('./features/payables/pages/PayablesPage').then(m => ({
-    default: m.PayablesPage,
-  }))
-);
-const ReceivablesPage = lazy(() =>
-  import('./features/receivables/pages/ReceivablesPage').then(m => ({
-    default: m.ReceivablesPage,
-  }))
-);
-const PaymentsPage = lazy(() =>
-  import('./features/payments/pages/PaymentsPage').then(m => ({
-    default: m.PaymentsPage,
-  }))
-);
-const BatchImportPage = lazy(() =>
-  import('./features/batch-import/pages/BatchImportPage').then(m => ({
-    default: m.default,
-  }))
-);
-const UsersPage = lazy(() =>
-  import('./features/users/pages/UsersPage').then(m => ({
-    default: m.UsersPage,
-  }))
-);
-const ReportsPage = lazy(() =>
-  import('./features/reports/pages/ReportsPage').then(m => ({
-    default: m.default,
-  }))
-);
-const PaymentsReportPage = lazy(() =>
-  import('./features/reports/pages/PaymentsReportPage').then(m => ({
-    default: m.default,
-  }))
-);
-const InstallmentItemsReportPage = lazy(() =>
-  import('./features/reports/pages/InstallmentItemsReportPage').then(m => ({
-    default: m.default,
-  }))
-);
-const PendingAccountsReportPage = lazy(() =>
-  import('./features/reports/pages/PendingAccountsReportPage').then(m => ({
-    default: m.default,
-  }))
-);
-const AccountRankingReportPage = lazy(() =>
-  import('./features/reports/pages/AccountRankingReportPage').then(m => ({
-    default: m.default,
-  }))
-);
-const OrganizationSettingsPage = lazy(() =>
-  import('./features/organization/pages/OrganizationSettingsPage').then(m => ({
-    default: m.OrganizationSettingsPage,
-  }))
-);
+function getTopLevelBoundaryKey(pathname: string): string {
+  if (
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname === '/select-organization'
+  ) {
+    return pathname;
+  }
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    return 'admin';
+  }
+  return 'app';
+}
 
 function PrivateRoute({ children }: Readonly<{ children: React.ReactNode }>) {
   const location = useLocation();
@@ -196,20 +110,18 @@ function AdminRoute({ children }: Readonly<{ children: React.ReactNode }>) {
 }
 
 function App() {
+  const location = useLocation();
+  const topLevelBoundaryKey = getTopLevelBoundaryKey(location.pathname);
+
   useAuthBootstrap();
-
-  // Hook global para manter servidor ativo (ping a cada 5 minutos)
   useServerKeepAlive();
-
-  // CRÍTICO: Hook para detectar troca de organização e limpar todos os caches
-  // Previne vazamento de dados entre organizações
   useOrganizationChangeHandler();
 
   return (
     <ErrorBoundary>
       <GlobalNotification />
       <ServerWakeupDialog />
-      <Suspense fallback={<LoadingOverlay open />}>
+      <Suspense key={topLevelBoundaryKey} fallback={<LoadingOverlay open />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />

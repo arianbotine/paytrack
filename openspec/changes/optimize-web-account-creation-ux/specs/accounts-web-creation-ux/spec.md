@@ -1,0 +1,102 @@
+# Accounts Web Creation UX Specification
+
+## Purpose
+
+Define os requisitos de experiência do usuário, agilidade operacional, clareza de campos obrigatórios versus opcionais, sugestões facilitadoras e prevenção de erros no formulário web de criação e edição de Contas a Pagar e Contas a Receber.
+
+## ADDED Requirements
+
+### Requirement: Hierarquia em três zonas com obrigatórios sinalizados e navegação linear
+O formulário web de criação de Contas a Pagar e Contas a Receber SHALL organizar seus campos em três zonas distintas — **Dados Obrigatórios**, **Classificação (Opcional)** e **Detalhes Complementares (Opcional)** — sinalizando explicitamente os campos obrigatórios (`Fornecedor`/`Cliente`, `Valor` e `Data de Vencimento`) e mantendo ordem linear de navegação por teclado entre eles.
+
+#### Scenario: Abertura do formulário de criação com foco automático e obrigatórios claros
+- **WHEN** o usuário abre o diálogo de criação de Conta a Pagar ou Conta a Receber
+- **THEN** o foco inicial é posicionado automaticamente no campo `Fornecedor *` (ou `Cliente *`), os três campos obrigatórios exibem marcação visual clara de obrigatoriedade na zona superior, e avançar com `Tab` percorre diretamente `Fornecedor/Cliente *` → `Valor *` → `Data de Vencimento *` sem desviar por botões auxiliares ou campos opcionais
+
+#### Scenario: Classificação frequente visível e detalhes complementares recolhidos por padrão
+- **WHEN** o usuário abre o diálogo de criação de uma nova conta vazia
+- **THEN** `Categoria` e `Tags` aparecem visíveis em uma seção secundária rotulada `"Classificação (Opcional)"`, enquanto `Observações` inicia recolhida (`"+ Adicionar observação"`) e a opção de baixa imediata aparece recolhida como toggle explícito
+
+#### Scenario: Observações abertas automaticamente quando já há conteúdo
+- **WHEN** o usuário abre o formulário em modo de edição ou duplicação de uma conta que já possui observações preenchidas
+- **THEN** o campo `Observações` inicia expandido exibindo o texto existente
+
+### Requirement: Parcelamento rápido com prévia compacta e integridade de modo de valor
+O formulário web SHALL oferecer seleção rápida de parcelamento (`À vista`, `2x`, `3x`, `6x`, `12x` e quantidade customizada) com resumo financeiro em uma linha, cronograma completo expansível sob demanda e redefinição segura do modo de entrada de valor ao retornar para pagamento à vista.
+
+#### Scenario: Seleção rápida de parcelas e prévia compacta
+- **WHEN** o usuário seleciona um parcelamento maior que `1x` (por exemplo `3x`) e informa um valor positivo e data de vencimento
+- **THEN** o formulário exibe um resumo compacto com dígitos tabulares (quantidade de parcelas, valor por parcela e intervalo de datas) e um controle expansível para visualizar o cronograma detalhado de datas sem sobrecarregar a rolagem vertical nem simular clicabilidade nos itens somente leitura
+
+#### Scenario: Retorno para à vista após usar modo de valor por parcela
+- **WHEN** o usuário ativa parcelamento, alterna a entrada para `"Valor por Parcela"` e em seguida retorna para `"À vista"` (`1x`)
+- **THEN** o campo de valor retorna automaticamente ao modo `"Valor"` (total) e sincroniza o valor total sem travar o formulário
+
+### Requirement: Entrada de valor estilo ATM com integridade ao limpar e suporte a colagem
+O campo monetário web SHALL preservar a digitação contínua estilo ATM (centavos da direita para a esquerda), exibir `placeholder="0,00"` com dígitos tabulares, limpar efetivamente o valor do formulário quando esvaziado e interpretar valores colados com separador decimal explícito.
+
+#### Scenario: Limpeza do campo de valor remove valor anterior
+- **WHEN** o usuário preenche um valor em `Valor *`, depois apaga todo o conteúdo do campo e tenta enviar o formulário
+- **THEN** o estado do formulário reflete ausência de valor e exibe erro de validação impedindo o envio silencioso do valor anterior
+
+#### Scenario: Digitação ATM preservada e colagem decimal suportada
+- **WHEN** o usuário digita dígitos sequenciais em `Valor *` (ex.: `15000`)
+- **THEN** o campo formata continuamente como `150,00`
+- **WHEN** o usuário cola um valor com separador decimal explícito (ex.: `1.500,50` ou `1500.50`)
+- **THEN** o campo interpreta corretamente o valor `1500.50` e exibe `1.500,50`
+
+### Requirement: Sugestões facilitadoras de histórico não intrusivas
+Ao criar uma nova conta, o formulário web SHALL manter o auto-preenchimento da última categoria utilizada pelo Fornecedor/Cliente com indicação textual acessível e apresentar sugestões clicáveis e opcionais de último valor e últimas tags sem forçar o usuário a usá-las.
+
+#### Scenario: Feedback claro de categoria sugerida automaticamente
+- **WHEN** o usuário seleciona um Fornecedor ou Cliente com histórico anterior e a última categoria é preenchida automaticamente
+- **THEN** uma legenda discreta próxima ao campo informa `"Sugerida da última conta"` (anunciada via `aria-live="polite"`) e o usuário pode alterá-la ou limpá-la livremente
+
+#### Scenario: Sugestões clicáveis com prévia para valor e tags
+- **WHEN** existe uma conta anterior para a combinação de Fornecedor/Cliente e Categoria selecionada com valor ou tags preenchidos
+- **THEN** o formulário exibe chips facilitadores discretos mostrando a prévia do que será aplicado (ex.: `"Usar último: R$ 482,10"` e `"Usar últimas tags: Fixo, Luz"`); clicar aplica o valor/tags em um clique, e ignorar não bloqueia nem atrapalha o preenchimento manual
+
+#### Scenario: Duplicação preserva a categoria da conta de origem
+- **WHEN** o usuário abre o formulário via ação `"Duplicar"` de uma conta existente
+- **THEN** a categoria da conta duplicada é preservada sem ser limpa nem sobrescrita pela consulta automática da última conta
+
+### Requirement: Visibilidade multi-tenant, resumo financeiro pré-envio e lançamento em sequência
+O formulário web SHALL identificar a organização ativa no cabeçalho, apresentar um resumo financeiro em uma linha antes da confirmação, suportar envio por atalho de teclado (`Ctrl/Cmd+Enter`) e oferecer a ação `"Criar e nova"` para lançamentos consecutivos.
+
+#### Scenario: Identificação da organização ativa e resumo pré-envio
+- **WHEN** o usuário está criando uma conta a pagar ou a receber
+- **THEN** o cabeçalho do modal exibe o nome da organização ativa e uma faixa de resumo acima das ações finais apresenta em dígitos tabulares o valor total, condição de parcelamento, vencimento inicial e status esperado após criação
+
+#### Scenario: Lançamento consecutivo com "Criar e nova"
+- **WHEN** o usuário preenche uma nova conta e aciona `"Criar e nova"`
+- **THEN** a conta é salva normalmente com notificação de sucesso, o modal permanece aberto com todos os campos limpos para um novo lançamento e o foco retorna automaticamente para `Fornecedor *` (ou `Cliente *`)
+
+#### Scenario: Envio rápido pelo teclado
+- **WHEN** o usuário pressiona `Ctrl+Enter` (Windows/Linux) ou `Cmd+Enter` (macOS) com o formulário válido
+- **THEN** o formulário executa o envio principal de criação/edição da conta
+
+### Requirement: Baixa inline sempre visível, rápida e sem bloqueio silencioso
+A opção de registrar pagamento ou recebimento no momento da criação SHALL permanecer sempre visível no modo de criação, utilizar entrada de data simples (`type="date"`), oferecer atalhos rápidos de forma de pagamento/recebimento e seleção em lote de parcelas, e nunca desabilitar silenciosamente o botão de criação sem feedback claro.
+
+#### Scenario: Toggle sempre visível mesmo antes de informar o valor
+- **WHEN** o usuário abre o diálogo de criação antes de digitar um valor
+- **THEN** o controle `"Já foi pago agora?"` (ou `"Já foi recebido agora?"`) já está visível; se ativado sem valor preenchido, orienta inline a informar o valor acima para calcular as parcelas da baixa
+
+#### Scenario: Preenchimento rápido de baixa inline com data simples e chips de método
+- **WHEN** o usuário ativa a baixa inline em uma conta com valor preenchido
+- **THEN** a 1ª parcela (ou parcela única) é selecionada automaticamente, contas parceladas oferecem a ação `"Selecionar todas"`, o campo de data usa `type="date"` pré-preenchido com a data de hoje e os métodos mais frequentes (`PIX`, `Boleto`, `Transferência`) aparecem como chips de 1 clique ao lado do seletor para demais métodos
+
+#### Scenario: Erros de validação exibidos no campo correto e regra de baixa integral visível
+- **WHEN** o usuário ativa a baixa inline e tenta enviar sem método ou com data inválida
+- **THEN** cada mensagem de erro é exibida junto ao seu próprio campo (`paymentDate` ou `paymentMethod`), e a nota informando que a baixa na criação aceita apenas parcelas integrais fica visível na seção expandida
+
+### Requirement: Proteção de rascunho consistente e acessibilidade WCAG 2.1 AA
+O formulário web SHALL rastrear alterações programáticas no estado de rascunho (`isDirty`) e cumprir contraste, rotulagem e alvos de toque WCAG 2.1 AA em todos os controles interativos.
+
+#### Scenario: Confirmação de descarte ao alterar apenas valor ou parcelas
+- **WHEN** o usuário altera apenas o valor monetário ou a quantidade de parcelas e tenta fechar o diálogo
+- **THEN** o formulário reconhece alterações não salvas e exibe o diálogo de confirmação de descarte
+
+#### Scenario: Rotulagem acessível e contraste em chips de tags
+- **WHEN** o usuário navega com teclado ou leitor de tela e visualiza chips de tags coloridas
+- **THEN** todos os botões de ícone possuem `aria-label` descritivo, todos os `<Select>` possuem `labelId` vinculado ao `<InputLabel>`, os chips de tags calculam cor de texto com contraste mínimo `4.5:1` sobre a cor de fundo da tag e os alvos interativos atendem ao tamanho mínimo acessível
