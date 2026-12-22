@@ -7,8 +7,6 @@ import {
   type DuplicateAccountData,
   type EditableAccountData,
 } from '../../../shared/components/AccountFormDialog';
-import { advanceDateByOneMonth } from '../../../shared/utils/dateShift';
-import { getTodayLocalInput } from '../../../shared/utils/dateUtils';
 import {
   useLatestPayableAccount,
   useLatestPayableByCategory,
@@ -58,13 +56,8 @@ export const PayableFormDialog: React.FC<PayableFormDialogProps> = ({
 
   const initialDuplicateData = useMemo<DuplicateAccountData | null>(() => {
     if (!duplicateFrom) return null;
-    const baseDueDate =
-      duplicateFrom.installments?.[0]?.dueDate ??
-      duplicateFrom.nextUnpaidDueDate ??
-      getTodayLocalInput();
     return {
       amount: duplicateFrom.amount,
-      firstDueDate: advanceDateByOneMonth(baseDueDate),
       counterpartyId: duplicateFrom.vendor.id,
       categoryId: duplicateFrom.category?.id,
       tagIds: duplicateFrom.tags.map(t => t.tag.id),

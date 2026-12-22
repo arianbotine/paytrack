@@ -34,7 +34,10 @@ import {
   Collapse,
 } from '@mui/material';
 import { createFilterOptions } from '@mui/material/Autocomplete';
+import { alpha } from '@mui/material/styles';
 import CalendarToday from '@mui/icons-material/CalendarToday';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import SwapHoriz from '@mui/icons-material/SwapHoriz';
 import AddIcon from '@mui/icons-material/Add';
 import CheckIcon from '@mui/icons-material/Check';
@@ -140,7 +143,7 @@ interface LatestCategoryAccountQueryResult {
 
 export interface DuplicateAccountData {
   amount: number;
-  firstDueDate: string;
+  firstDueDate?: string;
   counterpartyId: string;
   categoryId?: string | null;
   tagIds: string[];
@@ -544,6 +547,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
 
   const counterpartyInputRef = useRef<HTMLInputElement | null>(null);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const firstDueDateInputRef = useRef<HTMLInputElement | null>(null);
   const keepOpenSubmitRef = useRef(false);
   const previousResetSignalRef = useRef(resetSignal);
   const protectedDuplicateCounterpartyRef = useRef<string | null>(null);
@@ -571,6 +575,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
   >(null);
   const [categoryManuallyChanged, setCategoryManuallyChanged] = useState(false);
   const [categoryAutoApplied, setCategoryAutoApplied] = useState(false);
+  const [isDuplicating, setIsDuplicating] = useState(false);
+  const [dueDateAdjusted, setDueDateAdjusted] = useState(false);
 
   const schema = useMemo(
     () =>
@@ -646,6 +652,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     setCopiedAmountSourceKey(null);
     setCategoryManuallyChanged(false);
     setCategoryAutoApplied(false);
+    setIsDuplicating(false);
+    setDueDateAdjusted(false);
     protectedDuplicateCounterpartyRef.current = null;
     window.setTimeout(() => {
       counterpartyInputRef.current?.focus();
@@ -659,12 +667,15 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     }
 
     if (!isEditing) {
+      const targetInput = initialDuplicateData
+        ? firstDueDateInputRef
+        : counterpartyInputRef;
       const timeoutId = window.setTimeout(() => {
-        counterpartyInputRef.current?.focus();
+        targetInput.current?.focus();
       }, 60);
       return () => window.clearTimeout(timeoutId);
     }
-  }, [open, isEditing]);
+  }, [open, isEditing, initialDuplicateData]);
 
   useEffect(() => {
     if (resetSignal !== previousResetSignalRef.current) {
@@ -896,6 +907,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
       setNotesExpanded(Boolean(account.notes?.trim()));
       setCategoryManuallyChanged(Boolean(account.categoryId));
       setCategoryAutoApplied(false);
+      setIsDuplicating(false);
+      setDueDateAdjusted(false);
       protectedDuplicateCounterpartyRef.current = null;
 
       reset({
@@ -925,6 +938,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
       setNotesExpanded(Boolean(initialDuplicateData.notes?.trim()));
       setCategoryManuallyChanged(Boolean(initialDuplicateData.categoryId));
       setCategoryAutoApplied(false);
+      setIsDuplicating(true);
+      setDueDateAdjusted(false);
       protectedDuplicateCounterpartyRef.current =
         initialDuplicateData.counterpartyId;
 
@@ -945,6 +960,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
       setNotesExpanded(false);
       setCategoryManuallyChanged(false);
       setCategoryAutoApplied(false);
+      setIsDuplicating(false);
+      setDueDateAdjusted(false);
       protectedDuplicateCounterpartyRef.current = null;
       reset(getDefaultAccountValues());
       setUserInputValue(null);
@@ -962,6 +979,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     setPaymentEnabled(false);
     setUserInputValue(null);
     setUserInputMode('total');
+    setIsDuplicating(false);
+    setDueDateAdjusted(false);
     protectedDuplicateCounterpartyRef.current = null;
     onClose();
   };
@@ -1055,6 +1074,19 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     latestTagIds.length > 0;
 
   const categoryLabelId = `account-form-category-label-${mode}`;
+  const showDuplicateDateNotice =
+    !isEditing && isDuplicating && !errors.firstDueDate;
+  const isDuplicateDatePendingReview =
+    showDuplicateDateNotice && !dueDateAdjusted;
+  const isDarkMode = theme.palette.mode === 'dark';
+  const duplicateReviewColor = isDarkMode ? '#fcd34d' : '#92400e';
+  const duplicateReviewBorder = isDarkMode
+    ? alpha(theme.palette.warning.light, 0.45)
+    : alpha(theme.palette.warning.dark, 0.42);
+  const duplicateReviewBg = isDarkMode
+    ? alpha(theme.palette.warning.main, 0.12)
+    : alpha(theme.palette.warning.main, 0.08);
+  const duplicateAdjustedColor = isDarkMode ? '#34d399' : '#047857';
 
   return (
     <AnimatePresence>
@@ -1125,6 +1157,23 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                 >
                   {isEditing ? copy.editTitle : copy.createTitle}
                 </Typography>
+                {!isEditing && isDuplicating && (
+                  <Chip
+                    icon={<ContentCopyIcon sx={{ fontSize: 14 }} />}
+                    label="Duplicação"
+                    size="small"
+                    variant="outlined"
+                    sx={{
+                      borderColor: duplicateReviewBorder,
+                      backgroundColor: duplicateReviewBg,
+                      color: duplicateReviewColor,
+                      fontWeight: 600,
+                      '& .MuiChip-icon': {
+                        color: duplicateReviewColor,
+                      },
+                    }}
+                  />
+                )}
                 {activeOrganizationName && (
                   <Chip
                     icon={<BusinessIcon sx={{ fontSize: 16 }} />}
@@ -1205,7 +1254,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                           renderInput={params => (
                             <TextField
                               {...params}
-                              autoFocus={!isEditing}
+                              autoFocus={!isEditing && !initialDuplicateData}
                               inputRef={node => {
                                 field.ref(node);
                                 counterpartyInputRef.current = node;
@@ -1558,7 +1607,16 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                           <TextField
                             {...field}
                             size="small"
-                            inputRef={field.ref}
+                            inputRef={node => {
+                              field.ref(node);
+                              firstDueDateInputRef.current = node;
+                            }}
+                            onChange={event => {
+                              field.onChange(event);
+                              if (isDuplicating) {
+                                setDueDateAdjusted(true);
+                              }
+                            }}
                             label={
                               isInstallment
                                 ? 'Vencimento da 1ª Parcela'
@@ -1570,9 +1628,114 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                             error={!!errors.firstDueDate}
                             helperText={errors.firstDueDate?.message}
                             disabled={isEditing}
+                            sx={
+                              isDuplicateDatePendingReview
+                                ? {
+                                    '& .MuiOutlinedInput-root': {
+                                      backgroundColor: duplicateReviewBg,
+                                      '& .MuiOutlinedInput-notchedOutline': {
+                                        borderColor: duplicateReviewBorder,
+                                      },
+                                      '&:hover .MuiOutlinedInput-notchedOutline':
+                                        {
+                                          borderColor:
+                                            theme.palette.warning.main,
+                                        },
+                                      '&.Mui-focused .MuiOutlinedInput-notchedOutline':
+                                        {
+                                          borderColor:
+                                            theme.palette.warning.dark,
+                                        },
+                                    },
+                                    '& .MuiInputLabel-root': {
+                                      color: duplicateReviewColor,
+                                      '&.Mui-focused': {
+                                        color: duplicateReviewColor,
+                                      },
+                                    },
+                                  }
+                                : undefined
+                            }
                           />
                         )}
                       />
+
+                      <AnimatePresence mode="wait">
+                        {showDuplicateDateNotice && (
+                          <Box
+                            component={motion.div}
+                            key={dueDateAdjusted ? 'adjusted' : 'pending'}
+                            initial={{ opacity: 0, y: -3 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -2 }}
+                            transition={{
+                              duration: 0.18,
+                              ease: [0.16, 1, 0.3, 1],
+                            }}
+                            role="status"
+                            aria-live="polite"
+                            sx={
+                              dueDateAdjusted
+                                ? {
+                                    mt: 0.75,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 0.5,
+                                    color: duplicateAdjustedColor,
+                                  }
+                                : {
+                                    mt: 0.75,
+                                    px: 1.25,
+                                    py: 0.75,
+                                    borderRadius: 2,
+                                    border: 1,
+                                    borderColor: duplicateReviewBorder,
+                                    backgroundColor: duplicateReviewBg,
+                                    color: duplicateReviewColor,
+                                    display: 'flex',
+                                    alignItems: 'flex-start',
+                                    gap: 0.75,
+                                  }
+                            }
+                          >
+                            {dueDateAdjusted ? (
+                              <>
+                                <CheckIcon
+                                  sx={{ fontSize: 15, flexShrink: 0 }}
+                                />
+                                <Typography
+                                  variant="caption"
+                                  fontWeight={500}
+                                  sx={{ color: 'inherit', lineHeight: 1.35 }}
+                                >
+                                  Vencimento ajustado
+                                </Typography>
+                              </>
+                            ) : (
+                              <>
+                                <EventRepeatIcon
+                                  sx={{
+                                    fontSize: 16,
+                                    mt: '1px',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                                <Typography
+                                  variant="caption"
+                                  sx={{
+                                    color: 'inherit',
+                                    lineHeight: 1.4,
+                                    fontWeight: 500,
+                                  }}
+                                >
+                                  Data definida para hoje — ajuste o vencimento
+                                  se necessário.
+                                </Typography>
+                              </>
+                            )}
+                          </Box>
+                        )}
+                      </AnimatePresence>
                     </Grid>
                   </Grid>
 

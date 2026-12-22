@@ -196,7 +196,7 @@ test.describe('Produtividade Diária em Contas (Mocked)', () => {
     ]);
   });
 
-  test('duplicar conta pré-preenche criação com vencimento +1 mês e cadastro rápido cria e seleciona fornecedor', async ({
+  test('duplicar conta pré-preenche vencimento com data atual sinalizando ajuste e cadastro rápido cria e seleciona fornecedor', async ({
     page,
     registerMocks,
   }) => {
@@ -240,9 +240,25 @@ test.describe('Produtividade Diária em Contas (Mocked)', () => {
     await page.getByRole('menuitem', { name: 'Duplicar' }).click();
 
     await expect(page.getByText('Nova Conta a Pagar')).toBeVisible();
-    await expect(page.locator('input[type="date"]').first()).toHaveValue(
-      '2026-02-28'
-    );
+    await expect(page.getByText('Duplicação')).toBeVisible();
+
+    const todayLocal = await page.evaluate(() => {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    });
+    const dueDateInput = page.locator('input[type="date"]').first();
+    await expect(dueDateInput).toHaveValue(todayLocal);
+    await expect(
+      page.getByText(
+        'Data definida para hoje — ajuste o vencimento se necessário.'
+      )
+    ).toBeVisible();
+
+    await dueDateInput.fill('2026-05-20');
+    await expect(page.getByText('Vencimento ajustado')).toBeVisible();
 
     await page
       .getByRole('button', { name: 'Cadastrar novo fornecedor' })
