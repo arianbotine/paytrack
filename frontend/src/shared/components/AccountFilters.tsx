@@ -83,6 +83,7 @@ const DUE_PRESET_OPTIONS: ReadonlyArray<{
   { value: 'today', label: 'Hoje', color: 'primary' },
   { value: 'next7', label: '7 dias', color: 'primary' },
   { value: 'thisMonth', label: 'Este mês', color: 'primary' },
+  { value: 'thisYear', label: 'Este ano', color: 'primary' },
 ];
 
 export type BaseAccountFiltersProps = Omit<

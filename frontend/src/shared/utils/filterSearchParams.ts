@@ -1,7 +1,16 @@
-import { addDays, endOfMonth, format, startOfMonth, subDays } from 'date-fns';
+import {
+  addDays,
+  endOfMonth,
+  endOfYear,
+  format,
+  startOfMonth,
+  startOfYear,
+  subDays,
+} from 'date-fns';
 import type { AccountSortBy, AccountSortOrder } from '../hooks/useAccounts';
 
-export type DueDatePreset = 'overdue' | 'today' | 'next7' | 'thisMonth';
+export type DueDatePreset =
+  'overdue' | 'today' | 'next7' | 'thisMonth' | 'thisYear';
 
 export interface AccountListFilterState {
   status: string[];
@@ -35,6 +44,7 @@ const VALID_DUE_PRESETS = new Set<DueDatePreset>([
   'today',
   'next7',
   'thisMonth',
+  'thisYear',
 ]);
 const VALID_ACCOUNT_SORT_BY = new Set<AccountSortBy>([
   'nextDueDate',
@@ -80,6 +90,11 @@ export function getDueDateRangeForPreset(preset: DueDatePreset | null): {
       return {
         from: format(startOfMonth(today), 'yyyy-MM-dd'),
         to: format(endOfMonth(today), 'yyyy-MM-dd'),
+      };
+    case 'thisYear':
+      return {
+        from: format(startOfYear(today), 'yyyy-MM-dd'),
+        to: format(endOfYear(today), 'yyyy-MM-dd'),
       };
   }
 }

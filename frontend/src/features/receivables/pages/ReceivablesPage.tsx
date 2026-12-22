@@ -726,16 +726,6 @@ export const ReceivablesPage: React.FC = () => {
           }
         />
 
-        <AccountSummaryBar
-          mode="receivable"
-          summary={receivablesSummary}
-          loadedCount={receivables.length}
-          totalCount={totalReceivables}
-          isLoading={isLoading}
-          isRefreshing={isFetching && !isLoading && !isFetchingNextPage}
-          onRefresh={() => void refetch()}
-        />
-
         <ReceivableFilters
           statusFilter={statusFilter}
           onStatusChange={handleStatusChange}
@@ -757,6 +747,16 @@ export const ReceivablesPage: React.FC = () => {
           onClearAll={handleClearAllFilters}
           installmentTagFilters={installmentTagFilters}
           onInstallmentTagsChange={handleInstallmentTagsChange}
+        />
+
+        <AccountSummaryBar
+          mode="receivable"
+          summary={receivablesSummary}
+          loadedCount={receivables.length}
+          totalCount={totalReceivables}
+          isLoading={isLoading}
+          isRefreshing={isFetching && !isLoading && !isFetchingNextPage}
+          onRefresh={() => void refetch()}
         />
 
         {error && (

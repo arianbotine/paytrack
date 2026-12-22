@@ -785,16 +785,6 @@ export const PayablesPage: React.FC = () => {
           }
         />
 
-        <AccountSummaryBar
-          mode="payable"
-          summary={payablesSummary}
-          loadedCount={payables.length}
-          totalCount={totalPayables}
-          isLoading={isLoading}
-          isRefreshing={isFetching && !isLoading && !isFetchingNextPage}
-          onRefresh={() => void refetch()}
-        />
-
         <PayableFilters
           statusFilter={statusFilter}
           onStatusChange={handleStatusChange}
@@ -816,6 +806,16 @@ export const PayablesPage: React.FC = () => {
           onClearAll={handleClearAllFilters}
           installmentTagFilters={installmentTagFilters}
           onInstallmentTagsChange={handleInstallmentTagsChange}
+        />
+
+        <AccountSummaryBar
+          mode="payable"
+          summary={payablesSummary}
+          loadedCount={payables.length}
+          totalCount={totalPayables}
+          isLoading={isLoading}
+          isRefreshing={isFetching && !isLoading && !isFetchingNextPage}
+          onRefresh={() => void refetch()}
         />
 
         {error && (
