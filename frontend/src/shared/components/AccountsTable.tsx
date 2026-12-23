@@ -60,6 +60,8 @@ import { formatCurrency } from '../utils/currencyUtils';
 import { computeInstallmentProgress } from '../utils/installmentUtils';
 import type { AccountSortBy, AccountSortOrder } from '../hooks/useAccounts';
 import type { BatchSelectableItem } from '../utils/batchSelection';
+import type { CalendarReminderSummary } from '../../features/integrations/services/integrationsService';
+import { InstallmentCalendarBadge } from '../../features/integrations/components/InstallmentCalendarBadge';
 
 export interface TableInstallmentLineItem {
   id: string;
@@ -79,6 +81,7 @@ export interface TableAccountInstallment {
   isOverdue?: boolean;
   lineItems?: TableInstallmentLineItem[];
   lineItemsCount?: number;
+  calendarReminder?: CalendarReminderSummary;
 }
 
 export interface TableAccountRecord<
@@ -769,6 +772,8 @@ export function AccountsTable<
                                   notes: installment.notes,
                                   tags: installment.tags,
                                   lineItemsCount: installment.lineItemsCount,
+                                  calendarReminder:
+                                    installment.calendarReminder,
                                 }}
                                 totalInstallments={installments.length}
                                 onPayment={
@@ -1731,10 +1736,23 @@ export function AccountsTable<
                                               </Box>
                                             </TableCell>
                                             <TableCell>
-                                              <StatusChip
-                                                status={installment.status}
-                                                type={mode}
-                                              />
+                                              <Box
+                                                sx={{
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  gap: 0.75,
+                                                }}
+                                              >
+                                                <StatusChip
+                                                  status={installment.status}
+                                                  type={mode}
+                                                />
+                                                <InstallmentCalendarBadge
+                                                  reminder={
+                                                    installment.calendarReminder
+                                                  }
+                                                />
+                                              </Box>
                                             </TableCell>
                                             <TableCell align="right">
                                               {installmentSettled > 0 ? (

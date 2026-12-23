@@ -31,18 +31,20 @@ export class ReceivablesController {
   @ApiOperation({ summary: 'Listar todas as contas a receber' })
   async findAll(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('sub') userId: string,
     @Query() filters: ReceivableFilterDto
   ) {
-    return this.receivablesService.findAll(organizationId, filters);
+    return this.receivablesService.findAll(organizationId, filters, userId);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Obter conta a receber por ID' })
   async findOne(
     @Param('id') id: string,
-    @CurrentUser('organizationId') organizationId: string
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('sub') userId: string
   ) {
-    return this.receivablesService.findOne(id, organizationId);
+    return this.receivablesService.findOne(id, organizationId, userId);
   }
 
   @Post()
@@ -51,9 +53,10 @@ export class ReceivablesController {
   @ApiOperation({ summary: 'Criar nova conta a receber' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('sub') userId: string,
     @Body() createDto: CreateReceivableDto
   ) {
-    return this.receivablesService.create(organizationId, createDto);
+    return this.receivablesService.create(organizationId, createDto, userId);
   }
 
   @Patch(':id')
@@ -108,12 +111,14 @@ export class ReceivablesController {
   async appendInstallments(
     @Param('receivableId') receivableId: string,
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('sub') userId: string,
     @Body() dto: AppendReceivableInstallmentsDto
   ) {
     return this.receivablesService.appendInstallments(
       receivableId,
       organizationId,
-      dto
+      dto,
+      userId
     );
   }
 

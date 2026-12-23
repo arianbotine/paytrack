@@ -3,6 +3,7 @@ import {
   HttpException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import {
   PaymentsRepository,
@@ -16,6 +17,7 @@ import {
 import { CreatePaymentDto, QuickPaymentDto } from '../dto/payment.dto';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 import { parseDatetime } from '../../../shared/utils/date.utils';
+import { CalendarReminderSyncService } from '../../integrations/google-calendar';
 
 @Injectable()
 export class CreatePaymentUseCase {
@@ -25,7 +27,9 @@ export class CreatePaymentUseCase {
     private readonly paymentsRepository: PaymentsRepository,
     private readonly transactionManager: TransactionManager,
     private readonly balanceManager: InstallmentBalanceManager,
-    private readonly allocationsValidator: PaymentAllocationsValidator
+    private readonly allocationsValidator: PaymentAllocationsValidator,
+    @Optional()
+    private readonly calendarReminderSync?: CalendarReminderSyncService
   ) {}
 
   async execute(organizationId: string, dto: CreatePaymentDto) {
@@ -36,9 +40,41 @@ export class CreatePaymentUseCase {
         dto.amount
       );
 
-      return await this.transactionManager.run(tx =>
+      const payment = await this.transactionManager.run(tx =>
         this.persistPaymentAndUpdateBalances(tx, organizationId, dto, 'summary')
       );
+
+      if (this.calendarReminderSync) {
+        const payableIds = dto.allocations
+          .map(a => a.payableInstallmentId)
+          .filter((id): id is string => Boolean(id));
+        const receivableIds = dto.allocations
+          .map(a => a.receivableInstallmentId)
+          .filter((id): id is string => Boolean(id));
+
+        await Promise.all([
+          payableIds.length > 0
+            ? this.calendarReminderSync
+                .syncPayableInstallments(organizationId, payableIds)
+                .catch(error =>
+                  this.logger.warn(
+                    `Falha ao sincronizar lembretes após pagamento (payables): ${(error as Error).message}`
+                  )
+                )
+            : Promise.resolve(),
+          receivableIds.length > 0
+            ? this.calendarReminderSync
+                .syncReceivableInstallments(organizationId, receivableIds)
+                .catch(error =>
+                  this.logger.warn(
+                    `Falha ao sincronizar lembretes após recebimento (receivables): ${(error as Error).message}`
+                  )
+                )
+            : Promise.resolve(),
+        ]);
+      }
+
+      return payment;
     } catch (error) {
       this.logger.error(
         `Erro ao criar pagamento: ${(error as Error).message}`,

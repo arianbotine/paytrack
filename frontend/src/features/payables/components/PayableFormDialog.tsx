@@ -11,6 +11,7 @@ import {
   useLatestPayableAccount,
   useLatestPayableByCategory,
 } from '../hooks/usePayables';
+import type { CalendarReminderSubmissionError } from '../../integrations/components/CalendarReminderSection';
 
 interface PayableFormDialogProps {
   open: boolean;
@@ -22,6 +23,8 @@ interface PayableFormDialogProps {
   tags: Tag[];
   isSubmitting: boolean;
   resetSignal?: number;
+  calendarReminderError?: CalendarReminderSubmissionError | null;
+  onClearCalendarReminderError?: () => void;
   onSubmit: (data: PayableFormData, options?: AccountFormSubmitOptions) => void;
   onClose: () => void;
 }
@@ -36,6 +39,8 @@ export const PayableFormDialog: React.FC<PayableFormDialogProps> = ({
   tags,
   isSubmitting,
   resetSignal = 0,
+  calendarReminderError = null,
+  onClearCalendarReminderError,
   onSubmit,
   onClose,
 }) => {
@@ -106,6 +111,8 @@ export const PayableFormDialog: React.FC<PayableFormDialogProps> = ({
       tags={tags}
       isSubmitting={isSubmitting}
       resetSignal={resetSignal}
+      calendarReminderError={calendarReminderError}
+      onClearCalendarReminderError={onClearCalendarReminderError}
       useLatestAccount={useLatestPayableAccount}
       useLatestByCategory={useLatestPayableByCategory}
       onSubmit={handleSubmit}

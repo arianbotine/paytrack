@@ -52,6 +52,29 @@ enum AuthProvider {
   GOOGLE
 }
 
+enum GoogleCalendarConnectionStatus {
+  ACTIVE
+  REAUTH_REQUIRED
+}
+
+enum CalendarReminderMethod {
+  POPUP
+  EMAIL
+  BOTH
+}
+
+enum CalendarSyncStatus {
+  PENDING
+  SYNCED
+  FAILED
+  REAUTH_REQUIRED
+}
+
+enum CalendarAccountType {
+  PAYABLE
+  RECEIVABLE
+}
+
 // ==================== MODELS ====================
 
 model Organization {
@@ -83,6 +106,7 @@ model Organization {
   payments              Payment[]
   auditLogs             AuditLog[]
   inviteCodes           OrganizationInviteCode[]
+  calendarReminderEvents CalendarReminderEvent[]
 
   @@map("organizations")
 }
@@ -107,6 +131,8 @@ model User {
   auditLogs          AuditLog[]
   createdInviteCodes OrganizationInviteCode[] @relation("InviteCodeCreatedBy")
   usedInviteCodes    OrganizationInviteCode[] @relation("InviteCodeUsedBy")
+  googleCalendarConnection UserGoogleCalendarConnection?
+  calendarReminderEvents   CalendarReminderEvent[]
 
   @@index([lastOrganizationId])
   @@map("users")
@@ -331,6 +357,7 @@ model PayableInstallment {
   allocations  PaymentAllocation[]
   tags         PayableInstallmentTag[]
   lineItems    PayableInstallmentItem[]
+  calendarReminderEvents CalendarReminderEvent[]
 
   @@index([payableId, installmentNumber])
   @@index([organizationId, status, dueDate])
@@ -389,6 +416,7 @@ model ReceivableInstallment {
   organization Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   allocations  PaymentAllocation[]
   tags         ReceivableInstallmentTag[]
+  calendarReminderEvents CalendarReminderEvent[]
 
   @@index([receivableId, installmentNumber])
   @@index([organizationId, status, dueDate])
@@ -547,4 +575,57 @@ model AuditLog {
   @@index([organizationId, entity, entityId])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+model UserGoogleCalendarConnection {
+  id                    String                         @id @default(uuid())
+  userId                String                         @unique @map("user_id")
+  googleEmail           String?                        @map("google_email")
+  encryptedAccessToken  String                         @map("encrypted_access_token")
+  encryptedRefreshToken String                         @map("encrypted_refresh_token")
+  tokenExpiresAt        DateTime?                      @map("token_expires_at")
+  calendarId            String                         @map("calendar_id")
+  timeZone              String                         @default("America/Sao_Paulo") @map("time_zone")
+  defaultReminderHour   String                         @default("09:00") @map("default_reminder_hour") @db.VarChar(5)
+  defaultOffsetsMinutes Int[]                          @default([1440]) @map("default_offsets_minutes")
+  defaultMethod         CalendarReminderMethod         @default(POPUP) @map("default_method")
+  autoEnableOnCreate    Boolean                        @default(false) @map("auto_enable_on_create")
+  status                GoogleCalendarConnectionStatus @default(ACTIVE)
+  lastError             String?                        @map("last_error")
+  createdAt             DateTime                       @default(now()) @map("created_at")
+  updatedAt             DateTime                       @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_google_calendar_connections")
+}
+
+model CalendarReminderEvent {
+  id                      String                 @id @default(uuid())
+  organizationId          String                 @map("organization_id")
+  userId                  String                 @map("user_id")
+  accountType             CalendarAccountType    @map("account_type")
+  payableInstallmentId    String?                @map("payable_installment_id")
+  receivableInstallmentId String?                @map("receivable_installment_id")
+  googleEventId           String?                @map("google_event_id")
+  reminderHour            String                 @default("09:00") @map("reminder_hour") @db.VarChar(5)
+  offsetsMinutes          Int[]                  @map("offsets_minutes")
+  method                  CalendarReminderMethod @default(POPUP)
+  syncStatus              CalendarSyncStatus     @default(PENDING) @map("sync_status")
+  lastError               String?                @map("last_error")
+  lastSyncedAt            DateTime?              @map("last_synced_at")
+  createdAt               DateTime               @default(now()) @map("created_at")
+  updatedAt               DateTime               @updatedAt @map("updated_at")
+
+  organization          Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payableInstallment    PayableInstallment?    @relation(fields: [payableInstallmentId], references: [id], onDelete: Cascade)
+  receivableInstallment ReceivableInstallment? @relation(fields: [receivableInstallmentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, payableInstallmentId])
+  @@unique([userId, receivableInstallmentId])
+  @@index([organizationId, userId, syncStatus])
+  @@index([payableInstallmentId])
+  @@index([receivableInstallmentId])
+  @@map("calendar_reminder_events")
 }

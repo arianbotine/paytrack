@@ -212,6 +212,8 @@ export const ReceivablesPage: React.FC = () => {
 
   const {
     submitReceivable,
+    calendarReminderError,
+    clearCalendarReminderError,
     deleteMutation,
     deleteInstallmentMutation,
     appendInstallmentsMutation,
@@ -506,6 +508,8 @@ export const ReceivablesPage: React.FC = () => {
           tags={tags}
           isSubmitting={isSubmitting}
           resetSignal={formResetSignal}
+          calendarReminderError={calendarReminderError}
+          onClearCalendarReminderError={clearCalendarReminderError}
           onSubmit={handleSubmit}
           onClose={handleCloseDialog}
         />

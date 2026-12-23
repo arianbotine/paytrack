@@ -17,3 +17,5 @@ export * from './receivables.repository';
 export * from './receivable-installments.repository';
 export * from './payments.repository';
 export * from './payment-allocations.repository';
+export * from './google-calendar-connections.repository';
+export * from './calendar-reminder-events.repository';

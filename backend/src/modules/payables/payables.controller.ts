@@ -33,18 +33,20 @@ export class PayablesController {
   @ApiOperation({ summary: 'Listar todas as contas a pagar' })
   async findAll(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('sub') userId: string,
     @Query() filters: PayableFilterDto
   ) {
-    return this.payablesService.findAll(organizationId, filters);
+    return this.payablesService.findAll(organizationId, filters, userId);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Obter conta a pagar por ID' })
   async findOne(
     @Param('id') id: string,
-    @CurrentUser('organizationId') organizationId: string
+    @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('sub') userId: string
   ) {
-    return this.payablesService.findOne(id, organizationId);
+    return this.payablesService.findOne(id, organizationId, userId);
   }
 
   @Post()
@@ -53,9 +55,10 @@ export class PayablesController {
   @ApiOperation({ summary: 'Criar nova conta a pagar' })
   async create(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('sub') userId: string,
     @Body() createDto: CreatePayableDto
   ) {
-    return this.payablesService.create(organizationId, createDto);
+    return this.payablesService.create(organizationId, createDto, userId);
   }
 
   @Patch(':id')
@@ -110,12 +113,14 @@ export class PayablesController {
   async appendInstallments(
     @Param('payableId') payableId: string,
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('sub') userId: string,
     @Body() dto: AppendPayableInstallmentsDto
   ) {
     return this.payablesService.appendInstallments(
       payableId,
       organizationId,
-      dto
+      dto,
+      userId
     );
   }
 

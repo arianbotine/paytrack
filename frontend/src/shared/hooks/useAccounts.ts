@@ -214,16 +214,53 @@ export const useCreateAccount = (
 
   return useMutation({
     mutationFn: (data: unknown) => api.post(config.endpoint, data),
-    onSuccess: () => {
+    onSuccess: response => {
       queryClient.invalidateQueries({ queryKey: keys.all });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      showNotification(config.messages.createSuccess, 'success');
+
+      const reminderSummary = (
+        response as {
+          data?: {
+            calendarReminderSummary?: {
+              requested: number;
+              synced: number;
+              failed: number;
+              reauthRequired: boolean;
+            };
+          };
+        }
+      )?.data?.calendarReminderSummary;
+
+      if (reminderSummary?.reauthRequired) {
+        showNotification(
+          `${config.messages.createSuccess} Reconecte o Google Calendar em Integrações para agendar os lembretes.`,
+          'warning'
+        );
+      } else if (reminderSummary && reminderSummary.failed > 0) {
+        showNotification(
+          `${config.messages.createSuccess} Não foi possível agendar ${reminderSummary.failed} lembrete(s) no Google Calendar; você pode reenviar na parcela.`,
+          'warning'
+        );
+      } else {
+        showNotification(config.messages.createSuccess, 'success');
+      }
       onSuccess?.();
     },
     onError: (error: ApiError) => {
-      const message =
-        error.response?.data?.message || config.messages.createError;
+      const responseData = error.response?.data as
+        | { message?: string; code?: string }
+        | undefined;
+      const code = responseData?.code;
+      if (
+        code === 'GOOGLE_CALENDAR_REAUTH_REQUIRED' ||
+        code === 'GOOGLE_CALENDAR_REMINDER_FAILED'
+      ) {
+        queryClient.invalidateQueries({
+          queryKey: ['integrations', 'google-calendar', 'status'],
+        });
+      }
+      const message = responseData?.message || config.messages.createError;
       showNotification(message, 'error');
     },
   });
@@ -477,6 +514,23 @@ export const useAccountOperations = <T>(
     }
   };
 
+  const rawCreateErrorData = (
+    createMutation.error as ApiError | null
+  )?.response?.data as { code?: string; message?: string } | undefined;
+
+  const calendarReminderError =
+    rawCreateErrorData?.code === 'GOOGLE_CALENDAR_REAUTH_REQUIRED' ||
+    rawCreateErrorData?.code === 'GOOGLE_CALENDAR_REMINDER_FAILED'
+      ? {
+          code: rawCreateErrorData.code as
+            | 'GOOGLE_CALENDAR_REAUTH_REQUIRED'
+            | 'GOOGLE_CALENDAR_REMINDER_FAILED',
+          message:
+            rawCreateErrorData.message ||
+            'Não foi possível criar o lembrete no Google Calendar. A conta não foi criada.',
+        }
+      : null;
+
   return {
     createMutation,
     updateMutation,
@@ -485,6 +539,8 @@ export const useAccountOperations = <T>(
     appendInstallmentsMutation,
     updateInstallmentMutation,
     submitAccount,
+    calendarReminderError,
+    clearCalendarReminderError: createMutation.reset,
     isSubmitting: createMutation.isPending || updateMutation.isPending,
     isDeleting: deleteMutation.isPending,
     isDeletingInstallment: deleteInstallmentMutation.isPending,

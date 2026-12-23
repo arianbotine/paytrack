@@ -17,6 +17,7 @@ import {
   useLatestReceivableAccount,
   useLatestReceivableByCategory,
 } from '../hooks/useReceivables';
+import type { CalendarReminderSubmissionError } from '../../integrations/components/CalendarReminderSection';
 
 interface ReceivableFormDialogProps {
   open: boolean;
@@ -28,6 +29,8 @@ interface ReceivableFormDialogProps {
   tags: Tag[];
   isSubmitting: boolean;
   resetSignal?: number;
+  calendarReminderError?: CalendarReminderSubmissionError | null;
+  onClearCalendarReminderError?: () => void;
   onSubmit: (
     data: ReceivableFormData,
     options?: AccountFormSubmitOptions
@@ -45,6 +48,8 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
   tags,
   isSubmitting,
   resetSignal = 0,
+  calendarReminderError = null,
+  onClearCalendarReminderError,
   onSubmit,
   onClose,
 }) => {
@@ -115,6 +120,8 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
       tags={tags}
       isSubmitting={isSubmitting}
       resetSignal={resetSignal}
+      calendarReminderError={calendarReminderError}
+      onClearCalendarReminderError={onClearCalendarReminderError}
       useLatestAccount={useLatestReceivableAccount}
       useLatestByCategory={useLatestReceivableByCategory}
       onSubmit={handleSubmit}

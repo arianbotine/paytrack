@@ -68,6 +68,13 @@ import { CurrencyField } from './CurrencyField';
 import { QuickCreateCategory } from './QuickCreateCategory';
 import { QuickCreateTag } from './QuickCreateTag';
 import { InlinePaymentForm } from './InlinePaymentForm';
+import {
+  CalendarReminderSection,
+  type CalendarReminderFormState,
+  type CalendarReminderSubmissionError,
+} from '../../features/integrations/components/CalendarReminderSection';
+import { useGoogleCalendarIntegration } from '../../features/integrations/hooks/useGoogleCalendarIntegration';
+import type { CalendarReminderInput } from '../../features/integrations/services/integrationsService';
 
 export interface AccountFormCounterparty {
   id: string;
@@ -124,6 +131,7 @@ export interface AccountFormPayload {
     reference?: string;
     notes?: string;
   };
+  calendarReminder?: CalendarReminderInput;
 }
 
 export interface AccountFormSubmitOptions {
@@ -162,6 +170,8 @@ interface AccountFormDialogProps {
   tags: AccountFormTag[];
   isSubmitting: boolean;
   resetSignal?: number;
+  calendarReminderError?: CalendarReminderSubmissionError | null;
+  onClearCalendarReminderError?: () => void;
   useLatestAccount: (
     counterpartyId: string | undefined,
     enabled: boolean
@@ -529,6 +539,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
   tags,
   isSubmitting,
   resetSignal = 0,
+  calendarReminderError = null,
+  onClearCalendarReminderError,
   useLatestAccount,
   useLatestByCategory,
   onSubmit,
@@ -639,6 +651,53 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
   );
   const currentTagSourceKey = `${counterpartyId ?? ''}:${selectedCategoryId ?? ''}`;
 
+  const { data: googleCalendarStatus } = useGoogleCalendarIntegration(
+    open && !isEditing
+  );
+
+  const defaultCalendarReminderState = useMemo<CalendarReminderFormState>(
+    () => ({
+      enabled: Boolean(
+        googleCalendarStatus?.status === 'ACTIVE' &&
+          googleCalendarStatus.autoEnableOnCreate
+      ),
+      reminderHour: googleCalendarStatus?.defaultReminderHour || '09:00',
+      offsetsMinutes: googleCalendarStatus?.defaultOffsetsMinutes?.length
+        ? googleCalendarStatus.defaultOffsetsMinutes
+        : [1440],
+      method: googleCalendarStatus?.defaultMethod || 'POPUP',
+    }),
+    [googleCalendarStatus]
+  );
+
+  const [calendarReminderState, setCalendarReminderState] =
+    useState<CalendarReminderFormState>(defaultCalendarReminderState);
+  const [calendarReminderDirty, setCalendarReminderDirty] = useState(false);
+
+  useEffect(() => {
+    if (!open || isEditing || calendarReminderDirty) return;
+    setCalendarReminderState(defaultCalendarReminderState);
+  }, [open, isEditing, calendarReminderDirty, defaultCalendarReminderState]);
+
+  const handleCalendarReminderChange = (next: CalendarReminderFormState) => {
+    setCalendarReminderState(next);
+    setCalendarReminderDirty(true);
+    onClearCalendarReminderError?.();
+  };
+
+  const totalInstallmentsForReminder = isInstallment
+    ? Math.max(1, installmentCount || 1)
+    : 1;
+  const settledOnCreateCount = paymentEnabled
+    ? selectedPaymentInstallments.length
+    : 0;
+  const allInstallmentsSettledOnCreate =
+    paymentEnabled && settledOnCreateCount >= totalInstallmentsForReminder;
+  const pendingInstallmentsForReminder = Math.max(
+    0,
+    totalInstallmentsForReminder - settledOnCreateCount
+  );
+
   const resetForNextCreation = useCallback(() => {
     reset(getDefaultAccountValues());
     setIsInstallment(false);
@@ -646,6 +705,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     setScheduleExpanded(false);
     setNotesExpanded(false);
     setPaymentEnabled(false);
+    setCalendarReminderState(defaultCalendarReminderState);
+    setCalendarReminderDirty(false);
     setUserInputValue(null);
     setUserInputMode('total');
     setCopiedTagSourceKey(null);
@@ -658,7 +719,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     window.setTimeout(() => {
       counterpartyInputRef.current?.focus();
     }, 50);
-  }, [reset]);
+  }, [reset, defaultCalendarReminderState]);
 
   useEffect(() => {
     if (!open) {
@@ -894,6 +955,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     setCopiedAmountSourceKey(null);
     setScheduleExpanded(false);
     setPaymentEnabled(false);
+    setCalendarReminderDirty(false);
+    setCalendarReminderState(defaultCalendarReminderState);
 
     if (account) {
       const hasMultipleInstallments = account.totalInstallments > 1;
@@ -977,6 +1040,9 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     setScheduleExpanded(false);
     setNotesExpanded(false);
     setPaymentEnabled(false);
+    setCalendarReminderDirty(false);
+    setCalendarReminderState(defaultCalendarReminderState);
+    onClearCalendarReminderError?.();
     setUserInputValue(null);
     setUserInputMode('total');
     setIsDuplicating(false);
@@ -987,7 +1053,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
 
   const handleClose = () => {
     if (isSubmitting) return;
-    if (isDirty) {
+    if (isDirty || calendarReminderDirty) {
       setDiscardConfirmOpen(true);
       return;
     }
@@ -1015,12 +1081,25 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
           }
         : undefined;
 
+    const normalizedCalendarReminder: CalendarReminderInput | undefined =
+      googleCalendarStatus?.status === 'ACTIVE' &&
+      calendarReminderState.enabled &&
+      !allInstallmentsSettledOnCreate
+        ? {
+            enabled: true,
+            reminderHour: calendarReminderState.reminderHour,
+            offsetsMinutes: calendarReminderState.offsetsMinutes,
+            method: calendarReminderState.method,
+          }
+        : undefined;
+
     onSubmit(
       {
         ...data,
         installmentCount: isInstallment ? data.installmentCount || 1 : 1,
         dueDates,
         payment: normalizedPayment,
+        calendarReminder: normalizedCalendarReminder,
       },
       false,
       { keepOpen }
@@ -1813,6 +1892,19 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                       onToggleExpanded={() =>
                         setScheduleExpanded(prev => !prev)
                       }
+                    />
+                  )}
+
+                  {!isEditing && (
+                    <CalendarReminderSection
+                      statusData={googleCalendarStatus}
+                      value={calendarReminderState}
+                      onChange={handleCalendarReminderChange}
+                      pendingInstallmentsCount={pendingInstallmentsForReminder}
+                      allInstallmentsSettled={allInstallmentsSettledOnCreate}
+                      disabled={isSubmitting}
+                      submissionError={calendarReminderError}
+                      onDismissError={onClearCalendarReminderError}
                     />
                   )}
                 </Stack>

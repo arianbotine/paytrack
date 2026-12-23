@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { getTodayLocalInput } from '../../shared/utils/dateUtils';
 import { createPaymentOnAccountSchema } from '../../shared/schemas/accountSchemas';
+import type {
+  CalendarReminderInput,
+  CalendarReminderSummary,
+} from '../integrations/services/integrationsService';
 
 // ============================================================
 // Types & Interfaces
@@ -35,6 +39,7 @@ export interface ReceivableInstallment {
   dueDate: string;
   status: ReceivableStatus;
   notes?: string;
+  calendarReminder?: CalendarReminderSummary;
   tags?: { tag: Tag }[];
   isOverdue?: boolean;
   receivable?: {
@@ -84,7 +89,9 @@ export const receivableSchema = z.object({
   payment: paymentOnAccountSchema.optional(),
 });
 
-export type ReceivableFormData = z.infer<typeof receivableSchema>;
+export type ReceivableFormData = z.infer<typeof receivableSchema> & {
+  calendarReminder?: CalendarReminderInput;
+};
 
 // ============================================================
 // Status Options for Filters

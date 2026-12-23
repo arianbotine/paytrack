@@ -1,0 +1,111 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  integrationsService,
+  type UpdateGoogleCalendarPreferencesPayload,
+} from '../services/integrationsService';
+import { useUIStore } from '@/lib/stores/uiStore';
+
+export const GOOGLE_CALENDAR_STATUS_KEY = [
+  'integrations',
+  'google-calendar',
+  'status',
+] as const;
+
+export function useGoogleCalendarIntegration(enabled = true) {
+  return useQuery({
+    queryKey: GOOGLE_CALENDAR_STATUS_KEY,
+    queryFn: integrationsService.getGoogleCalendarStatus,
+    enabled,
+    refetchOnWindowFocus: true,
+    staleTime: 30_000,
+  });
+}
+
+export function useUpdateGoogleCalendarPreferences() {
+  const queryClient = useQueryClient();
+  const { showNotification } = useUIStore();
+
+  return useMutation({
+    mutationFn: (payload: UpdateGoogleCalendarPreferencesPayload) =>
+      integrationsService.updateGoogleCalendarPreferences(payload),
+    onSuccess: data => {
+      queryClient.setQueryData(GOOGLE_CALENDAR_STATUS_KEY, data);
+      showNotification(
+        'Preferências do Google Calendar salvas com sucesso.',
+        'success'
+      );
+    },
+    onError: (error: { response?: { data?: { message?: string } } }) => {
+      showNotification(
+        error?.response?.data?.message ||
+          'Não foi possível salvar as preferências do Google Calendar.',
+        'error'
+      );
+    },
+  });
+}
+
+export function useDisconnectGoogleCalendar() {
+  const queryClient = useQueryClient();
+  const { showNotification } = useUIStore();
+
+  return useMutation({
+    mutationFn: (removeFutureEvents: boolean) =>
+      integrationsService.disconnectGoogleCalendar(removeFutureEvents),
+    onSuccess: result => {
+      queryClient.invalidateQueries({ queryKey: GOOGLE_CALENDAR_STATUS_KEY });
+      queryClient.invalidateQueries({ queryKey: ['payables'] });
+      queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      const extra =
+        result.removedEventsCount > 0
+          ? ` (${result.removedEventsCount} evento${result.removedEventsCount > 1 ? 's' : ''} futuro${result.removedEventsCount > 1 ? 's' : ''} removido${result.removedEventsCount > 1 ? 's' : ''})`
+          : '';
+      showNotification(`Google Calendar desconectado${extra}.`, 'success');
+    },
+    onError: (error: { response?: { data?: { message?: string } } }) => {
+      showNotification(
+        error?.response?.data?.message ||
+          'Erro ao desconectar o Google Calendar.',
+        'error'
+      );
+    },
+  });
+}
+
+export function useRetryCalendarReminder() {
+  const queryClient = useQueryClient();
+  const { showNotification } = useUIStore();
+
+  return useMutation({
+    mutationFn: (reminderId: string) =>
+      integrationsService.retryCalendarReminder(reminderId),
+    onSuccess: result => {
+      queryClient.invalidateQueries({ queryKey: ['payables'] });
+      queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      queryClient.invalidateQueries({ queryKey: GOOGLE_CALENDAR_STATUS_KEY });
+      if (result.syncStatus === 'SYNCED') {
+        showNotification(
+          'Lembrete sincronizado com o Google Calendar.',
+          'success'
+        );
+      } else if (result.syncStatus === 'REAUTH_REQUIRED') {
+        showNotification(
+          'Autorização expirada. Reconecte o Google Calendar em Integrações.',
+          'warning'
+        );
+      } else {
+        showNotification(
+          result.lastError ||
+            'Não foi possível reenviar o lembrete para o Google Calendar.',
+          'error'
+        );
+      }
+    },
+    onError: (error: { response?: { data?: { message?: string } } }) => {
+      showNotification(
+        error?.response?.data?.message || 'Erro ao reenviar o lembrete.',
+        'error'
+      );
+    },
+  });
+}

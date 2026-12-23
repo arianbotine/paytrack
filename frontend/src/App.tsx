@@ -27,6 +27,7 @@ import {
   CustomersPage,
   DashboardPage,
   InstallmentItemsReportPage,
+  IntegrationsPage,
   LoginPage,
   OrganizationSettingsPage,
   PayablesPage,
@@ -157,6 +158,7 @@ function App() {
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<DashboardPage />} />
             <Route path="change-password" element={<ChangePasswordPage />} />
+            <Route path="integrations" element={<IntegrationsPage />} />
             <Route
               path="organization-settings"
               element={<OrganizationSettingsPage />}

@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { createPaymentOnAccountSchema } from '../../shared/schemas/accountSchemas';
+import type {
+  CalendarReminderInput,
+  CalendarReminderSummary,
+} from '../integrations/services/integrationsService';
 
 // ============================================================
 // Types & Interfaces
@@ -72,6 +76,7 @@ export interface PayableInstallment {
   dueDate: string;
   status: PayableStatus;
   notes?: string;
+  calendarReminder?: CalendarReminderSummary;
   tags?: Array<{
     tag: {
       id: string;
@@ -131,7 +136,9 @@ export const payableSchema = z.object({
   payment: paymentOnAccountSchema.optional(),
 });
 
-export type PayableFormData = z.infer<typeof payableSchema>;
+export type PayableFormData = z.infer<typeof payableSchema> & {
+  calendarReminder?: CalendarReminderInput;
+};
 
 // ============================================================
 // Status Options for Filters

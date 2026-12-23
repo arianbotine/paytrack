@@ -150,6 +150,12 @@ export const OrganizationSettingsPage = lazyWithRetry(() =>
   }))
 );
 
+export const IntegrationsPage = lazyWithRetry(() =>
+  import('@/features/integrations/pages/IntegrationsPage').then(m => ({
+    default: m.IntegrationsPage,
+  }))
+);
+
 const routeModuleByPath: Record<string, LazyRouteComponent<any>> = {
   '/dashboard': DashboardPage,
   '/payables': PayablesPage,
@@ -167,6 +173,7 @@ const routeModuleByPath: Record<string, LazyRouteComponent<any>> = {
   '/tags': TagsPage,
   '/users': UsersPage,
   '/organization-settings': OrganizationSettingsPage,
+  '/integrations': IntegrationsPage,
   '/change-password': ChangePasswordPage,
   '/admin': AdminDashboardPage,
   '/admin/organizations': AdminOrganizationsPage,

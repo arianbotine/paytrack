@@ -20,6 +20,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type, Transform } from 'class-transformer';
 import { IsDateArrayAscendingConstraint } from '../validators';
 import { PaymentMethod } from '../../infrastructure/database/prisma-client';
+import { CalendarReminderInputDto } from '../../modules/integrations/google-calendar/dto/google-calendar.dto';
 
 function parseCsvArray({ value }: { value: unknown }): unknown {
   if (typeof value === 'string') {
@@ -171,6 +172,16 @@ export class BaseCreateAccountDto {
   @Type(() => CreatePaymentOnAccountDto)
   @IsOptional()
   payment?: CreatePaymentOnAccountDto;
+
+  @ApiPropertyOptional({
+    type: CalendarReminderInputDto,
+    description:
+      'Configuração opcional para agendar lembretes de vencimento no Google Calendar do usuário.',
+  })
+  @ValidateNested()
+  @Type(() => CalendarReminderInputDto)
+  @IsOptional()
+  calendarReminder?: CalendarReminderInputDto;
 }
 
 export enum AccountSortBy {

@@ -6,6 +6,8 @@ import HistoryIcon from '@mui/icons-material/History';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import PaymentIcon from '@mui/icons-material/Payment';
 import { StatusChip } from './StatusChip';
+import { InstallmentCalendarBadge } from '../../features/integrations/components/InstallmentCalendarBadge';
+import type { CalendarReminderSummary } from '../../features/integrations/services/integrationsService';
 import { MobileOverflowActionsMenu } from './MobileOverflowActionsMenu';
 import { formatLocalDate } from '../utils/dateUtils';
 import { formatCurrency } from '../utils/currencyUtils';
@@ -29,6 +31,7 @@ export interface MobileInstallmentData {
   notes?: string;
   tags?: MobileInstallmentTag[];
   lineItemsCount?: number;
+  calendarReminder?: CalendarReminderSummary;
 }
 
 export interface MobileInstallmentCardProps {
@@ -132,11 +135,14 @@ export const MobileInstallmentCard: React.FC<MobileInstallmentCardProps> = ({
         <Typography variant="body2" fontWeight={600} color="text.primary">
           Parcela {installment.installmentNumber}/{totalInstallments}
         </Typography>
-        <StatusChip
-          status={installment.status}
-          type={accountType}
-          isOverdue={Boolean(installment.isOverdue)}
-        />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+          <InstallmentCalendarBadge reminder={installment.calendarReminder} />
+          <StatusChip
+            status={installment.status}
+            type={accountType}
+            isOverdue={Boolean(installment.isOverdue)}
+          />
+        </Box>
       </Box>
 
       <Box

@@ -1,4 +1,20 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadGatewayException,
+  HttpException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import {
+  CalendarReminderEventsRepository,
+  OrganizationsRepository,
+  ReceivablesRepository,
+} from '../../infrastructure/database';
+import { CalendarAccountType } from '../../infrastructure/database/prisma-client';
+import {
+  CalendarReminderSyncService,
+  GOOGLE_CALENDAR_REMINDER_FAILED_CODE,
+} from '../integrations/google-calendar';
 import {
   CreateReceivableDto,
   UpdateReceivableDto,
@@ -26,6 +42,8 @@ import {
  */
 @Injectable()
 export class ReceivablesService {
+  private readonly logger = new Logger(ReceivablesService.name);
+
   constructor(
     private readonly createReceivableUseCase: CreateReceivableUseCase,
     private readonly updateReceivableUseCase: UpdateReceivableUseCase,
@@ -34,19 +52,155 @@ export class ReceivablesService {
     private readonly getReceivablePaymentsUseCase: GetReceivablePaymentsUseCase,
     private readonly deleteReceivableInstallmentUseCase: DeleteReceivableInstallmentUseCase,
     private readonly updateReceivableInstallmentUseCase: UpdateReceivableInstallmentUseCase,
-    private readonly appendReceivableInstallmentsUseCase: AppendReceivableInstallmentsUseCase
+    private readonly appendReceivableInstallmentsUseCase: AppendReceivableInstallmentsUseCase,
+    @Optional()
+    private readonly receivablesRepository?: ReceivablesRepository,
+    @Optional()
+    private readonly organizationsRepository?: OrganizationsRepository,
+    @Optional()
+    private readonly calendarReminderEventsRepo?: CalendarReminderEventsRepository,
+    @Optional()
+    private readonly calendarReminderSync?: CalendarReminderSyncService
   ) {}
 
-  async findAll(organizationId: string, filters?: ReceivableFilterDto) {
-    return this.queryReceivablesUseCase.findAll(organizationId, filters);
+  async findAll(
+    organizationId: string,
+    filters?: ReceivableFilterDto,
+    userId?: string
+  ) {
+    const result = await this.queryReceivablesUseCase.findAll(
+      organizationId,
+      filters
+    );
+
+    if (userId && this.calendarReminderEventsRepo && result?.data?.length) {
+      await this.attachCalendarReminders(organizationId, userId, result.data);
+    }
+
+    return result;
   }
 
-  async findOne(id: string, organizationId: string) {
-    return this.queryReceivablesUseCase.findOne(id, organizationId);
+  async findOne(id: string, organizationId: string, userId?: string) {
+    const receivable = await this.queryReceivablesUseCase.findOne(
+      id,
+      organizationId
+    );
+
+    if (userId && this.calendarReminderEventsRepo && receivable) {
+      await this.attachCalendarReminders(organizationId, userId, [receivable]);
+    }
+
+    return receivable;
   }
 
-  async create(organizationId: string, createDto: CreateReceivableDto) {
-    return this.createReceivableUseCase.execute(organizationId, createDto);
+  async create(
+    organizationId: string,
+    createDto: CreateReceivableDto,
+    userId?: string
+  ) {
+    const totalInstallments = createDto.installmentCount ?? 1;
+    const paidOnCreateCount = createDto.payment?.installmentNumbers?.length ?? 0;
+    const shouldCreateReminders = Boolean(
+      createDto.calendarReminder?.enabled &&
+        userId &&
+        paidOnCreateCount < totalInstallments
+    );
+
+    if (shouldCreateReminders) {
+      if (
+        !this.calendarReminderSync ||
+        !this.receivablesRepository ||
+        !this.organizationsRepository
+      ) {
+        throw new BadGatewayException({
+          code: GOOGLE_CALENDAR_REMINDER_FAILED_CODE,
+          message:
+            'Serviço de lembretes do Google Calendar indisponível no momento. A conta não foi criada. Desmarque a opção de lembrete para prosseguir sem ele.',
+        });
+      }
+      await this.calendarReminderSync.preflightForCreation(userId!);
+    }
+
+    const created = await this.createReceivableUseCase.execute(
+      organizationId,
+      createDto
+    );
+
+    if (
+      shouldCreateReminders &&
+      userId &&
+      this.calendarReminderSync &&
+      this.receivablesRepository &&
+      this.organizationsRepository
+    ) {
+      try {
+        const [detailed, org] = await Promise.all([
+          this.receivablesRepository.findByIdForDetail(
+            created.id,
+            organizationId
+          ),
+          this.organizationsRepository.findById(organizationId),
+        ]);
+
+        if (!detailed || !org) {
+          throw new BadGatewayException({
+            code: GOOGLE_CALENDAR_REMINDER_FAILED_CODE,
+            message:
+              'Não foi possível carregar os dados da conta para criar o lembrete no Google Calendar. A conta não foi criada.',
+          });
+        }
+
+        const calendarReminderSummary =
+          await this.calendarReminderSync.scheduleForCreatedInstallmentsStrict({
+            userId,
+            account: {
+              organizationId,
+              organizationName: org.name,
+              accountId: detailed.id,
+              accountType: CalendarAccountType.RECEIVABLE,
+              counterpartyName: detailed.customer.name,
+              categoryName: detailed.category?.name ?? null,
+              accountNotes: detailed.notes ?? null,
+            },
+            installments: detailed.installments.map(inst => ({
+              id: inst.id,
+              installmentNumber: inst.installmentNumber,
+              totalInstallments: inst.totalInstallments,
+              amount: Number(inst.amount),
+              settledAmount: Number(inst.receivedAmount),
+              dueDate: inst.dueDate,
+              status: inst.status,
+              notes: inst.notes,
+            })),
+            reminderInput: createDto.calendarReminder,
+          });
+
+        return { ...created, calendarReminderSummary };
+      } catch (error) {
+        await this.deleteReceivableUseCase
+          .execute(created.id, organizationId)
+          .catch(rollbackError =>
+            this.logger.error(
+              `Falha ao reverter conta a receber ${created.id} após erro no Google Calendar: ${(rollbackError as Error).message}`
+            )
+          );
+
+        if (error instanceof HttpException) {
+          throw error;
+        }
+
+        this.logger.error(
+          `Erro inesperado ao criar lembrete da conta a receber ${created.id}: ${(error as Error).message}`
+        );
+        throw new BadGatewayException({
+          code: GOOGLE_CALENDAR_REMINDER_FAILED_CODE,
+          message:
+            'Não foi possível criar o lembrete no Google Calendar. A conta não foi criada. Tente novamente ou desmarque a opção de lembrete para prosseguir sem ele.',
+        });
+      }
+    }
+
+    return created;
   }
 
   async update(
@@ -54,11 +208,48 @@ export class ReceivablesService {
     organizationId: string,
     updateDto: UpdateReceivableDto
   ) {
-    return this.updateReceivableUseCase.execute(id, organizationId, updateDto);
+    const updated = await this.updateReceivableUseCase.execute(
+      id,
+      organizationId,
+      updateDto
+    );
+
+    if (this.calendarReminderSync) {
+      await this.calendarReminderSync
+        .syncReceivable(organizationId, id)
+        .catch(error =>
+          this.logger.warn(
+            `Falha ao sincronizar atualização da conta a receber ${id}: ${(error as Error).message}`
+          )
+        );
+    }
+
+    return updated;
   }
 
   async remove(id: string, organizationId: string) {
-    return this.deleteReceivableUseCase.execute(id, organizationId);
+    const captured = this.calendarReminderSync
+      ? await this.calendarReminderSync
+          .captureEventsBeforeReceivableDelete(organizationId, id)
+          .catch(() => [])
+      : [];
+
+    const result = await this.deleteReceivableUseCase.execute(
+      id,
+      organizationId
+    );
+
+    if (this.calendarReminderSync && captured.length > 0) {
+      await this.calendarReminderSync
+        .deleteCapturedEvents(captured)
+        .catch(error =>
+          this.logger.warn(
+            `Falha ao remover eventos da conta a receber ${id}: ${(error as Error).message}`
+          )
+        );
+    }
+
+    return result;
   }
 
   async getPayments(receivableId: string, organizationId: string) {
@@ -73,11 +264,32 @@ export class ReceivablesService {
     installmentId: string,
     organizationId: string
   ) {
-    return this.deleteReceivableInstallmentUseCase.execute(
+    const captured = this.calendarReminderSync
+      ? await this.calendarReminderSync
+          .captureEventsBeforeReceivableInstallmentDelete(
+            organizationId,
+            installmentId
+          )
+          .catch(() => [])
+      : [];
+
+    const result = await this.deleteReceivableInstallmentUseCase.execute(
       receivableId,
       installmentId,
       organizationId
     );
+
+    if (this.calendarReminderSync && captured.length > 0) {
+      await this.calendarReminderSync
+        .deleteCapturedEvents(captured)
+        .catch(error =>
+          this.logger.warn(
+            `Falha ao remover evento da parcela ${installmentId}: ${(error as Error).message}`
+          )
+        );
+    }
+
+    return result;
   }
 
   async updateInstallment(
@@ -86,23 +298,141 @@ export class ReceivablesService {
     organizationId: string,
     updateDto: UpdateInstallmentDto
   ) {
-    return this.updateReceivableInstallmentUseCase.execute(
+    const updated = await this.updateReceivableInstallmentUseCase.execute(
       receivableId,
       installmentId,
       organizationId,
       updateDto
     );
+
+    if (this.calendarReminderSync) {
+      await this.calendarReminderSync
+        .syncReceivableInstallments(organizationId, [installmentId])
+        .catch(error =>
+          this.logger.warn(
+            `Falha ao sincronizar parcela ${installmentId}: ${(error as Error).message}`
+          )
+        );
+    }
+
+    return updated;
   }
 
   async appendInstallments(
     receivableId: string,
     organizationId: string,
-    dto: AppendReceivableInstallmentsDto
+    dto: AppendReceivableInstallmentsDto,
+    userId?: string
   ) {
-    return this.appendReceivableInstallmentsUseCase.execute(
+    const before =
+      userId && this.calendarReminderSync && this.receivablesRepository
+        ? await this.receivablesRepository
+            .findByIdForDetail(receivableId, organizationId)
+            .catch(() => null)
+        : null;
+    const existingIds = new Set(before?.installments.map(i => i.id) ?? []);
+
+    const result = await this.appendReceivableInstallmentsUseCase.execute(
       receivableId,
       organizationId,
       dto
     );
+
+    if (
+      userId &&
+      this.calendarReminderSync &&
+      this.receivablesRepository &&
+      this.organizationsRepository
+    ) {
+      try {
+        const [detailed, org] = await Promise.all([
+          this.receivablesRepository.findByIdForDetail(
+            receivableId,
+            organizationId
+          ),
+          this.organizationsRepository.findById(organizationId),
+        ]);
+
+        if (detailed && org) {
+          const addedInstallments = detailed.installments.filter(
+            inst => !existingIds.has(inst.id)
+          );
+          if (addedInstallments.length > 0) {
+            await this.calendarReminderSync.scheduleForAppendedInstallments({
+              userId,
+              account: {
+                organizationId,
+                organizationName: org.name,
+                accountId: detailed.id,
+                accountType: CalendarAccountType.RECEIVABLE,
+                counterpartyName: detailed.customer.name,
+                categoryName: detailed.category?.name ?? null,
+                accountNotes: detailed.notes ?? null,
+              },
+              installments: addedInstallments.map(inst => ({
+                id: inst.id,
+                installmentNumber: inst.installmentNumber,
+                totalInstallments: inst.totalInstallments,
+                amount: Number(inst.amount),
+                settledAmount: Number(inst.receivedAmount),
+                dueDate: inst.dueDate,
+                status: inst.status,
+                notes: inst.notes,
+              })),
+            });
+          }
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Falha ao agendar lembretes de parcelas adicionadas na conta a receber ${receivableId}: ${(error as Error).message}`
+        );
+      }
+    }
+
+    return result;
+  }
+
+  private async attachCalendarReminders(
+    organizationId: string,
+    userId: string,
+    receivables: Array<{
+      installments?: Array<{ id: string; calendarReminder?: unknown }>;
+    }>
+  ): Promise<void> {
+    if (!this.calendarReminderEventsRepo) return;
+    const installmentIds = receivables.flatMap(
+      r => r.installments?.map(i => i.id) ?? []
+    );
+    if (installmentIds.length === 0) return;
+
+    const reminders =
+      await this.calendarReminderEventsRepo.findByUserAndReceivableInstallments(
+        organizationId,
+        userId,
+        installmentIds
+      );
+    const byInstallmentId = new Map(
+      reminders.map(r => [
+        r.receivableInstallmentId,
+        {
+          id: r.id,
+          syncStatus: r.syncStatus,
+          reminderHour: r.reminderHour,
+          offsetsMinutes: r.offsetsMinutes,
+          method: r.method,
+          lastError: r.lastError,
+        },
+      ])
+    );
+
+    for (const receivable of receivables) {
+      if (!receivable.installments) continue;
+      for (const inst of receivable.installments) {
+        const reminder = byInstallmentId.get(inst.id);
+        if (reminder) {
+          inst.calendarReminder = reminder;
+        }
+      }
+    }
   }
 }

@@ -18,6 +18,7 @@ import { HealthModule } from './modules/health/health.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { SystemSettingsModule } from './modules/system-settings';
+import { GoogleCalendarModule } from './modules/integrations/google-calendar';
 import { SerializationInterceptor } from './shared/interceptors/serialization.interceptor';
 import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interceptor';
 
@@ -51,6 +52,7 @@ import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interc
     ReportsModule,
     NotificationsModule,
     SystemSettingsModule,
+    GoogleCalendarModule,
   ],
   providers: [
     {

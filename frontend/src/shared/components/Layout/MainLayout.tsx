@@ -45,6 +45,7 @@ import AdminIcon from '@mui/icons-material/AdminPanelSettings';
 import BusinessIcon from '@mui/icons-material/Business';
 import LockIcon from '@mui/icons-material/Lock';
 import SettingsIcon from '@mui/icons-material/Settings';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import MoreIcon from '@mui/icons-material/MoreHoriz';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useUIStore } from '@/lib/stores/uiStore';
@@ -108,6 +109,7 @@ const routeTitles: Record<string, string> = {
   '/tags': 'Tags',
   '/users': 'Usuários',
   '/organization-settings': 'Configurações',
+  '/integrations': 'Integrações',
   '/admin': 'Painel Admin',
   '/change-password': 'Alterar Senha',
 };
@@ -169,6 +171,11 @@ export function MainLayout() {
   const handleOrganizationSettings = () => {
     handleCloseMenu();
     navigate('/organization-settings');
+  };
+
+  const handleIntegrations = () => {
+    handleCloseMenu();
+    navigate('/integrations');
   };
 
   const handleOrganizationSwitcher = () => {
@@ -440,6 +447,12 @@ export function MainLayout() {
                 <Divider />
               </>
             )}
+            <MenuItem onClick={handleIntegrations}>
+              <ListItemIcon>
+                <EventAvailableIcon fontSize="small" />
+              </ListItemIcon>
+              Integrações
+            </MenuItem>
             <MenuItem onClick={handleChangePassword}>
               <ListItemIcon>
                 <LockIcon fontSize="small" />
