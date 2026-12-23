@@ -12,17 +12,26 @@ describe('DashboardCalculator', () => {
       {
         status: AccountStatus.PAID,
         _count: 3,
-        _sum: { amount: new Decimal('1500.00'), paidAmount: new Decimal('1500.00') },
+        _sum: {
+          amount: new Decimal('1500.00'),
+          paidAmount: new Decimal('1500.00'),
+        },
       },
       {
         status: AccountStatus.PENDING,
         _count: 2,
-        _sum: { amount: new Decimal('800.50'), paidAmount: new Decimal('0.00') },
+        _sum: {
+          amount: new Decimal('800.50'),
+          paidAmount: new Decimal('0.00'),
+        },
       },
       {
         status: AccountStatus.PARTIAL,
         _count: 1,
-        _sum: { amount: new Decimal('500.00'), paidAmount: new Decimal('200.00') },
+        _sum: {
+          amount: new Decimal('500.00'),
+          paidAmount: new Decimal('200.00'),
+        },
       },
     ]);
 
