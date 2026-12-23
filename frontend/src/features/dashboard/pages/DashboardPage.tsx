@@ -33,7 +33,10 @@ import {
   BalanceCard,
   CashFlowChart,
   AccountsTable,
+  MonthlySummaryDrawer,
 } from '../components';
+import type { MonthlyInstallmentType } from '../types/monthlyInstallments';
+import { formatMonthlyCountLabel } from '../utils/monthlyInstallmentsPresentation';
 
 interface DashboardData {
   payableInstallments: {
@@ -44,6 +47,7 @@ interface DashboardData {
       partial: number;
       overdue: number;
       count: number;
+      openCount?: number;
     };
     toPay: number;
     overdue: any[];
@@ -57,6 +61,7 @@ interface DashboardData {
       partial: number;
       overdue: number;
       count: number;
+      openCount?: number;
     };
     toReceive: number;
     overdue: any[];
@@ -177,6 +182,8 @@ export function DashboardPage() {
     return stored === 'all' || /^\d{4}$/.test(stored ?? '') ? stored! : 'all';
   });
   const [projectionOptionsOpen, setProjectionOptionsOpen] = useState(false);
+  const [monthlyDrawerType, setMonthlyDrawerType] =
+    useState<MonthlyInstallmentType | null>(null);
 
   useEffect(() => {
     if (!organizationId) return;
@@ -302,6 +309,12 @@ export function DashboardPage() {
         );
 
   const cashFlowData = generateCashFlowData(data.balance);
+  const receivableOpenCount =
+    data.receivableInstallments.totals.openCount ??
+    data.receivableInstallments.totals.count;
+  const payableOpenCount =
+    data.payableInstallments.totals.openCount ??
+    data.payableInstallments.totals.count;
 
   return (
     <ErrorBoundary>
@@ -351,7 +364,13 @@ export function DashboardPage() {
                 <SummaryCard
                   title="A Receber"
                   value={data.receivableInstallments.toReceive || 0}
-                  subtitle={`${data.receivableInstallments.totals.count} contas`}
+                  countAction={{
+                    label: formatMonthlyCountLabel(receivableOpenCount),
+                    disabled: receivableOpenCount <= 0,
+                    onClick: () => setMonthlyDrawerType('RECEIVABLE'),
+                    ariaLabel: `Visualizar ${formatMonthlyCountLabel(receivableOpenCount)} a receber do mês vigente`,
+                    testId: 'dashboard-receivable-count-button',
+                  }}
                   color="#16a34a"
                   icon={<TrendingUpIcon />}
                 />
@@ -360,7 +379,13 @@ export function DashboardPage() {
                 <SummaryCard
                   title="A Pagar"
                   value={data.payableInstallments.toPay || 0}
-                  subtitle={`${data.payableInstallments.totals.count} contas`}
+                  countAction={{
+                    label: formatMonthlyCountLabel(payableOpenCount),
+                    disabled: payableOpenCount <= 0,
+                    onClick: () => setMonthlyDrawerType('PAYABLE'),
+                    ariaLabel: `Visualizar ${formatMonthlyCountLabel(payableOpenCount)} a pagar do mês vigente`,
+                    testId: 'dashboard-payable-count-button',
+                  }}
                   color="#dc2626"
                   icon={<TrendingDownIcon />}
                 />
@@ -523,6 +548,21 @@ export function DashboardPage() {
             </Grid>
           </Grid>
         </Box>
+        <MonthlySummaryDrawer
+          open={monthlyDrawerType !== null}
+          type={monthlyDrawerType}
+          summaryTotal={
+            monthlyDrawerType === 'PAYABLE'
+              ? data.payableInstallments.toPay || 0
+              : data.receivableInstallments.toReceive || 0
+          }
+          summaryCount={
+            monthlyDrawerType === 'PAYABLE'
+              ? payableOpenCount
+              : receivableOpenCount
+          }
+          onClose={() => setMonthlyDrawerType(null)}
+        />
       </AnimatedPage>
     </ErrorBoundary>
   );

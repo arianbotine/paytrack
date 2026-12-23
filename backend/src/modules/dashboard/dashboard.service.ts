@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { GetDashboardSummaryUseCase } from './use-cases';
+import {
+  GetDashboardSummaryUseCase,
+  GetMonthlyInstallmentsUseCase,
+  MonthlyInstallmentType,
+} from './use-cases';
 
 /**
  * Application Service: Dashboard
@@ -10,11 +14,19 @@ export class DashboardService {
   private readonly logger = new Logger(DashboardService.name);
 
   constructor(
-    private readonly getDashboardSummaryUseCase: GetDashboardSummaryUseCase
+    private readonly getDashboardSummaryUseCase: GetDashboardSummaryUseCase,
+    private readonly getMonthlyInstallmentsUseCase: GetMonthlyInstallmentsUseCase
   ) {}
 
   async getProjectionYears(organizationId: string) {
     return this.getDashboardSummaryUseCase.getProjectionYears(organizationId);
+  }
+
+  async getMonthlyInstallments(
+    organizationId: string,
+    type: MonthlyInstallmentType
+  ) {
+    return this.getMonthlyInstallmentsUseCase.execute(organizationId, type);
   }
 
   async getSummary(

@@ -131,7 +131,12 @@ export function filterDueAlerts(
   });
 }
 
-export function buildAccountNavigationUrl(alert: DueAlertItem): string {
+export function buildAccountNavigationUrl(
+  alert: Pick<
+    DueAlertItem,
+    'accountType' | 'counterpartyId' | 'accountId' | 'installmentId'
+  >
+): string {
   const params = new URLSearchParams();
 
   if (alert.accountType === 'PAYABLE') {

@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
@@ -6,6 +6,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
+import { MonthlyInstallmentType } from './use-cases';
 import { CurrentUser } from '../../shared/decorators';
 
 @ApiTags('Dashboard')
@@ -20,6 +21,32 @@ export class DashboardController {
     @CurrentUser('organizationId') organizationId: string
   ) {
     return this.dashboardService.getProjectionYears(organizationId);
+  }
+
+  @Get('monthly-installments')
+  @ApiOperation({
+    summary: 'Listar parcelas em aberto do mês vigente para detalhamento',
+  })
+  @ApiQuery({
+    name: 'type',
+    required: true,
+    enum: ['PAYABLE', 'RECEIVABLE'],
+    description: 'Tipo das parcelas do resumo mensal (PAYABLE ou RECEIVABLE)',
+  })
+  async getMonthlyInstallments(
+    @CurrentUser('organizationId') organizationId: string,
+    @Query('type') type?: string
+  ) {
+    if (type !== 'PAYABLE' && type !== 'RECEIVABLE') {
+      throw new BadRequestException(
+        'O parâmetro "type" é obrigatório e deve ser PAYABLE ou RECEIVABLE.'
+      );
+    }
+
+    return this.dashboardService.getMonthlyInstallments(
+      organizationId,
+      type as MonthlyInstallmentType
+    );
   }
 
   @Get()

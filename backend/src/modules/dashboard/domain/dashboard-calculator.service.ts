@@ -21,6 +21,7 @@ type Totals = {
   partial: number;
   overdue: number;
   count: number;
+  openCount: number;
 };
 
 /**
@@ -40,6 +41,7 @@ export class DashboardCalculator {
       partial: 0,
       overdue: 0,
       count: 0,
+      openCount: 0,
     };
 
     for (const group of grouped) {
@@ -58,9 +60,11 @@ export class DashboardCalculator {
           break;
         case AccountStatus.PENDING:
           totals.pending += remaining;
+          totals.openCount += group._count;
           break;
         case AccountStatus.PARTIAL:
           totals.partial += remaining;
+          totals.openCount += group._count;
           break;
       }
     }

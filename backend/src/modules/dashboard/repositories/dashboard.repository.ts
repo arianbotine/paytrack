@@ -439,4 +439,118 @@ export class DashboardRepository {
       received: Number(result[0]?.received_amount || 0),
     };
   }
+
+  /**
+   * Busca parcelas a pagar em aberto (PENDING ou PARTIAL) com vencimento no período.
+   */
+  async getOpenPayableInstallmentsByPeriod(
+    organizationId: string,
+    startDate: Date,
+    endDate: Date
+  ) {
+    return this.prisma.payableInstallment.findMany({
+      where: {
+        organizationId,
+        status: {
+          in: [AccountStatus.PENDING, AccountStatus.PARTIAL],
+        },
+        dueDate: {
+          gte: startDate,
+          lte: endDate,
+        },
+      },
+      orderBy: [{ dueDate: 'asc' }, { installmentNumber: 'asc' }],
+      select: {
+        id: true,
+        installmentNumber: true,
+        totalInstallments: true,
+        dueDate: true,
+        amount: true,
+        paidAmount: true,
+        status: true,
+        tags: {
+          select: {
+            tag: {
+              select: { id: true, name: true, color: true },
+            },
+          },
+        },
+        payable: {
+          select: {
+            id: true,
+            vendor: {
+              select: { id: true, name: true },
+            },
+            category: {
+              select: { id: true, name: true, color: true },
+            },
+            tags: {
+              select: {
+                tag: {
+                  select: { id: true, name: true, color: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  /**
+   * Busca parcelas a receber em aberto (PENDING ou PARTIAL) com vencimento no período.
+   */
+  async getOpenReceivableInstallmentsByPeriod(
+    organizationId: string,
+    startDate: Date,
+    endDate: Date
+  ) {
+    return this.prisma.receivableInstallment.findMany({
+      where: {
+        organizationId,
+        status: {
+          in: [AccountStatus.PENDING, AccountStatus.PARTIAL],
+        },
+        dueDate: {
+          gte: startDate,
+          lte: endDate,
+        },
+      },
+      orderBy: [{ dueDate: 'asc' }, { installmentNumber: 'asc' }],
+      select: {
+        id: true,
+        installmentNumber: true,
+        totalInstallments: true,
+        dueDate: true,
+        amount: true,
+        receivedAmount: true,
+        status: true,
+        tags: {
+          select: {
+            tag: {
+              select: { id: true, name: true, color: true },
+            },
+          },
+        },
+        receivable: {
+          select: {
+            id: true,
+            customer: {
+              select: { id: true, name: true },
+            },
+            category: {
+              select: { id: true, name: true, color: true },
+            },
+            tags: {
+              select: {
+                tag: {
+                  select: { id: true, name: true, color: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  }
 }

@@ -1,11 +1,28 @@
 import React from 'react';
-import { Box, Card, CardContent, Typography, alpha } from '@mui/material';
+import {
+  Box,
+  ButtonBase,
+  Card,
+  CardContent,
+  Typography,
+  alpha,
+} from '@mui/material';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { motion } from 'framer-motion';
+
+export interface SummaryCardCountAction {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  ariaLabel?: string;
+  testId?: string;
+}
 
 interface SummaryCardProps {
   title: string;
   value: number;
   subtitle?: string;
+  countAction?: SummaryCardCountAction;
   color: string;
   icon: React.ReactNode;
   trend?: {
@@ -24,16 +41,16 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
   title,
   value,
   subtitle,
+  countAction,
   color,
   icon,
   trend,
 }) => {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-      whileHover={{ y: -4, transition: { duration: 0.2 } }}
+      transition={{ duration: 0.25 }}
     >
       <Card
         sx={{
@@ -56,9 +73,10 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
               display: 'flex',
               alignItems: 'flex-start',
               justifyContent: 'space-between',
+              gap: 1.5,
             }}
           >
-            <Box>
+            <Box minWidth={0}>
               <Typography
                 color="text.secondary"
                 gutterBottom
@@ -67,14 +85,80 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
               >
                 {title}
               </Typography>
-              <Typography variant="h5" fontWeight="bold" sx={{ color }}>
+              <Typography
+                variant="h5"
+                fontWeight="bold"
+                sx={{ color, fontVariantNumeric: 'tabular-nums' }}
+              >
                 {formatCurrency(value)}
               </Typography>
-              {subtitle && (
-                <Typography variant="caption" color="text.secondary">
-                  {subtitle}
-                </Typography>
+
+              {countAction ? (
+                <Box sx={{ mt: 0.75 }}>
+                  <ButtonBase
+                    type="button"
+                    disabled={countAction.disabled}
+                    onClick={countAction.onClick}
+                    aria-label={countAction.ariaLabel ?? countAction.label}
+                    data-testid={countAction.testId}
+                    sx={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 0.25,
+                      minHeight: 32,
+                      px: 1.125,
+                      py: 0.25,
+                      borderRadius: 999,
+                      border: 1,
+                      borderColor: countAction.disabled
+                        ? 'divider'
+                        : alpha(color, 0.28),
+                      bgcolor: countAction.disabled
+                        ? 'action.hover'
+                        : alpha(color, 0.08),
+                      color: countAction.disabled ? 'text.disabled' : color,
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      lineHeight: 1.2,
+                      fontVariantNumeric: 'tabular-nums',
+                      transition:
+                        'background-color 150ms ease, border-color 150ms ease, transform 150ms ease',
+                      cursor: countAction.disabled ? 'default' : 'pointer',
+                      '&:hover': countAction.disabled
+                        ? undefined
+                        : {
+                            bgcolor: alpha(color, 0.15),
+                            borderColor: alpha(color, 0.45),
+                          },
+                      '&:active': countAction.disabled
+                        ? undefined
+                        : {
+                            transform: 'scale(0.98)',
+                          },
+                      '&:focus-visible': {
+                        outline: `2px solid ${color}`,
+                        outlineOffset: 2,
+                      },
+                    }}
+                  >
+                    <span>{countAction.label}</span>
+                    {!countAction.disabled && (
+                      <ChevronRightIcon sx={{ fontSize: 16, mr: -0.35 }} />
+                    )}
+                  </ButtonBase>
+                </Box>
+              ) : (
+                subtitle && (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: 'inline-block', mt: 0.75 }}
+                  >
+                    {subtitle}
+                  </Typography>
+                )
               )}
+
               {trend && (
                 <Box sx={{ display: 'flex', alignItems: 'center', mt: 0.5 }}>
                   <Typography
@@ -106,6 +190,7 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                flexShrink: 0,
               }}
             >
               {icon}
