@@ -1,6 +1,7 @@
 import React from 'react';
 import { Button, CardActions } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import HistoryIcon from '@mui/icons-material/History';
 import PaymentIcon from '@mui/icons-material/Payment';
 import { MobileOverflowActionsMenu } from './MobileOverflowActionsMenu';
@@ -12,7 +13,9 @@ export interface MobileAccountCardActionsProps {
   settledAmount: number;
   totalInstallments: number;
   nextOpenInstallmentNumber?: number | null;
+  calendarLabel?: string;
   onPrimaryPayment?: () => void;
+  onAddCalendarReminder?: () => void;
   onEdit?: () => void;
   onViewPayments?: () => void;
   onDelete?: () => void;
@@ -22,7 +25,8 @@ export interface MobileAccountCardActionsProps {
  * Barra de ações mobile do card pai de uma conta a pagar ou a receber.
  *
  * Oferece atalho direto de pagamento/recebimento da próxima parcela em aberto com
- * alvo tátil mínimo de 44px e agrupa edição, histórico e exclusão em menu overflow.
+ * alvo tátil mínimo de 44px e agrupa edição, histórico, Google Calendar e exclusão
+ * em menu overflow.
  */
 export const MobileAccountCardActions: React.FC<
   MobileAccountCardActionsProps
@@ -33,7 +37,9 @@ export const MobileAccountCardActions: React.FC<
   settledAmount,
   totalInstallments,
   nextOpenInstallmentNumber,
+  calendarLabel,
   onPrimaryPayment,
+  onAddCalendarReminder,
   onEdit,
   onViewPayments,
   onDelete,
@@ -45,14 +51,25 @@ export const MobileAccountCardActions: React.FC<
     !showPaymentAsPrimary && Boolean(onViewPayments) && settledAmount > 0;
   const showEditAsPrimary =
     !showPaymentAsPrimary && !showHistoryAsPrimary && Boolean(onEdit);
+  const showCalendarAsPrimary =
+    !showPaymentAsPrimary &&
+    !showHistoryAsPrimary &&
+    !showEditAsPrimary &&
+    Boolean(onAddCalendarReminder);
 
   const showEditInMenu = Boolean(onEdit) && !showEditAsPrimary;
   const showHistoryInMenu =
     Boolean(onViewPayments) && settledAmount > 0 && !showHistoryAsPrimary;
+  const showCalendarInMenu =
+    Boolean(onAddCalendarReminder) && !showCalendarAsPrimary;
   const showDeleteInMenu = Boolean(onDelete);
-  const hasMenuItems = showEditInMenu || showHistoryInMenu || showDeleteInMenu;
+  const hasMenuItems =
+    showEditInMenu || showHistoryInMenu || showCalendarInMenu || showDeleteInMenu;
   const hasPrimaryAction =
-    showPaymentAsPrimary || showHistoryAsPrimary || showEditAsPrimary;
+    showPaymentAsPrimary ||
+    showHistoryAsPrimary ||
+    showEditAsPrimary ||
+    showCalendarAsPrimary;
 
   if (!hasPrimaryAction && !hasMenuItems) {
     return null;
@@ -104,6 +121,19 @@ export const MobileAccountCardActions: React.FC<
         </Button>
       )}
 
+      {showCalendarAsPrimary && onAddCalendarReminder && (
+        <Button
+          fullWidth
+          variant="outlined"
+          color="primary"
+          startIcon={<EventAvailableIcon />}
+          onClick={onAddCalendarReminder}
+          sx={{ minHeight: 44, fontWeight: 500 }}
+        >
+          {calendarLabel || 'Adicionar ao Google Calendar'}
+        </Button>
+      )}
+
       {hasMenuItems && (
         <MobileOverflowActionsMenu
           ariaLabel={`Mais ações de ${entityName}`}
@@ -113,6 +143,10 @@ export const MobileAccountCardActions: React.FC<
           showEdit={showEditInMenu}
           showHistory={showHistoryInMenu}
           showDelete={showDeleteInMenu}
+          calendarLabel={calendarLabel}
+          onAddCalendarReminder={
+            showCalendarInMenu ? onAddCalendarReminder : undefined
+          }
           onEdit={onEdit}
           onViewPayments={onViewPayments}
           onDelete={onDelete}

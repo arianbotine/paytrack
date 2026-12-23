@@ -5,6 +5,7 @@ import type {
   AccountSortOrder,
 } from '../../../shared/hooks/useAccounts';
 import type { BatchSelectableItem } from '../../../shared/utils/batchSelection';
+import type { GoogleCalendarStatusResponse } from '../../integrations/services/integrationsService';
 import type { Payable, PayableInstallment } from '../types';
 
 interface PayablesTableProps {
@@ -52,6 +53,8 @@ interface PayablesTableProps {
   onDuplicate?: (payable: Payable) => void;
   selectedBatchIds?: ReadonlySet<string>;
   onToggleBatchSelect?: (item: BatchSelectableItem) => void;
+  calendarStatus?: GoogleCalendarStatusResponse;
+  onAddCalendarReminder?: (payable: Payable) => void;
 }
 
 export const PayablesTable: React.FC<PayablesTableProps> = ({

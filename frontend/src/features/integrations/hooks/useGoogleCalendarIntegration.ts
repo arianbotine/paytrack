@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   integrationsService,
+  type CalendarAccountRouteType,
+  type ScheduleAccountCalendarRemindersPayload,
   type UpdateGoogleCalendarPreferencesPayload,
 } from '../services/integrationsService';
 import { useUIStore } from '@/lib/stores/uiStore';
@@ -106,6 +108,54 @@ export function useRetryCalendarReminder() {
         error?.response?.data?.message || 'Erro ao reenviar o lembrete.',
         'error'
       );
+    },
+  });
+}
+
+export function useScheduleAccountCalendarReminders() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (params: {
+      accountType: CalendarAccountRouteType;
+      accountId: string;
+      payload: ScheduleAccountCalendarRemindersPayload;
+    }) =>
+      integrationsService.scheduleAccountCalendarReminders(
+        params.accountType,
+        params.accountId,
+        params.payload
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['payables'] });
+      void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({
+        queryKey: GOOGLE_CALENDAR_STATUS_KEY,
+      });
+    },
+  });
+}
+
+export function useScheduleAccountCalendarRemindersBatch() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (params: {
+      accountType: CalendarAccountRouteType;
+      accountIds: string[];
+      payload: ScheduleAccountCalendarRemindersPayload;
+    }) =>
+      integrationsService.scheduleAccountCalendarRemindersBatch(
+        params.accountType,
+        params.accountIds,
+        params.payload
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['payables'] });
+      void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({
+        queryKey: GOOGLE_CALENDAR_STATUS_KEY,
+      });
     },
   });
 }

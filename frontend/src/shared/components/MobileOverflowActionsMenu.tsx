@@ -10,6 +10,7 @@ import {
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import HistoryIcon from '@mui/icons-material/History';
 import DeleteIcon from '@mui/icons-material/Delete';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 
 interface MobileOverflowActionsMenuProps {
   ariaLabel: string;
@@ -19,6 +20,8 @@ interface MobileOverflowActionsMenuProps {
   showEdit: boolean;
   showHistory: boolean;
   showDelete: boolean;
+  calendarLabel?: string;
+  onAddCalendarReminder?: () => void;
   onEdit?: () => void;
   onViewPayments?: () => void;
   onDelete?: () => void;
@@ -37,6 +40,8 @@ export const MobileOverflowActionsMenu: React.FC<
   showEdit,
   showHistory,
   showDelete,
+  calendarLabel,
+  onAddCalendarReminder,
   onEdit,
   onViewPayments,
   onDelete,
@@ -105,7 +110,24 @@ export const MobileOverflowActionsMenu: React.FC<
           </MenuItem>
         )}
 
-        {showDelete && (showEdit || showHistory) && <Divider />}
+        {onAddCalendarReminder && (
+          <MenuItem
+            sx={{ minHeight: 44 }}
+            onClick={() => {
+              handleClose();
+              onAddCalendarReminder();
+            }}
+          >
+            <ListItemIcon>
+              <EventAvailableIcon fontSize="small" color="primary" />
+            </ListItemIcon>
+            <ListItemText>
+              {calendarLabel || 'Adicionar ao Google Calendar'}
+            </ListItemText>
+          </MenuItem>
+        )}
+
+        {showDelete && (showEdit || showHistory || Boolean(onAddCalendarReminder)) && <Divider />}
 
         {showDelete && onDelete && (
           <MenuItem

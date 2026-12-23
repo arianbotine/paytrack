@@ -21,6 +21,9 @@ import { GoogleCalendarOAuthService } from './google-calendar-oauth.service';
 import {
   CalendarReminderEventsRepository,
   GoogleCalendarConnectionsRepository,
+  OrganizationsRepository,
+  PayablesRepository,
+  ReceivablesRepository,
 } from '../../../infrastructure/database/repositories';
 
 describe('CalendarReminderSyncService', () => {
@@ -28,6 +31,9 @@ describe('CalendarReminderSyncService', () => {
   let reminderEventsRepo: Record<string, ReturnType<typeof vi.fn>>;
   let oauthService: Record<string, ReturnType<typeof vi.fn>>;
   let apiClient: Record<string, ReturnType<typeof vi.fn>>;
+  let payablesRepo: Record<string, ReturnType<typeof vi.fn>>;
+  let receivablesRepo: Record<string, ReturnType<typeof vi.fn>>;
+  let organizationsRepo: Record<string, ReturnType<typeof vi.fn>>;
   let service: CalendarReminderSyncService;
 
   const baseConnection = {
@@ -75,6 +81,8 @@ describe('CalendarReminderSyncService', () => {
       findByPayableInstallmentIds: vi.fn().mockResolvedValue([]),
       findByUserAndPayableInstallments: vi.fn().mockResolvedValue([]),
       findByUserAndReceivableInstallments: vi.fn().mockResolvedValue([]),
+      findLatestTemplatesForPayableAllUsers: vi.fn().mockResolvedValue([]),
+      findLatestTemplatesForReceivableAllUsers: vi.fn().mockResolvedValue([]),
       findByIdForUserAndOrg: vi.fn().mockResolvedValue(null),
     };
     oauthService = {
@@ -86,13 +94,25 @@ describe('CalendarReminderSyncService', () => {
       patchEvent: vi.fn().mockResolvedValue({ id: 'google-evt-1' }),
       deleteEvent: vi.fn().mockResolvedValue(undefined),
     };
+    payablesRepo = {
+      findByIdWithCompleteDetails: vi.fn().mockResolvedValue(null),
+    };
+    receivablesRepo = {
+      findByIdForDetail: vi.fn().mockResolvedValue(null),
+    };
+    organizationsRepo = {
+      findById: vi.fn().mockResolvedValue({ id: 'org-1', name: 'Empresa Alpha' }),
+    };
 
     service = new CalendarReminderSyncService(
       configService,
       connectionsRepo as unknown as GoogleCalendarConnectionsRepository,
       reminderEventsRepo as unknown as CalendarReminderEventsRepository,
       oauthService as unknown as GoogleCalendarOAuthService,
-      apiClient as unknown as GoogleCalendarApiClient
+      apiClient as unknown as GoogleCalendarApiClient,
+      payablesRepo as unknown as PayablesRepository,
+      receivablesRepo as unknown as ReceivablesRepository,
+      organizationsRepo as unknown as OrganizationsRepository
     );
   });
 
@@ -340,5 +360,356 @@ describe('CalendarReminderSyncService', () => {
       'cal-1',
       'google-evt-partial-1'
     );
+  });
+
+  describe('scheduleForExistingAccount', () => {
+    const todayUtc = () => {
+      const now = new Date();
+      return new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+      );
+    };
+    const addDaysUtc = (base: Date, days: number) =>
+      new Date(base.getTime() + days * 86_400_000);
+
+    it('agenda apenas parcelas não vencidas (incluindo hoje) e sem vínculo prévio', async () => {
+      const today = todayUtc();
+      payablesRepo.findByIdWithCompleteDetails.mockResolvedValue({
+        id: 'pay-1',
+        organizationId: 'org-1',
+        vendor: { id: 'v-1', name: 'Fornecedor Alpha' },
+        category: { id: 'c-1', name: 'Serviços' },
+        notes: null,
+        installments: [
+          {
+            id: 'inst-paid',
+            installmentNumber: 1,
+            totalInstallments: 5,
+            amount: 100,
+            paidAmount: 100,
+            dueDate: addDaysUtc(today, 10),
+            status: AccountStatus.PAID,
+            notes: null,
+          },
+          {
+            id: 'inst-overdue',
+            installmentNumber: 2,
+            totalInstallments: 5,
+            amount: 100,
+            paidAmount: 0,
+            dueDate: addDaysUtc(today, -2),
+            status: AccountStatus.PENDING,
+            notes: null,
+          },
+          {
+            id: 'inst-linked',
+            installmentNumber: 3,
+            totalInstallments: 5,
+            amount: 100,
+            paidAmount: 0,
+            dueDate: addDaysUtc(today, 5),
+            status: AccountStatus.PENDING,
+            notes: null,
+          },
+          {
+            id: 'inst-today',
+            installmentNumber: 4,
+            totalInstallments: 5,
+            amount: 100,
+            paidAmount: 0,
+            dueDate: today,
+            status: AccountStatus.PENDING,
+            notes: null,
+          },
+          {
+            id: 'inst-future',
+            installmentNumber: 5,
+            totalInstallments: 5,
+            amount: 100,
+            paidAmount: 25,
+            dueDate: addDaysUtc(today, 30),
+            status: AccountStatus.PARTIAL,
+            notes: null,
+          },
+        ],
+      });
+
+      reminderEventsRepo.findByUserAndPayableInstallments.mockResolvedValue([
+        { id: 'rem-existing', payableInstallmentId: 'inst-linked' },
+      ]);
+
+      const result = await service.scheduleForExistingAccount({
+        userId: 'user-1',
+        organizationId: 'org-1',
+        accountType: CalendarAccountType.PAYABLE,
+        accountId: 'pay-1',
+        reminderInput: {
+          reminderHour: '10:30',
+          offsetsMinutes: [1440],
+          method: CalendarReminderMethod.POPUP,
+        },
+      });
+
+      expect(result).toEqual({
+        requested: 2,
+        synced: 2,
+        failed: 0,
+        reauthRequired: false,
+        skippedPaid: 1,
+        skippedOverdue: 1,
+        alreadyLinked: 1,
+      });
+      expect(apiClient.insertEvent).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejeita com 404 quando a conta não pertence à organização ativa', async () => {
+      payablesRepo.findByIdWithCompleteDetails.mockResolvedValue(null);
+
+      await expect(
+        service.scheduleForExistingAccount({
+          userId: 'user-1',
+          organizationId: 'org-1',
+          accountType: CalendarAccountType.PAYABLE,
+          accountId: 'pay-outra-org',
+        })
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('rejeita com 422 quando a conexão requer reconexão', async () => {
+      connectionsRepo.findByUserId.mockResolvedValueOnce({
+        ...baseConnection,
+        status: GoogleCalendarConnectionStatus.REAUTH_REQUIRED,
+      });
+
+      await expect(
+        service.scheduleForExistingAccount({
+          userId: 'user-1',
+          organizationId: 'org-1',
+          accountType: CalendarAccountType.PAYABLE,
+          accountId: 'pay-1',
+        })
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    });
+
+    it('não cria eventos quando todas as parcelas estão pagas ou vencidas', async () => {
+      const today = todayUtc();
+      payablesRepo.findByIdWithCompleteDetails.mockResolvedValue({
+        id: 'pay-old',
+        organizationId: 'org-1',
+        vendor: { id: 'v-1', name: 'Fornecedor Antigo' },
+        category: null,
+        notes: null,
+        installments: [
+          {
+            id: 'inst-1',
+            installmentNumber: 1,
+            totalInstallments: 2,
+            amount: 50,
+            paidAmount: 50,
+            dueDate: addDaysUtc(today, -10),
+            status: AccountStatus.PAID,
+            notes: null,
+          },
+          {
+            id: 'inst-2',
+            installmentNumber: 2,
+            totalInstallments: 2,
+            amount: 50,
+            paidAmount: 0,
+            dueDate: addDaysUtc(today, -1),
+            status: AccountStatus.PENDING,
+            notes: null,
+          },
+        ],
+      });
+
+      const result = await service.scheduleForExistingAccount({
+        userId: 'user-1',
+        organizationId: 'org-1',
+        accountType: CalendarAccountType.PAYABLE,
+        accountId: 'pay-old',
+      });
+
+      expect(result).toEqual({
+        requested: 0,
+        synced: 0,
+        failed: 0,
+        reauthRequired: false,
+        skippedPaid: 1,
+        skippedOverdue: 1,
+        alreadyLinked: 0,
+      });
+      expect(apiClient.insertEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('scheduleForExistingAccountsBatch', () => {
+    const futureDate = new Date(Date.now() + 7 * 86_400_000);
+    const pastDate = new Date(Date.now() - 7 * 86_400_000);
+
+    it('processa lote de forma resiliente preservando sucessos e detalhando falhas por conta', async () => {
+      payablesRepo.findByIdWithCompleteDetails.mockImplementation(
+        async (id: string) => {
+          if (id === 'pay-ok') {
+            return {
+              id: 'pay-ok',
+              vendor: { id: 'v-1', name: 'Fornecedor OK' },
+              category: null,
+              notes: null,
+              installments: [
+                {
+                  id: 'inst-ok',
+                  installmentNumber: 1,
+                  totalInstallments: 1,
+                  amount: 100,
+                  paidAmount: 0,
+                  dueDate: futureDate,
+                  status: AccountStatus.PENDING,
+                  notes: null,
+                },
+              ],
+            };
+          }
+          if (id === 'pay-fail') {
+            return {
+              id: 'pay-fail',
+              vendor: { id: 'v-2', name: 'Fornecedor Falha' },
+              category: null,
+              notes: null,
+              installments: [
+                {
+                  id: 'inst-fail',
+                  installmentNumber: 1,
+                  totalInstallments: 1,
+                  amount: 200,
+                  paidAmount: 0,
+                  dueDate: futureDate,
+                  status: AccountStatus.PENDING,
+                  notes: null,
+                },
+              ],
+            };
+          }
+          if (id === 'pay-skip') {
+            return {
+              id: 'pay-skip',
+              vendor: { id: 'v-3', name: 'Fornecedor Vencido' },
+              category: null,
+              notes: null,
+              installments: [
+                {
+                  id: 'inst-skip',
+                  installmentNumber: 1,
+                  totalInstallments: 1,
+                  amount: 50,
+                  paidAmount: 0,
+                  dueDate: pastDate,
+                  status: AccountStatus.PENDING,
+                  notes: null,
+                },
+              ],
+            };
+          }
+          return null;
+        }
+      );
+
+      apiClient.insertEvent
+        .mockResolvedValueOnce({ id: 'evt-ok' })
+        .mockRejectedValueOnce(new GoogleCalendarApiError('Server Error', 500));
+
+      const batch = await service.scheduleForExistingAccountsBatch({
+        userId: 'user-1',
+        organizationId: 'org-1',
+        accountType: CalendarAccountType.PAYABLE,
+        accountIds: ['pay-ok', 'pay-fail', 'pay-missing', 'pay-skip', 'pay-ok'],
+      });
+
+      expect(batch.totalAccounts).toBe(4);
+      expect(batch.syncedAccounts).toBe(1);
+      expect(batch.failedAccounts).toBe(2);
+      expect(batch.skippedAccounts).toBe(1);
+      expect(batch.reauthRequired).toBe(false);
+      expect(batch.results.map(r => [r.accountId, r.status])).toEqual([
+        ['pay-ok', 'SYNCED'],
+        ['pay-fail', 'FAILED'],
+        ['pay-missing', 'FAILED'],
+        ['pay-skip', 'SKIPPED'],
+      ]);
+      expect(batch.results[2].error).toContain('não encontrada');
+    });
+  });
+
+  describe('scheduleForAppendedInstallments', () => {
+    it('propaga novas parcelas não vencidas para todos os seguidores ativos da conta', async () => {
+      const futureDate = new Date(Date.now() + 14 * 86_400_000);
+      const pastDate = new Date(Date.now() - 2 * 86_400_000);
+
+      connectionsRepo.findByUserId.mockImplementation(async (uid: string) => ({
+        ...baseConnection,
+        userId: uid,
+        calendarId: `cal-${uid}`,
+      }));
+      reminderEventsRepo.findLatestTemplatesForPayableAllUsers.mockResolvedValue([
+        {
+          userId: 'user-creator',
+          reminderHour: '09:00',
+          offsetsMinutes: [1440],
+          method: CalendarReminderMethod.POPUP,
+        },
+        {
+          userId: 'user-follower',
+          reminderHour: '11:00',
+          offsetsMinutes: [60],
+          method: CalendarReminderMethod.EMAIL,
+        },
+      ]);
+
+      await service.scheduleForAppendedInstallments({
+        account: {
+          organizationId: 'org-1',
+          organizationName: 'Empresa Alpha',
+          accountId: 'pay-1',
+          accountType: CalendarAccountType.PAYABLE,
+          counterpartyName: 'Fornecedor X',
+        },
+        installments: [
+          {
+            id: 'inst-past',
+            installmentNumber: 2,
+            totalInstallments: 3,
+            amount: 100,
+            settledAmount: 0,
+            dueDate: pastDate,
+            status: AccountStatus.PENDING,
+          },
+          {
+            id: 'inst-future',
+            installmentNumber: 3,
+            totalInstallments: 3,
+            amount: 100,
+            settledAmount: 0,
+            dueDate: futureDate,
+            status: AccountStatus.PENDING,
+          },
+        ],
+      });
+
+      expect(apiClient.insertEvent).toHaveBeenCalledTimes(2);
+      expect(apiClient.insertEvent).toHaveBeenCalledWith(
+        'access-token',
+        'cal-user-creator',
+        expect.objectContaining({
+          start: expect.objectContaining({ dateTime: expect.stringContaining('T09:00:00') }),
+        })
+      );
+      expect(apiClient.insertEvent).toHaveBeenCalledWith(
+        'access-token',
+        'cal-user-follower',
+        expect.objectContaining({
+          start: expect.objectContaining({ dateTime: expect.stringContaining('T11:00:00') }),
+        })
+      );
+    });
   });
 });

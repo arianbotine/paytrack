@@ -38,6 +38,11 @@ import type {
 import type { AccountFormSubmitOptions } from '../../../shared/components/AccountFormDialog';
 import { getInstallmentSequenceLength } from '../../../shared/utils/installmentUtils';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
+import { useGoogleCalendarIntegration } from '../../integrations/hooks/useGoogleCalendarIntegration';
+import {
+  AddAccountCalendarReminderDialog,
+  type CalendarTargetAccount,
+} from '../../integrations/components/AddAccountCalendarReminderDialog';
 
 export const ReceivablesPage: React.FC = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -102,6 +107,32 @@ export const ReceivablesPage: React.FC = () => {
     canRegisterPayment,
     canManageInstallments,
   } = useAccountPermissions();
+
+  const { data: calendarStatus } = useGoogleCalendarIntegration();
+  const isCalendarActive = Boolean(
+    calendarStatus?.configured && calendarStatus.status === 'ACTIVE'
+  );
+  const [calendarDialogOpen, setCalendarDialogOpen] = useState(false);
+  const [calendarTargetAccounts, setCalendarTargetAccounts] = useState<
+    CalendarTargetAccount[]
+  >([]);
+  const [calendarClearSelectionOnSuccess, setCalendarClearSelectionOnSuccess] =
+    useState(false);
+
+  const handleOpenSingleCalendarDialog = useCallback(
+    (receivable: Receivable) => {
+      setCalendarTargetAccounts([
+        {
+          id: receivable.id,
+          counterpartyName: receivable.customer.name,
+          installments: receivable.installments,
+        },
+      ]);
+      setCalendarClearSelectionOnSuccess(false);
+      setCalendarDialogOpen(true);
+    },
+    []
+  );
 
   const handleDuplicate = useCallback((receivable: Receivable) => {
     setSelectedReceivable(null);
@@ -494,7 +525,13 @@ export const ReceivablesPage: React.FC = () => {
           onDuplicate={canCreate ? handleDuplicate : undefined}
           selectedBatchIds={selectedBatchIds}
           onToggleBatchSelect={
-            canRegisterPayment ? handleToggleBatchSelect : undefined
+            canRegisterPayment || isCalendarActive
+              ? handleToggleBatchSelect
+              : undefined
+          }
+          calendarStatus={calendarStatus}
+          onAddCalendarReminder={
+            isCalendarActive ? handleOpenSingleCalendarDialog : undefined
           }
         />
 
@@ -664,27 +701,65 @@ export const ReceivablesPage: React.FC = () => {
           onClose={handleCloseAppendInstallmentsDialog}
         />
 
-        {canRegisterPayment && (
-          <>
-            <BatchSelectionBar
-              mode="receivable"
-              selectedItems={selectedBatchItems}
-              hidden={batchDialogOpen}
-              onClear={handleClearBatchSelection}
-              onConfirm={() => setBatchDialogOpen(true)}
-            />
-            <BatchPaymentDialog
-              open={batchDialogOpen}
-              mode="receivable"
-              items={selectedBatchItems}
-              onClose={() => setBatchDialogOpen(false)}
-              onSuccess={() => {
-                setBatchDialogOpen(false);
-                handleClearBatchSelection();
-              }}
-            />
-          </>
+        {(canRegisterPayment || isCalendarActive) && (
+          <BatchSelectionBar
+            mode="receivable"
+            selectedItems={selectedBatchItems}
+            hidden={batchDialogOpen || calendarDialogOpen}
+            canRegisterPayment={canRegisterPayment}
+            onClear={handleClearBatchSelection}
+            onConfirm={
+              canRegisterPayment ? () => setBatchDialogOpen(true) : undefined
+            }
+            onAddCalendarReminders={
+              isCalendarActive
+                ? () => {
+                    const uniqueIds = Array.from(
+                      new Set(selectedBatchItems.map(item => item.accountId))
+                    );
+                    const targets = uniqueIds
+                      .map(id => receivables.find(r => r.id === id))
+                      .filter((r): r is Receivable => Boolean(r))
+                      .map(r => ({
+                        id: r.id,
+                        counterpartyName: r.customer.name,
+                        installments: r.installments,
+                      }));
+                    if (targets.length === 0) return;
+                    setCalendarTargetAccounts(targets);
+                    setCalendarClearSelectionOnSuccess(true);
+                    setCalendarDialogOpen(true);
+                  }
+                : undefined
+            }
+          />
         )}
+
+        {canRegisterPayment && (
+          <BatchPaymentDialog
+            open={batchDialogOpen}
+            mode="receivable"
+            items={selectedBatchItems}
+            onClose={() => setBatchDialogOpen(false)}
+            onSuccess={() => {
+              setBatchDialogOpen(false);
+              handleClearBatchSelection();
+            }}
+          />
+        )}
+
+        <AddAccountCalendarReminderDialog
+          open={calendarDialogOpen}
+          accountType="receivable"
+          accounts={calendarTargetAccounts}
+          statusData={calendarStatus}
+          onClose={() => setCalendarDialogOpen(false)}
+          onSuccess={() => {
+            if (calendarClearSelectionOnSuccess) {
+              handleClearBatchSelection();
+            }
+          }}
+        />
       </Box>
     </AnimatedPage>
   );

@@ -58,6 +58,48 @@ export interface CalendarReminderSyncOutcome {
   reauthRequired: boolean;
 }
 
+export type CalendarAccountRouteType = 'payable' | 'receivable';
+
+export interface ScheduleAccountCalendarRemindersPayload {
+  reminderHour?: string;
+  offsetsMinutes?: number[];
+  method?: CalendarReminderMethod;
+}
+
+export interface ScheduleAccountCalendarRemindersResult {
+  requested: number;
+  synced: number;
+  failed: number;
+  reauthRequired: boolean;
+  skippedPaid: number;
+  skippedOverdue: number;
+  alreadyLinked: number;
+}
+
+export type BatchAccountCalendarReminderItemStatus =
+  | 'SYNCED'
+  | 'PARTIAL'
+  | 'FAILED'
+  | 'SKIPPED'
+  | 'REAUTH_REQUIRED';
+
+export interface BatchAccountCalendarReminderItemResult
+  extends ScheduleAccountCalendarRemindersResult {
+  accountId: string;
+  status: BatchAccountCalendarReminderItemStatus;
+  error: string | null;
+}
+
+export interface BatchScheduleAccountCalendarRemindersResult {
+  totalAccounts: number;
+  syncedAccounts: number;
+  partialAccounts: number;
+  failedAccounts: number;
+  skippedAccounts: number;
+  reauthRequired: boolean;
+  results: BatchAccountCalendarReminderItemResult[];
+}
+
 export const integrationsService = {
   async getGoogleCalendarStatus(): Promise<GoogleCalendarStatusResponse> {
     const response = await api.get<GoogleCalendarStatusResponse>(
@@ -106,6 +148,34 @@ export const integrationsService = {
       syncStatus: CalendarSyncStatus;
       lastError: string | null;
     }>(`/integrations/google-calendar/reminders/${reminderId}/retry`);
+    return response.data;
+  },
+
+  async scheduleAccountCalendarReminders(
+    accountType: CalendarAccountRouteType,
+    accountId: string,
+    payload: ScheduleAccountCalendarRemindersPayload
+  ): Promise<ScheduleAccountCalendarRemindersResult> {
+    const response = await api.post<ScheduleAccountCalendarRemindersResult>(
+      `/integrations/google-calendar/accounts/${accountType}/${accountId}/reminders`,
+      payload
+    );
+    return response.data;
+  },
+
+  async scheduleAccountCalendarRemindersBatch(
+    accountType: CalendarAccountRouteType,
+    accountIds: string[],
+    payload: ScheduleAccountCalendarRemindersPayload
+  ): Promise<BatchScheduleAccountCalendarRemindersResult> {
+    const response =
+      await api.post<BatchScheduleAccountCalendarRemindersResult>(
+        `/integrations/google-calendar/accounts/${accountType}/reminders/batch`,
+        {
+          accountIds,
+          ...payload,
+        }
+      );
     return response.data;
   },
 };

@@ -8,6 +8,7 @@ import {
   Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import PaymentIcon from '@mui/icons-material/Payment';
 import { formatCurrency } from '../utils/currencyUtils';
 import {
@@ -20,28 +21,40 @@ interface BatchSelectionBarProps {
   mode: 'payable' | 'receivable';
   selectedItems: readonly BatchSelectableItem[];
   hidden?: boolean;
+  canRegisterPayment?: boolean;
   onClear: () => void;
-  onConfirm: () => void;
+  onConfirm?: () => void;
+  onAddCalendarReminders?: () => void;
 }
 
 /**
  * Barra flutuante inferior exibindo contagem e soma em tempo real das parcelas
- * selecionadas para baixa em lote.
+ * ou contas selecionadas para baixa em lote e/ou adição ao Google Calendar.
  */
 export const BatchSelectionBar: React.FC<BatchSelectionBarProps> = ({
   mode,
   selectedItems,
   hidden = false,
+  canRegisterPayment = true,
   onClear,
   onConfirm,
+  onAddCalendarReminders,
 }) => {
   if (hidden || selectedItems.length === 0) return null;
 
+  const uniqueAccountCount = new Set(
+    selectedItems.map(item => item.accountId)
+  ).size;
   const totalAmount = centsToAmount(sumBatchAmountCents(selectedItems));
-  const countLabel =
-    selectedItems.length === 1
+  const showPaymentAction = canRegisterPayment && Boolean(onConfirm);
+  const showCalendarAction = Boolean(onAddCalendarReminders);
+  const countLabel = showPaymentAction
+    ? selectedItems.length === 1
       ? '1 parcela selecionada'
-      : `${selectedItems.length} parcelas selecionadas`;
+      : `${selectedItems.length} parcelas selecionadas`
+    : uniqueAccountCount === 1
+      ? '1 conta selecionada'
+      : `${uniqueAccountCount} contas selecionadas`;
   const actionLabel =
     mode === 'receivable'
       ? 'Registrar recebimento em lote'
@@ -50,7 +63,7 @@ export const BatchSelectionBar: React.FC<BatchSelectionBarProps> = ({
   return (
     <Box
       role="region"
-      aria-label="Seleção para baixa em lote"
+      aria-label="Seleção em lote"
       sx={{
         position: 'fixed',
         bottom: { xs: 16, md: 24 },
@@ -58,7 +71,7 @@ export const BatchSelectionBar: React.FC<BatchSelectionBarProps> = ({
         transform: 'translateX(-50%)',
         zIndex: theme => theme.zIndex.appBar,
         width: { xs: 'calc(100% - 24px)', md: 'auto' },
-        maxWidth: 760,
+        maxWidth: 820,
       }}
     >
       <Paper
@@ -80,14 +93,16 @@ export const BatchSelectionBar: React.FC<BatchSelectionBarProps> = ({
             <Typography variant="body2" fontWeight={600}>
               {countLabel}
             </Typography>
-            <Typography
-              variant="subtitle1"
-              fontWeight={700}
-              color="primary.main"
-              sx={{ fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}
-            >
-              {formatCurrency(totalAmount)}
-            </Typography>
+            {showPaymentAction && (
+              <Typography
+                variant="subtitle1"
+                fontWeight={700}
+                color="primary.main"
+                sx={{ fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}
+              >
+                {formatCurrency(totalAmount)}
+              </Typography>
+            )}
           </Box>
         </Stack>
 
@@ -96,16 +111,33 @@ export const BatchSelectionBar: React.FC<BatchSelectionBarProps> = ({
           spacing={1}
           alignItems="center"
           justifyContent="flex-end"
+          flexWrap="wrap"
+          useFlexGap
         >
-          <Button
-            variant="contained"
-            color={mode === 'receivable' ? 'success' : 'primary'}
-            startIcon={<PaymentIcon />}
-            onClick={onConfirm}
-            sx={{ minHeight: 40, fontWeight: 600 }}
-          >
-            {actionLabel}
-          </Button>
+          {showPaymentAction && onConfirm && (
+            <Button
+              variant="contained"
+              color={mode === 'receivable' ? 'success' : 'primary'}
+              startIcon={<PaymentIcon />}
+              onClick={onConfirm}
+              sx={{ minHeight: 40, fontWeight: 600 }}
+            >
+              {actionLabel}
+            </Button>
+          )}
+          {showCalendarAction && onAddCalendarReminders && (
+            <Button
+              variant={showPaymentAction ? 'outlined' : 'contained'}
+              color="primary"
+              startIcon={<EventAvailableIcon />}
+              onClick={onAddCalendarReminders}
+              sx={{ minHeight: 40, fontWeight: 600 }}
+            >
+              {showPaymentAction
+                ? 'Google Calendar'
+                : 'Adicionar ao Google Calendar'}
+            </Button>
+          )}
           <IconButton
             size="small"
             aria-label="Limpar seleção"

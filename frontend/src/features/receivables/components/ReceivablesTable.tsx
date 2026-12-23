@@ -5,6 +5,7 @@ import type {
   AccountSortOrder,
 } from '../../../shared/hooks/useAccounts';
 import type { BatchSelectableItem } from '../../../shared/utils/batchSelection';
+import type { GoogleCalendarStatusResponse } from '../../integrations/services/integrationsService';
 import type { Receivable, ReceivableInstallment } from '../types';
 
 interface ReceivablesTableProps {
@@ -52,6 +53,8 @@ interface ReceivablesTableProps {
   onDuplicate?: (receivable: Receivable) => void;
   selectedBatchIds?: ReadonlySet<string>;
   onToggleBatchSelect?: (item: BatchSelectableItem) => void;
+  calendarStatus?: GoogleCalendarStatusResponse;
+  onAddCalendarReminder?: (receivable: Receivable) => void;
 }
 
 export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({

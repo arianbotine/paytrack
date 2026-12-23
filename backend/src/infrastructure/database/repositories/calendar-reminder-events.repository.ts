@@ -198,6 +198,44 @@ export class CalendarReminderEventsRepository {
     });
   }
 
+  /**
+   * Retorna o vínculo mais recente de cada usuário distinto que acompanha a conta a pagar.
+   */
+  async findLatestTemplatesForPayableAllUsers(
+    organizationId: string,
+    payableId: string,
+    tx?: TransactionContext
+  ): Promise<CalendarReminderEvent[]> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.calendarReminderEvent.findMany({
+      where: {
+        organizationId,
+        payableInstallment: { payableId },
+      },
+      orderBy: { createdAt: 'desc' },
+      distinct: ['userId'],
+    });
+  }
+
+  /**
+   * Retorna o vínculo mais recente de cada usuário distinto que acompanha a conta a receber.
+   */
+  async findLatestTemplatesForReceivableAllUsers(
+    organizationId: string,
+    receivableId: string,
+    tx?: TransactionContext
+  ): Promise<CalendarReminderEvent[]> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.calendarReminderEvent.findMany({
+      where: {
+        organizationId,
+        receivableInstallment: { receivableId },
+      },
+      orderBy: { createdAt: 'desc' },
+      distinct: ['userId'],
+    });
+  }
+
   async findSyncedFutureEventsForUser(
     userId: string,
     referenceDate: Date,

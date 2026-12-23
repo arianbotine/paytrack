@@ -48,6 +48,7 @@ import ListAltIcon from '@mui/icons-material/ListAlt';
 import AddIcon from '@mui/icons-material/Add';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import { motion, AnimatePresence } from 'framer-motion';
 import { StatusChip } from './StatusChip';
 import { TableSkeleton, MobileAccountCardsSkeleton } from './TableSkeleton';
@@ -60,8 +61,13 @@ import { formatCurrency } from '../utils/currencyUtils';
 import { computeInstallmentProgress } from '../utils/installmentUtils';
 import type { AccountSortBy, AccountSortOrder } from '../hooks/useAccounts';
 import type { BatchSelectableItem } from '../utils/batchSelection';
-import type { CalendarReminderSummary } from '../../features/integrations/services/integrationsService';
+import type {
+  CalendarReminderSummary,
+  GoogleCalendarStatusResponse,
+} from '../../features/integrations/services/integrationsService';
 import { InstallmentCalendarBadge } from '../../features/integrations/components/InstallmentCalendarBadge';
+import { AccountCalendarBadge } from '../../features/integrations/components/AccountCalendarBadge';
+import { deriveAccountCalendarState } from '../../features/integrations/utils/accountCalendarState';
 
 export interface TableInstallmentLineItem {
   id: string;
@@ -194,6 +200,8 @@ interface AccountsTableProps<
   onDuplicate?: (account: TAccount) => void;
   selectedBatchIds?: ReadonlySet<string>;
   onToggleBatchSelect?: (item: BatchSelectableItem) => void;
+  calendarStatus?: GoogleCalendarStatusResponse;
+  onAddCalendarReminder?: (account: TAccount) => void;
 }
 
 const MotionTableRow = motion.create(TableRow);
@@ -274,6 +282,8 @@ export function AccountsTable<
   onDuplicate,
   selectedBatchIds,
   onToggleBatchSelect,
+  calendarStatus,
+  onAddCalendarReminder,
 }: AccountsTableProps<TAccount, TInstallment>) {
   const copy = MODE_COPY[mode];
   const theme = useTheme();
@@ -298,7 +308,9 @@ export function AccountsTable<
     account: TAccount;
   } | null>(null);
 
-  const showBatchColumn = Boolean(canRegisterPayment && onToggleBatchSelect);
+  const showBatchColumn = Boolean(
+    (canRegisterPayment || onAddCalendarReminder) && onToggleBatchSelect
+  );
   const desktopColumnCount = showBatchColumn ? 7 : 6;
 
   const openRowMenu = (
@@ -523,6 +535,14 @@ export function AccountsTable<
             const hasOverdueInstallment = installments.some(
               inst => inst.isOverdue && inst.status !== 'PAID'
             );
+            const calendarState = deriveAccountCalendarState(
+              installments,
+              calendarStatus
+            );
+            const calendarActionLabel =
+              calendarState.kind === 'partial'
+                ? 'Sincronizar parcelas restantes'
+                : 'Adicionar ao Google Calendar';
 
             return (
               <motion.div
@@ -536,10 +556,18 @@ export function AccountsTable<
                   <CardHeader
                     sx={{ pb: 1 }}
                     title={
-                      <Box>
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 0.75,
+                          minWidth: 0,
+                        }}
+                      >
                         <Typography variant="subtitle1" fontWeight={600}>
                           {counterpartyName}
                         </Typography>
+                        <AccountCalendarBadge state={calendarState} />
                       </Box>
                     }
                     subheader={
@@ -686,6 +714,7 @@ export function AccountsTable<
                     nextOpenInstallmentNumber={
                       nextOpenInstallment?.installmentNumber
                     }
+                    calendarLabel={calendarActionLabel}
                     onPrimaryPayment={
                       canRegisterPayment
                         ? nextOpenInstallment
@@ -693,6 +722,11 @@ export function AccountsTable<
                           : account.status !== 'PAID'
                             ? () => onPayment(account)
                             : undefined
+                        : undefined
+                    }
+                    onAddCalendarReminder={
+                      onAddCalendarReminder && calendarState.canSchedule
+                        ? () => onAddCalendarReminder(account)
                         : undefined
                     }
                     onEdit={canEdit ? () => onEdit(account) : undefined}
@@ -935,9 +969,15 @@ export function AccountsTable<
                         ? `${actionVerb} ${nextOpenInstallment.installmentNumber}ª parcela — vence ${formatLocalDate(nextOpenInstallment.dueDate)}`
                         : `${copy.registerSettlementTooltip} — vence ${formatLocalDate(nextOpenInstallment.dueDate)}`
                       : copy.registerSettlementTooltip;
+                    const calendarState = deriveAccountCalendarState(
+                      installments,
+                      calendarStatus
+                    );
                     const hasOverflowItems =
                       canEdit ||
                       (Boolean(onViewPayments) && accountSettled > 0) ||
+                      (Boolean(onAddCalendarReminder) &&
+                        calendarState.canSchedule) ||
                       (canManageInstallments &&
                         Boolean(onAppendInstallments) &&
                         hasOpenInstallment(account)) ||
@@ -1008,9 +1048,18 @@ export function AccountsTable<
                                 gap: 0.5,
                               }}
                             >
-                              <Typography fontWeight="600" fontSize="0.9rem">
-                                {getCounterpartyName(account)}
-                              </Typography>
+                              <Box
+                                sx={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 0.75,
+                                }}
+                              >
+                                <Typography fontWeight="600" fontSize="0.9rem">
+                                  {getCounterpartyName(account)}
+                                </Typography>
+                                <AccountCalendarBadge state={calendarState} />
+                              </Box>
 
                               <Box
                                 sx={{
@@ -2014,6 +2063,33 @@ export function AccountsTable<
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >
+        {rowMenuState &&
+          onAddCalendarReminder &&
+          (() => {
+            const state = deriveAccountCalendarState(
+              rowMenuState.account.installments || [],
+              calendarStatus
+            );
+            if (!state.canSchedule) return null;
+            return (
+              <MenuItem
+                onClick={() => {
+                  const target = rowMenuState.account;
+                  closeRowMenu();
+                  onAddCalendarReminder(target);
+                }}
+              >
+                <ListItemIcon>
+                  <EventAvailableIcon fontSize="small" color="primary" />
+                </ListItemIcon>
+                <ListItemText>
+                  {state.kind === 'partial'
+                    ? 'Sincronizar parcelas restantes'
+                    : 'Adicionar ao Google Calendar'}
+                </ListItemText>
+              </MenuItem>
+            );
+          })()}
         {rowMenuState && canEdit && (
           <MenuItem
             onClick={() => {

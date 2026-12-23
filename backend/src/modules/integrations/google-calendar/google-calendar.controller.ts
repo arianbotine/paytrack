@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -13,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
+import { CalendarAccountType } from '../../../infrastructure/database/prisma-client';
 import {
   CurrentUser,
   Public,
@@ -21,8 +23,10 @@ import {
 import { GoogleCalendarOAuthService } from './google-calendar-oauth.service';
 import { CalendarReminderSyncService } from './calendar-reminder-sync.service';
 import {
+  BatchScheduleAccountCalendarRemindersDto,
   CreateConnectUrlDto,
   DisconnectGoogleCalendarDto,
+  ScheduleAccountCalendarRemindersDto,
   UpdateGoogleCalendarPreferencesDto,
 } from './dto/google-calendar.dto';
 
@@ -95,6 +99,51 @@ export class GoogleCalendarController {
     return this.oauthService.disconnect(userId, Boolean(dto?.removeFutureEvents));
   }
 
+  @Post('accounts/:accountType/reminders/batch')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Adiciona lembretes no Google Calendar em lote para múltiplas contas existentes',
+  })
+  async scheduleAccountRemindersBatch(
+    @Param('accountType') accountType: string,
+    @Body() dto: BatchScheduleAccountCalendarRemindersDto,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('organizationId') organizationId: string
+  ) {
+    return this.syncService.scheduleForExistingAccountsBatch({
+      userId,
+      organizationId,
+      accountType: this.parseAccountType(accountType),
+      accountIds: dto.accountIds,
+      reminderInput: dto,
+    });
+  }
+
+  @Post('accounts/:accountType/:accountId/reminders')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Adiciona lembretes no Google Calendar para parcelas futuras em aberto de uma conta existente',
+  })
+  async scheduleAccountReminders(
+    @Param('accountType') accountType: string,
+    @Param('accountId') accountId: string,
+    @Body() dto: ScheduleAccountCalendarRemindersDto,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('organizationId') organizationId: string
+  ) {
+    return this.syncService.scheduleForExistingAccount({
+      userId,
+      organizationId,
+      accountType: this.parseAccountType(accountType),
+      accountId,
+      reminderInput: dto,
+    });
+  }
+
   @Post('reminders/:id/retry')
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
@@ -105,5 +154,14 @@ export class GoogleCalendarController {
     @CurrentUser('organizationId') organizationId: string
   ) {
     return this.syncService.retryReminder(reminderId, userId, organizationId);
+  }
+
+  private parseAccountType(raw: string): CalendarAccountType {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === 'payable') return CalendarAccountType.PAYABLE;
+    if (normalized === 'receivable') return CalendarAccountType.RECEIVABLE;
+    throw new BadRequestException(
+      'Tipo de conta inválido. Use "payable" ou "receivable".'
+    );
   }
 }

@@ -19,6 +19,9 @@ import {
   CalendarReminderEventsRepository,
   CalendarReminderEventWithContext,
   GoogleCalendarConnectionsRepository,
+  OrganizationsRepository,
+  PayablesRepository,
+  ReceivablesRepository,
 } from '../../../infrastructure/database/repositories';
 import {
   GoogleCalendarApiClient,
@@ -27,7 +30,15 @@ import {
   GoogleCalendarReminderOverride,
 } from './google-calendar-api.client';
 import { GoogleCalendarOAuthService } from './google-calendar-oauth.service';
-import { CalendarReminderInputDto } from './dto/google-calendar.dto';
+import {
+  BatchAccountCalendarReminderItemResult,
+  BatchAccountCalendarReminderItemStatus,
+  BatchScheduleAccountCalendarRemindersResult,
+  CalendarReminderInputDto,
+  ScheduleAccountCalendarRemindersDto,
+  ScheduleAccountCalendarRemindersResult,
+} from './dto/google-calendar.dto';
+import { isOverdue } from '../../../shared/utils/date.utils';
 
 const MAX_CONCURRENT_GOOGLE_CALLS = 4;
 const EVENT_DURATION_MINUTES = 30;
@@ -74,7 +85,10 @@ export class CalendarReminderSyncService {
     private readonly connectionsRepo: GoogleCalendarConnectionsRepository,
     private readonly reminderEventsRepo: CalendarReminderEventsRepository,
     private readonly oauthService: GoogleCalendarOAuthService,
-    private readonly apiClient: GoogleCalendarApiClient
+    private readonly apiClient: GoogleCalendarApiClient,
+    private readonly payablesRepo: PayablesRepository,
+    private readonly receivablesRepo: ReceivablesRepository,
+    private readonly organizationsRepo: OrganizationsRepository
   ) {}
 
   async preflightForCreation(userId: string): Promise<void> {
@@ -280,39 +294,327 @@ export class CalendarReminderSyncService {
     };
   }
 
-  async scheduleForAppendedInstallments(params: {
+  async scheduleForExistingAccount(params: {
     userId: string;
+    organizationId: string;
+    accountType: CalendarAccountType;
+    accountId: string;
+    reminderInput?: ScheduleAccountCalendarRemindersDto;
+    skipPreflight?: boolean;
+  }): Promise<ScheduleAccountCalendarRemindersResult> {
+    if (!params.skipPreflight) {
+      await this.preflightForCreation(params.userId);
+    }
+
+    const loaded = await this.loadAccountWithInstallments(
+      params.organizationId,
+      params.accountType,
+      params.accountId
+    );
+    if (!loaded) {
+      throw new NotFoundException('Conta não encontrada na organização ativa');
+    }
+
+    const installmentIds = loaded.installments.map(i => i.id);
+    const existingReminders =
+      params.accountType === CalendarAccountType.PAYABLE
+        ? await this.reminderEventsRepo.findByUserAndPayableInstallments(
+            params.organizationId,
+            params.userId,
+            installmentIds
+          )
+        : await this.reminderEventsRepo.findByUserAndReceivableInstallments(
+            params.organizationId,
+            params.userId,
+            installmentIds
+          );
+    const existingInstallmentIds = new Set(
+      existingReminders
+        .map(r =>
+          params.accountType === CalendarAccountType.PAYABLE
+            ? r.payableInstallmentId
+            : r.receivableInstallmentId
+        )
+        .filter((id): id is string => Boolean(id))
+    );
+
+    let skippedPaid = 0;
+    let skippedOverdue = 0;
+    let alreadyLinked = 0;
+    const eligibleInstallments: InstallmentSnapshotForCalendar[] = [];
+
+    for (const inst of loaded.installments) {
+      if (inst.status === AccountStatus.PAID) {
+        skippedPaid += 1;
+        continue;
+      }
+      if (existingInstallmentIds.has(inst.id)) {
+        alreadyLinked += 1;
+        continue;
+      }
+      if (isOverdue(inst.dueDate)) {
+        skippedOverdue += 1;
+        continue;
+      }
+      eligibleInstallments.push(inst);
+    }
+
+    if (eligibleInstallments.length === 0) {
+      return {
+        requested: 0,
+        synced: 0,
+        failed: 0,
+        reauthRequired: false,
+        skippedPaid,
+        skippedOverdue,
+        alreadyLinked,
+      };
+    }
+
+    const syncResult = await this.scheduleForCreatedInstallments({
+      userId: params.userId,
+      account: loaded.account,
+      installments: eligibleInstallments,
+      reminderInput: {
+        enabled: true,
+        reminderHour: params.reminderInput?.reminderHour,
+        offsetsMinutes: params.reminderInput?.offsetsMinutes,
+        method: params.reminderInput?.method,
+      },
+    });
+
+    return {
+      requested: syncResult?.requested ?? eligibleInstallments.length,
+      synced: syncResult?.synced ?? 0,
+      failed: syncResult?.failed ?? 0,
+      reauthRequired: Boolean(syncResult?.reauthRequired),
+      skippedPaid,
+      skippedOverdue,
+      alreadyLinked,
+    };
+  }
+
+  async scheduleForExistingAccountsBatch(params: {
+    userId: string;
+    organizationId: string;
+    accountType: CalendarAccountType;
+    accountIds: string[];
+    reminderInput?: ScheduleAccountCalendarRemindersDto;
+  }): Promise<BatchScheduleAccountCalendarRemindersResult> {
+    await this.preflightForCreation(params.userId);
+
+    const uniqueAccountIds = Array.from(new Set(params.accountIds));
+    const results: BatchAccountCalendarReminderItemResult[] = [];
+    let reauthRequired = false;
+    let syncedAccounts = 0;
+    let partialAccounts = 0;
+    let failedAccounts = 0;
+    let skippedAccounts = 0;
+
+    for (const accountId of uniqueAccountIds) {
+      if (reauthRequired) {
+        results.push({
+          accountId,
+          status: 'REAUTH_REQUIRED',
+          requested: 0,
+          synced: 0,
+          failed: 0,
+          reauthRequired: true,
+          skippedPaid: 0,
+          skippedOverdue: 0,
+          alreadyLinked: 0,
+          error:
+            'A autorização do Google Calendar expirou ou foi revogada. Reconecte em Integrações para concluir as contas restantes.',
+        });
+        failedAccounts += 1;
+        continue;
+      }
+
+      try {
+        const outcome = await this.scheduleForExistingAccount({
+          userId: params.userId,
+          organizationId: params.organizationId,
+          accountType: params.accountType,
+          accountId,
+          reminderInput: params.reminderInput,
+          skipPreflight: true,
+        });
+
+        let status: BatchAccountCalendarReminderItemStatus;
+        let errorMessage: string | null = null;
+
+        if (outcome.reauthRequired) {
+          status = 'REAUTH_REQUIRED';
+          reauthRequired = true;
+          errorMessage =
+            'A autorização do Google Calendar expirou ou foi revogada. Reconecte em Integrações.';
+          failedAccounts += 1;
+        } else if (outcome.requested === 0) {
+          status = 'SKIPPED';
+          skippedAccounts += 1;
+        } else if (outcome.failed === 0) {
+          status = 'SYNCED';
+          syncedAccounts += 1;
+        } else if (outcome.synced > 0) {
+          status = 'PARTIAL';
+          errorMessage = `${outcome.failed} de ${outcome.requested} parcela(s) não puderam ser sincronizadas.`;
+          partialAccounts += 1;
+        } else {
+          status = 'FAILED';
+          errorMessage =
+            'Não foi possível criar os lembretes desta conta no Google Calendar.';
+          failedAccounts += 1;
+        }
+
+        results.push({
+          accountId,
+          status,
+          ...outcome,
+          error: errorMessage,
+        });
+      } catch (error) {
+        const errorMessage =
+          error instanceof NotFoundException
+            ? 'Conta não encontrada na organização ativa.'
+            : (error as Error).message ||
+              'Falha ao agendar lembretes desta conta no Google Calendar.';
+        failedAccounts += 1;
+        results.push({
+          accountId,
+          status: 'FAILED',
+          requested: 0,
+          synced: 0,
+          failed: 0,
+          reauthRequired: false,
+          skippedPaid: 0,
+          skippedOverdue: 0,
+          alreadyLinked: 0,
+          error: errorMessage,
+        });
+      }
+    }
+
+    return {
+      totalAccounts: uniqueAccountIds.length,
+      syncedAccounts,
+      partialAccounts,
+      failedAccounts,
+      skippedAccounts,
+      reauthRequired,
+      results,
+    };
+  }
+
+  async scheduleForAppendedInstallments(params: {
+    userId?: string;
     account: AccountContextForCalendar;
     installments: InstallmentSnapshotForCalendar[];
   }): Promise<void> {
-    if (params.installments.length === 0) return;
+    const eligibleInstallments = params.installments.filter(
+      inst => inst.status !== AccountStatus.PAID && !isOverdue(inst.dueDate)
+    );
+    if (eligibleInstallments.length === 0) return;
 
-    const template =
+    const templates =
       params.account.accountType === CalendarAccountType.PAYABLE
-        ? await this.reminderEventsRepo.findLatestTemplateForPayableUser(
+        ? await this.reminderEventsRepo.findLatestTemplatesForPayableAllUsers(
             params.account.organizationId,
-            params.userId,
             params.account.accountId
           )
-        : await this.reminderEventsRepo.findLatestTemplateForReceivableUser(
+        : await this.reminderEventsRepo.findLatestTemplatesForReceivableAllUsers(
             params.account.organizationId,
-            params.userId,
             params.account.accountId
           );
 
-    if (!template) return;
+    if (templates.length === 0) return;
 
-    await this.scheduleForCreatedInstallments({
-      userId: params.userId,
-      account: params.account,
-      installments: params.installments,
-      reminderInput: {
-        enabled: true,
-        reminderHour: template.reminderHour,
-        offsetsMinutes: template.offsetsMinutes,
-        method: template.method,
+    for (const template of templates) {
+      try {
+        await this.scheduleForCreatedInstallments({
+          userId: template.userId,
+          account: params.account,
+          installments: eligibleInstallments,
+          reminderInput: {
+            enabled: true,
+            reminderHour: template.reminderHour,
+            offsetsMinutes: template.offsetsMinutes,
+            method: template.method,
+          },
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Falha ao propagar parcelas adicionadas da conta ${params.account.accountId} para usuário ${template.userId}: ${(error as Error).message}`
+        );
+      }
+    }
+  }
+
+  private async loadAccountWithInstallments(
+    organizationId: string,
+    accountType: CalendarAccountType,
+    accountId: string
+  ): Promise<{
+    account: AccountContextForCalendar;
+    installments: InstallmentSnapshotForCalendar[];
+  } | null> {
+    const org = await this.organizationsRepo.findById(organizationId);
+    if (!org) return null;
+
+    if (accountType === CalendarAccountType.PAYABLE) {
+      const payable = await this.payablesRepo.findByIdWithCompleteDetails(
+        accountId,
+        organizationId
+      );
+      if (!payable) return null;
+      return {
+        account: {
+          organizationId,
+          organizationName: org.name,
+          accountId: payable.id,
+          accountType: CalendarAccountType.PAYABLE,
+          counterpartyName: payable.vendor.name,
+          categoryName: payable.category?.name ?? null,
+          accountNotes: payable.notes ?? null,
+        },
+        installments: payable.installments.map(inst => ({
+          id: inst.id,
+          installmentNumber: inst.installmentNumber,
+          totalInstallments: inst.totalInstallments,
+          amount: Number(inst.amount),
+          settledAmount: Number(inst.paidAmount),
+          dueDate: inst.dueDate,
+          status: inst.status,
+          notes: inst.notes,
+        })),
+      };
+    }
+
+    const receivable = await this.receivablesRepo.findByIdForDetail(
+      accountId,
+      organizationId
+    );
+    if (!receivable) return null;
+    return {
+      account: {
+        organizationId,
+        organizationName: org.name,
+        accountId: receivable.id,
+        accountType: CalendarAccountType.RECEIVABLE,
+        counterpartyName: receivable.customer.name,
+        categoryName: receivable.category?.name ?? null,
+        accountNotes: receivable.notes ?? null,
       },
-    });
+      installments: receivable.installments.map(inst => ({
+        id: inst.id,
+        installmentNumber: inst.installmentNumber,
+        totalInstallments: inst.totalInstallments,
+        amount: Number(inst.amount),
+        settledAmount: Number(inst.receivedAmount),
+        dueDate: inst.dueDate,
+        status: inst.status,
+        notes: inst.notes,
+      })),
+    };
   }
 
   async syncPayableInstallments(
