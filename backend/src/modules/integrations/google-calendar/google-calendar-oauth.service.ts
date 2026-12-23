@@ -1,8 +1,10 @@
 import {
+  BadGatewayException,
   BadRequestException,
   Injectable,
   Logger,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
@@ -22,7 +24,9 @@ import {
 } from './google-calendar-api.client';
 import { TokenCryptoService } from './token-crypto.service';
 import {
+  GoogleCalendarDisconnectResponse,
   GoogleCalendarStatusResponse,
+  MAX_GOOGLE_CALENDAR_NAME_LENGTH,
   UpdateGoogleCalendarPreferencesDto,
 } from './dto/google-calendar.dto';
 
@@ -31,13 +35,28 @@ const GOOGLE_CALENDAR_SCOPE =
   'https://www.googleapis.com/auth/calendar.app.created openid email';
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const ACCESS_TOKEN_SAFETY_WINDOW_MS = 60 * 1000;
+const REAUTH_REQUIRED_MESSAGE =
+  'Autorização do Google Calendar expirada ou revogada. Reconecte sua conta.';
+const TRANSIENT_ERROR_MESSAGE =
+  'Não foi possível validar a conexão com o Google Calendar no momento. Tente novamente em instantes.';
 
 interface OAuthStatePayload {
   userId: string;
   codeVerifier: string;
   timeZone: string;
+  calendarName?: string;
   nonce: string;
   exp: number;
+}
+
+export interface ValidateConnectionResult {
+  outcome: 'DISCONNECTED' | 'HEALTHY' | 'RECOVERED' | 'REAUTH_REQUIRED' | 'TRANSIENT_ERROR';
+  connection: UserGoogleCalendarConnection | null;
+  accessToken: string | null;
+  tokenRecovered: boolean;
+  calendarRecreated: boolean;
+  calendarNameSynced: boolean;
+  message: string | null;
 }
 
 @Injectable()
@@ -86,7 +105,7 @@ export class GoogleCalendarOAuthService {
       connected: connection.status === GoogleCalendarConnectionStatus.ACTIVE,
       status: connection.status,
       googleEmail: connection.googleEmail,
-      calendarName: DEDICATED_CALENDAR_SUMMARY,
+      calendarName: connection.calendarName || DEDICATED_CALENDAR_SUMMARY,
       timeZone: connection.timeZone,
       defaultReminderHour: connection.defaultReminderHour,
       defaultOffsetsMinutes: connection.defaultOffsetsMinutes,
@@ -96,7 +115,11 @@ export class GoogleCalendarOAuthService {
     };
   }
 
-  createConnectUrl(userId: string, timeZone = 'America/Sao_Paulo'): { url: string } {
+  createConnectUrl(
+    userId: string,
+    timeZone = 'America/Sao_Paulo',
+    calendarName?: string
+  ): { url: string } {
     this.ensureConfiguredOrThrow();
 
     const codeVerifier = randomBytes(32).toString('base64url');
@@ -104,10 +127,15 @@ export class GoogleCalendarOAuthService {
       .update(codeVerifier)
       .digest('base64url');
 
+    const normalizedCalendarName = calendarName
+      ? this.normalizeCalendarName(calendarName)
+      : undefined;
+
     const state = this.tokenCrypto.signState({
       userId,
       codeVerifier,
       timeZone,
+      ...(normalizedCalendarName ? { calendarName: normalizedCalendarName } : {}),
       nonce: randomBytes(16).toString('base64url'),
       exp: Date.now() + OAUTH_STATE_TTL_MS,
     });
@@ -194,12 +222,18 @@ export class GoogleCalendarOAuthService {
 
       const timeZone =
         existing?.timeZone || statePayload.timeZone || 'America/Sao_Paulo';
+      const calendarName = this.normalizeCalendarName(
+        statePayload.calendarName || existing?.calendarName
+      );
       const calendarId =
         existing?.calendarId ||
-        (await this.apiClient.createDedicatedCalendar(
-          tokens.access_token,
-          timeZone
-        )).id;
+        (
+          await this.apiClient.createDedicatedCalendar(
+            tokens.access_token,
+            timeZone,
+            calendarName
+          )
+        ).id;
 
       const googleEmail = await this.apiClient.fetchUserEmail(
         tokens.access_token
@@ -215,6 +249,7 @@ export class GoogleCalendarOAuthService {
         encryptedRefreshToken: this.tokenCrypto.encrypt(refreshToken),
         tokenExpiresAt,
         calendarId,
+        calendarName,
         timeZone,
       });
 
@@ -246,7 +281,18 @@ export class GoogleCalendarOAuthService {
       ? Array.from(new Set(dto.defaultOffsetsMinutes)).sort((a, b) => a - b)
       : undefined;
 
+    let normalizedCalendarName: string | undefined;
+    if (dto.calendarName !== undefined) {
+      normalizedCalendarName = this.normalizeCalendarName(dto.calendarName);
+      if (normalizedCalendarName !== existing.calendarName) {
+        await this.renameRemoteCalendar(existing, normalizedCalendarName);
+      }
+    }
+
     await this.connectionsRepo.updatePreferences(userId, {
+      ...(normalizedCalendarName !== undefined
+        ? { calendarName: normalizedCalendarName }
+        : {}),
       ...(dto.timeZone !== undefined ? { timeZone: dto.timeZone } : {}),
       ...(dto.defaultReminderHour !== undefined
         ? { defaultReminderHour: dto.defaultReminderHour }
@@ -267,41 +313,49 @@ export class GoogleCalendarOAuthService {
 
   async disconnect(
     userId: string,
-    removeFutureEvents = false
-  ): Promise<{ disconnected: true; removedEventsCount: number }> {
+    _removeFutureEvents = false
+  ): Promise<GoogleCalendarDisconnectResponse> {
     const connection = await this.connectionsRepo.findByUserId(userId);
     if (!connection) {
-      return { disconnected: true, removedEventsCount: 0 };
+      return {
+        disconnected: true,
+        calendarDeleted: true,
+        removedEventsCount: 0,
+      };
     }
 
+    let calendarDeleted = false;
     let removedEventsCount = 0;
 
-    if (removeFutureEvents && this.isConfigured()) {
+    if (this.isConfigured()) {
       try {
         const accessToken = await this.ensureValidAccessToken(connection);
-        const todayStart = new Date();
-        todayStart.setUTCHours(0, 0, 0, 0);
-        const futureEvents =
-          await this.reminderEventsRepo.findSyncedFutureEventsForUser(
-            userId,
-            todayStart
+        try {
+          await this.apiClient.deleteCalendar(
+            accessToken,
+            connection.calendarId
           );
-
-        for (const event of futureEvents) {
-          if (!event.googleEventId) continue;
-          try {
-            await this.apiClient.deleteEvent(
-              accessToken,
-              connection.calendarId,
-              event.googleEventId
+          calendarDeleted = true;
+        } catch (error) {
+          if (error instanceof GoogleCalendarApiError && error.isNotFound) {
+            calendarDeleted = true;
+          } else if (
+            !(error instanceof GoogleCalendarApiError && error.isInvalidGrant)
+          ) {
+            this.logger.warn(
+              `Falha ao excluir agenda ${connection.calendarId} no Google Calendar: ${(error as Error).message}`
             );
-            removedEventsCount += 1;
-          } catch {
-            // best-effort cleanup during disconnect
+            removedEventsCount = await this.deleteFutureEventsBestEffort(
+              userId,
+              connection,
+              accessToken
+            );
           }
         }
-      } catch {
-        // best-effort cleanup during disconnect
+      } catch (error) {
+        this.logger.warn(
+          `Não foi possível obter token válido para excluir agenda ao desconectar usuário ${userId}: ${(error as Error).message}`
+        );
       }
     }
 
@@ -319,16 +373,211 @@ export class GoogleCalendarOAuthService {
     await this.reminderEventsRepo.deleteByUserId(userId);
     await this.connectionsRepo.deleteByUserId(userId);
 
-    return { disconnected: true, removedEventsCount };
+    return { disconnected: true, calendarDeleted, removedEventsCount };
+  }
+
+  async validateConnection(userId: string): Promise<ValidateConnectionResult> {
+    const connection = await this.connectionsRepo.findByUserId(userId);
+    if (!connection) {
+      return {
+        outcome: 'DISCONNECTED',
+        connection: null,
+        accessToken: null,
+        tokenRecovered: false,
+        calendarRecreated: false,
+        calendarNameSynced: false,
+        message: null,
+      };
+    }
+
+    if (!this.isConfigured()) {
+      return {
+        outcome: 'TRANSIENT_ERROR',
+        connection,
+        accessToken: null,
+        tokenRecovered: false,
+        calendarRecreated: false,
+        calendarNameSynced: false,
+        message: 'Integração com Google Calendar não está configurada neste ambiente.',
+      };
+    }
+
+    const wasReauthRequired =
+      connection.status === GoogleCalendarConnectionStatus.REAUTH_REQUIRED;
+
+    let accessToken: string;
+    try {
+      accessToken = await this.ensureValidAccessToken(connection);
+    } catch (error) {
+      if (error instanceof GoogleCalendarApiError && error.isInvalidGrant) {
+        return {
+          outcome: 'REAUTH_REQUIRED',
+          connection: {
+            ...connection,
+            status: GoogleCalendarConnectionStatus.REAUTH_REQUIRED,
+            lastError: REAUTH_REQUIRED_MESSAGE,
+          },
+          accessToken: null,
+          tokenRecovered: false,
+          calendarRecreated: false,
+          calendarNameSynced: false,
+          message: REAUTH_REQUIRED_MESSAGE,
+        };
+      }
+      return {
+        outcome: 'TRANSIENT_ERROR',
+        connection,
+        accessToken: null,
+        tokenRecovered: false,
+        calendarRecreated: false,
+        calendarNameSynced: false,
+        message: TRANSIENT_ERROR_MESSAGE,
+      };
+    }
+
+    let remoteCalendar: { id: string; summary?: string; timeZone?: string } | null =
+      null;
+    let calendarRecreated = false;
+    let tokenRecovered = wasReauthRequired;
+    let calendarNameSynced = false;
+
+    try {
+      remoteCalendar = await this.fetchCalendarWithForcedRetry(
+        connection,
+        accessToken
+      );
+      accessToken = remoteCalendar.accessToken;
+      if (remoteCalendar.tokenRefreshed && wasReauthRequired) {
+        tokenRecovered = true;
+      }
+    } catch (error) {
+      if (error instanceof GoogleCalendarApiError && error.isInvalidGrant) {
+        await this.connectionsRepo.markStatus(
+          connection.userId,
+          GoogleCalendarConnectionStatus.REAUTH_REQUIRED,
+          REAUTH_REQUIRED_MESSAGE
+        );
+        return {
+          outcome: 'REAUTH_REQUIRED',
+          connection: {
+            ...connection,
+            status: GoogleCalendarConnectionStatus.REAUTH_REQUIRED,
+            lastError: REAUTH_REQUIRED_MESSAGE,
+          },
+          accessToken: null,
+          tokenRecovered: false,
+          calendarRecreated: false,
+          calendarNameSynced: false,
+          message: REAUTH_REQUIRED_MESSAGE,
+        };
+      }
+
+      if (error instanceof GoogleCalendarApiError && error.isNotFound) {
+        try {
+          const newCalendarId = await this.recreateDedicatedCalendar(
+            connection,
+            accessToken
+          );
+          connection.calendarId = newCalendarId;
+          calendarRecreated = true;
+        } catch (recreateError) {
+          if (
+            recreateError instanceof GoogleCalendarApiError &&
+            recreateError.isInvalidGrant
+          ) {
+            await this.connectionsRepo.markStatus(
+              connection.userId,
+              GoogleCalendarConnectionStatus.REAUTH_REQUIRED,
+              REAUTH_REQUIRED_MESSAGE
+            );
+            return {
+              outcome: 'REAUTH_REQUIRED',
+              connection: {
+                ...connection,
+                status: GoogleCalendarConnectionStatus.REAUTH_REQUIRED,
+                lastError: REAUTH_REQUIRED_MESSAGE,
+              },
+              accessToken: null,
+              tokenRecovered: false,
+              calendarRecreated: false,
+              calendarNameSynced: false,
+              message: REAUTH_REQUIRED_MESSAGE,
+            };
+          }
+          return {
+            outcome: 'TRANSIENT_ERROR',
+            connection,
+            accessToken: null,
+            tokenRecovered: false,
+            calendarRecreated: false,
+            calendarNameSynced: false,
+            message: TRANSIENT_ERROR_MESSAGE,
+          };
+        }
+      } else {
+        return {
+          outcome: 'TRANSIENT_ERROR',
+          connection,
+          accessToken: null,
+          tokenRecovered: false,
+          calendarRecreated: false,
+          calendarNameSynced: false,
+          message: TRANSIENT_ERROR_MESSAGE,
+        };
+      }
+    }
+
+    if (
+      connection.status !== GoogleCalendarConnectionStatus.ACTIVE ||
+      connection.lastError !== null
+    ) {
+      await this.connectionsRepo.markStatus(
+        connection.userId,
+        GoogleCalendarConnectionStatus.ACTIVE,
+        null
+      );
+      connection.status = GoogleCalendarConnectionStatus.ACTIVE;
+      connection.lastError = null;
+      if (wasReauthRequired) {
+        tokenRecovered = true;
+      }
+    }
+
+    if (!calendarRecreated && remoteCalendar?.summary) {
+      const normalizedRemoteSummary = this.normalizeCalendarName(
+        remoteCalendar.summary
+      );
+      if (normalizedRemoteSummary !== connection.calendarName) {
+        await this.connectionsRepo.updateCalendarName(
+          connection.userId,
+          normalizedRemoteSummary
+        );
+        connection.calendarName = normalizedRemoteSummary;
+        calendarNameSynced = true;
+      }
+    }
+
+    const recovered = tokenRecovered || calendarRecreated || calendarNameSynced;
+    return {
+      outcome: recovered ? 'RECOVERED' : 'HEALTHY',
+      connection,
+      accessToken,
+      tokenRecovered,
+      calendarRecreated,
+      calendarNameSynced,
+      message: null,
+    };
   }
 
   async ensureValidAccessToken(
-    connection: UserGoogleCalendarConnection
+    connection: UserGoogleCalendarConnection,
+    options: { forceRefresh?: boolean } = {}
   ): Promise<string> {
     this.ensureConfiguredOrThrow();
 
     const now = Date.now();
     if (
+      !options.forceRefresh &&
       connection.tokenExpiresAt &&
       connection.tokenExpiresAt.getTime() - ACCESS_TOKEN_SAFETY_WINDOW_MS > now
     ) {
@@ -370,7 +619,7 @@ export class GoogleCalendarOAuthService {
         await this.connectionsRepo.markStatus(
           connection.userId,
           GoogleCalendarConnectionStatus.REAUTH_REQUIRED,
-          'Autorização do Google Calendar expirada ou revogada. Reconecte sua conta.'
+          REAUTH_REQUIRED_MESSAGE
         );
       }
       throw error;
@@ -379,14 +628,132 @@ export class GoogleCalendarOAuthService {
 
   async recreateDedicatedCalendar(
     connection: UserGoogleCalendarConnection,
-    accessToken: string
+    accessToken: string,
+    summaryOverride?: string
   ): Promise<string> {
+    const summary = this.normalizeCalendarName(
+      summaryOverride || connection.calendarName
+    );
     const created = await this.apiClient.createDedicatedCalendar(
       accessToken,
-      connection.timeZone
+      connection.timeZone,
+      summary
     );
     await this.connectionsRepo.updateCalendarId(connection.userId, created.id);
+    if (summaryOverride && summary !== connection.calendarName) {
+      await this.connectionsRepo.updateCalendarName(connection.userId, summary);
+      connection.calendarName = summary;
+    }
     return created.id;
+  }
+
+  private normalizeCalendarName(raw?: string | null): string {
+    const trimmed = (raw ?? '').trim();
+    if (!trimmed) {
+      return DEDICATED_CALENDAR_SUMMARY;
+    }
+    return trimmed.slice(0, MAX_GOOGLE_CALENDAR_NAME_LENGTH);
+  }
+
+  private async renameRemoteCalendar(
+    connection: UserGoogleCalendarConnection,
+    calendarName: string
+  ): Promise<void> {
+    try {
+      const accessToken = await this.ensureValidAccessToken(connection);
+      try {
+        await this.apiClient.updateCalendar(accessToken, connection.calendarId, {
+          summary: calendarName,
+        });
+      } catch (error) {
+        if (error instanceof GoogleCalendarApiError && error.isNotFound) {
+          await this.recreateDedicatedCalendar(
+            connection,
+            accessToken,
+            calendarName
+          );
+          return;
+        }
+        throw error;
+      }
+    } catch (error) {
+      if (error instanceof GoogleCalendarApiError && error.isInvalidGrant) {
+        await this.connectionsRepo.markStatus(
+          connection.userId,
+          GoogleCalendarConnectionStatus.REAUTH_REQUIRED,
+          REAUTH_REQUIRED_MESSAGE
+        );
+        throw new UnprocessableEntityException(REAUTH_REQUIRED_MESSAGE);
+      }
+      throw new BadGatewayException(
+        'Não foi possível renomear a agenda no Google Calendar no momento. Tente novamente.'
+      );
+    }
+  }
+
+  private async fetchCalendarWithForcedRetry(
+    connection: UserGoogleCalendarConnection,
+    initialAccessToken: string
+  ): Promise<{
+    id: string;
+    summary?: string;
+    timeZone?: string;
+    accessToken: string;
+    tokenRefreshed: boolean;
+  }> {
+    try {
+      const calendar = await this.apiClient.getCalendar(
+        initialAccessToken,
+        connection.calendarId
+      );
+      return { ...calendar, accessToken: initialAccessToken, tokenRefreshed: false };
+    } catch (error) {
+      if (error instanceof GoogleCalendarApiError && error.statusCode === 401) {
+        const refreshedToken = await this.ensureValidAccessToken(connection, {
+          forceRefresh: true,
+        });
+        const calendar = await this.apiClient.getCalendar(
+          refreshedToken,
+          connection.calendarId
+        );
+        return { ...calendar, accessToken: refreshedToken, tokenRefreshed: true };
+      }
+      throw error;
+    }
+  }
+
+  private async deleteFutureEventsBestEffort(
+    userId: string,
+    connection: UserGoogleCalendarConnection,
+    accessToken: string
+  ): Promise<number> {
+    let removedEventsCount = 0;
+    try {
+      const todayStart = new Date();
+      todayStart.setUTCHours(0, 0, 0, 0);
+      const futureEvents =
+        await this.reminderEventsRepo.findSyncedFutureEventsForUser(
+          userId,
+          todayStart
+        );
+
+      for (const event of futureEvents) {
+        if (!event.googleEventId) continue;
+        try {
+          await this.apiClient.deleteEvent(
+            accessToken,
+            connection.calendarId,
+            event.googleEventId
+          );
+          removedEventsCount += 1;
+        } catch {
+          // best-effort cleanup during disconnect
+        }
+      }
+    } catch {
+      // best-effort cleanup during disconnect
+    }
+    return removedEventsCount;
   }
 
   private ensureConfiguredOrThrow(): void {

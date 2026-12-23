@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -6,11 +7,13 @@ import {
   IsBoolean,
   IsEnum,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
   Max,
+  MaxLength,
   Min,
   Validate,
   ValidatorConstraint,
@@ -21,6 +24,10 @@ import { CalendarReminderMethod } from '../../../../infrastructure/database/pris
 export const MAX_GOOGLE_CALENDAR_REMINDER_MINUTES = 40320;
 export const MAX_GOOGLE_CALENDAR_REMINDER_OVERRIDES = 5;
 export const MAX_BATCH_ACCOUNT_CALENDAR_REMINDERS = 50;
+export const MAX_GOOGLE_CALENDAR_NAME_LENGTH = 120;
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 @ValidatorConstraint({ name: 'isValidIanaTimeZone', async: false })
 export class IsValidIanaTimeZoneConstraint
@@ -52,9 +59,32 @@ export class CreateConnectUrlDto {
   @IsString()
   @Validate(IsValidIanaTimeZoneConstraint)
   timeZone?: string;
+
+  @ApiPropertyOptional({
+    description: 'Nome personalizado da agenda dedicada no Google Calendar',
+    example: 'PayTrack — Vencimentos',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString({ message: 'O nome da agenda deve ser um texto válido' })
+  @IsNotEmpty({ message: 'Informe um nome para a agenda' })
+  @MaxLength(MAX_GOOGLE_CALENDAR_NAME_LENGTH, {
+    message: `O nome da agenda deve ter no máximo ${MAX_GOOGLE_CALENDAR_NAME_LENGTH} caracteres`,
+  })
+  calendarName?: string;
 }
 
 export class UpdateGoogleCalendarPreferencesDto {
+  @ApiPropertyOptional({ example: 'PayTrack — Vencimentos' })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString({ message: 'O nome da agenda deve ser um texto válido' })
+  @IsNotEmpty({ message: 'Informe um nome para a agenda' })
+  @MaxLength(MAX_GOOGLE_CALENDAR_NAME_LENGTH, {
+    message: `O nome da agenda deve ter no máximo ${MAX_GOOGLE_CALENDAR_NAME_LENGTH} caracteres`,
+  })
+  calendarName?: string;
+
   @ApiPropertyOptional({ example: 'America/Sao_Paulo' })
   @IsOptional()
   @IsString()
@@ -151,6 +181,37 @@ export class CalendarReminderInputDto {
     message: 'Canal de notificação inválido (use POPUP, EMAIL ou BOTH)',
   })
   method?: CalendarReminderMethod;
+}
+
+export interface GoogleCalendarDisconnectResponse {
+  disconnected: true;
+  calendarDeleted: boolean;
+  removedEventsCount: number;
+}
+
+export type GoogleCalendarValidationOutcome =
+  | 'DISCONNECTED'
+  | 'HEALTHY'
+  | 'RECOVERED'
+  | 'REAUTH_REQUIRED'
+  | 'TRANSIENT_ERROR';
+
+export interface GoogleCalendarValidationDetails {
+  outcome: GoogleCalendarValidationOutcome;
+  message: string | null;
+  tokenRecovered: boolean;
+  calendarRecreated: boolean;
+  calendarNameSynced: boolean;
+  reconciledCount: number;
+  recreatedEventsCount: number;
+  cleanedOrphanCount: number;
+  failedReconcileCount: number;
+  checkedAt: string;
+}
+
+export interface GoogleCalendarValidationResponse {
+  status: GoogleCalendarStatusResponse;
+  validation: GoogleCalendarValidationDetails;
 }
 
 export interface GoogleCalendarStatusResponse {

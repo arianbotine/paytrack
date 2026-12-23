@@ -585,6 +585,7 @@ model UserGoogleCalendarConnection {
   encryptedRefreshToken String                         @map("encrypted_refresh_token")
   tokenExpiresAt        DateTime?                      @map("token_expires_at")
   calendarId            String                         @map("calendar_id")
+  calendarName          String                         @default("PayTrack — Vencimentos") @map("calendar_name") @db.VarChar(120)
   timeZone              String                         @default("America/Sao_Paulo") @map("time_zone")
   defaultReminderHour   String                         @default("09:00") @map("default_reminder_hour") @db.VarChar(5)
   defaultOffsetsMinutes Int[]                          @default([1440]) @map("default_offsets_minutes")

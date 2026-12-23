@@ -28,7 +28,7 @@ export function IntegrationsPage() {
 
     if (status === 'connected') {
       showNotification(
-        'Google Calendar conectado! Agenda "PayTrack — Vencimentos" pronta para uso.',
+        'Google Calendar conectado! Sua agenda dedicada está pronta para uso.',
         'success'
       );
       queryClient.invalidateQueries({ queryKey: GOOGLE_CALENDAR_STATUS_KEY });

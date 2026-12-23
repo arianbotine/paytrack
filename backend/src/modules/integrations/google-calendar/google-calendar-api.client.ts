@@ -142,7 +142,8 @@ export class GoogleCalendarApiClient {
 
   async createDedicatedCalendar(
     accessToken: string,
-    timeZone: string
+    timeZone: string,
+    summary = DEDICATED_CALENDAR_SUMMARY
   ): Promise<{ id: string; summary: string }> {
     return this.requestJson<{ id: string; summary: string }>(
       `${GOOGLE_CALENDAR_API_BASE}/calendars`,
@@ -153,12 +154,106 @@ export class GoogleCalendarApiClient {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          summary: DEDICATED_CALENDAR_SUMMARY,
+          summary,
           description: DEDICATED_CALENDAR_DESCRIPTION,
           timeZone,
         }),
       }
     );
+  }
+
+  async getCalendar(
+    accessToken: string,
+    calendarId: string
+  ): Promise<{ id: string; summary?: string; timeZone?: string }> {
+    return this.requestJson<{ id: string; summary?: string; timeZone?: string }>(
+      `${GOOGLE_CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      }
+    );
+  }
+
+  async updateCalendar(
+    accessToken: string,
+    calendarId: string,
+    payload: { summary?: string; timeZone?: string }
+  ): Promise<{ id: string; summary?: string; timeZone?: string }> {
+    return this.requestJson<{ id: string; summary?: string; timeZone?: string }>(
+      `${GOOGLE_CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  async deleteCalendar(accessToken: string, calendarId: string): Promise<void> {
+    const response = await fetch(
+      `${GOOGLE_CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}`,
+      {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+      }
+    );
+
+    if (response.ok || response.status === 404 || response.status === 410) {
+      return;
+    }
+
+    await this.throwApiError(response);
+  }
+
+  async listCalendarEventIds(
+    accessToken: string,
+    calendarId: string
+  ): Promise<Set<string>> {
+    const eventIds = new Set<string>();
+    let pageToken: string | undefined;
+
+    do {
+      const params = new URLSearchParams({
+        fields: 'items(id,status),nextPageToken',
+        maxResults: '2500',
+        singleEvents: 'false',
+      });
+      if (pageToken) {
+        params.set('pageToken', pageToken);
+      }
+
+      const data = await this.requestJson<{
+        items?: Array<{ id?: string; status?: string }>;
+        nextPageToken?: string;
+      }>(
+        `${GOOGLE_CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events?${params.toString()}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
+      );
+
+      for (const item of data.items ?? []) {
+        if (item.id && item.status !== 'cancelled') {
+          eventIds.add(item.id);
+        }
+      }
+
+      pageToken = data.nextPageToken;
+    } while (pageToken);
+
+    return eventIds;
   }
 
   async insertEvent(

@@ -55,7 +55,23 @@ export class GoogleCalendarController {
     @CurrentUser('sub') userId: string,
     @Body() dto: CreateConnectUrlDto
   ) {
-    return this.oauthService.createConnectUrl(userId, dto.timeZone);
+    return this.oauthService.createConnectUrl(
+      userId,
+      dto.timeZone,
+      dto.calendarName
+    );
+  }
+
+  @Post('validate')
+  @SkipOrganizationCheck()
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Valida a conexão no Google Calendar, executa auto-recuperação e reconcilia lembretes em aberto',
+  })
+  async validateConnection(@CurrentUser('sub') userId: string) {
+    return this.syncService.validateAndReconcileConnection(userId);
   }
 
   @Get('callback')

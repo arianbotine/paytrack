@@ -35,6 +35,7 @@ import {
   BatchAccountCalendarReminderItemStatus,
   BatchScheduleAccountCalendarRemindersResult,
   CalendarReminderInputDto,
+  GoogleCalendarValidationResponse,
   ScheduleAccountCalendarRemindersDto,
   ScheduleAccountCalendarRemindersResult,
 } from './dto/google-calendar.dto';
@@ -744,6 +745,237 @@ export class CalendarReminderSyncService {
         }
       }
     );
+  }
+
+  async validateAndReconcileConnection(
+    userId: string
+  ): Promise<GoogleCalendarValidationResponse> {
+    const validation = await this.oauthService.validateConnection(userId);
+    const checkedAt = new Date().toISOString();
+
+    if (
+      validation.outcome === 'DISCONNECTED' ||
+      validation.outcome === 'REAUTH_REQUIRED' ||
+      validation.outcome === 'TRANSIENT_ERROR' ||
+      !validation.connection ||
+      !validation.accessToken
+    ) {
+      return {
+        status: await this.oauthService.getStatus(userId),
+        validation: {
+          outcome: validation.outcome,
+          message: validation.message,
+          tokenRecovered: validation.tokenRecovered,
+          calendarRecreated: validation.calendarRecreated,
+          calendarNameSynced: validation.calendarNameSynced,
+          reconciledCount: 0,
+          recreatedEventsCount: 0,
+          cleanedOrphanCount: 0,
+          failedReconcileCount: 0,
+          checkedAt,
+        },
+      };
+    }
+
+    const reconcileSummary = await this.reconcileUserReminders(
+      validation.connection,
+      validation.accessToken,
+      { calendarRecreated: validation.calendarRecreated }
+    );
+
+    const hasReconciledChanges =
+      reconcileSummary.reconciledCount > 0 ||
+      reconcileSummary.cleanedOrphanCount > 0 ||
+      reconcileSummary.failedReconcileCount > 0;
+
+    const finalOutcome =
+      validation.outcome === 'RECOVERED' || hasReconciledChanges
+        ? 'RECOVERED'
+        : 'HEALTHY';
+
+    const message = this.buildValidationSummaryMessage({
+      tokenRecovered: validation.tokenRecovered,
+      calendarRecreated: validation.calendarRecreated,
+      calendarNameSynced: validation.calendarNameSynced,
+      calendarName: validation.connection.calendarName,
+      ...reconcileSummary,
+    });
+
+    return {
+      status: await this.oauthService.getStatus(userId),
+      validation: {
+        outcome: finalOutcome,
+        message,
+        tokenRecovered: validation.tokenRecovered,
+        calendarRecreated: validation.calendarRecreated,
+        calendarNameSynced: validation.calendarNameSynced,
+        ...reconcileSummary,
+        checkedAt,
+      },
+    };
+  }
+
+  async reconcileUserReminders(
+    connection: UserGoogleCalendarConnection,
+    accessToken: string,
+    options: { calendarRecreated?: boolean } = {}
+  ): Promise<{
+    reconciledCount: number;
+    recreatedEventsCount: number;
+    cleanedOrphanCount: number;
+    failedReconcileCount: number;
+  }> {
+    const records = await this.reminderEventsRepo.findAllWithContextByUserId(
+      connection.userId
+    );
+    if (records.length === 0) {
+      return {
+        reconciledCount: 0,
+        recreatedEventsCount: 0,
+        cleanedOrphanCount: 0,
+        failedReconcileCount: 0,
+      };
+    }
+
+    let remoteEventIds: Set<string> | null = null;
+    if (!options.calendarRecreated) {
+      try {
+        remoteEventIds = await this.apiClient.listCalendarEventIds(
+          accessToken,
+          connection.calendarId
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Falha ao listar eventos remotos da agenda ${connection.calendarId} durante reconciliação: ${(error as Error).message}`
+        );
+      }
+    }
+
+    const orphanPaidIds: string[] = [];
+    const toSync: Array<{
+      record: CalendarReminderEventWithContext;
+      account: AccountContextForCalendar;
+      installment: InstallmentSnapshotForCalendar;
+      shouldRecreate: boolean;
+    }> = [];
+
+    for (const record of records) {
+      const extracted = this.extractAccountAndInstallment(record);
+      if (!extracted) {
+        orphanPaidIds.push(record.id);
+        continue;
+      }
+
+      const isPaid = extracted.installment.status === AccountStatus.PAID;
+      const isRemoteMissing =
+        Boolean(options.calendarRecreated) ||
+        !record.googleEventId ||
+        (remoteEventIds !== null && !remoteEventIds.has(record.googleEventId));
+
+      if (isPaid) {
+        if (isRemoteMissing) {
+          orphanPaidIds.push(record.id);
+        } else if (record.syncStatus !== CalendarSyncStatus.SYNCED) {
+          toSync.push({
+            record,
+            account: extracted.account,
+            installment: extracted.installment,
+            shouldRecreate: false,
+          });
+        }
+        continue;
+      }
+
+      if (isRemoteMissing || record.syncStatus !== CalendarSyncStatus.SYNCED) {
+        toSync.push({
+          record,
+          account: extracted.account,
+          installment: extracted.installment,
+          shouldRecreate: isRemoteMissing,
+        });
+      }
+    }
+
+    if (orphanPaidIds.length > 0) {
+      await this.reminderEventsRepo.deleteByIds(orphanPaidIds);
+    }
+
+    let reconciledCount = 0;
+    let recreatedEventsCount = 0;
+    let failedReconcileCount = 0;
+
+    await this.runWithConcurrency(
+      toSync,
+      MAX_CONCURRENT_GOOGLE_CALLS,
+      async item => {
+        const recordForSync = item.shouldRecreate
+          ? { ...item.record, googleEventId: null }
+          : item.record;
+        const outcome = await this.syncSingleRecord(
+          connection,
+          recordForSync,
+          item.account,
+          item.installment
+        );
+        if (outcome === 'SYNCED') {
+          reconciledCount += 1;
+          if (item.shouldRecreate) {
+            recreatedEventsCount += 1;
+          }
+        } else {
+          failedReconcileCount += 1;
+        }
+      }
+    );
+
+    return {
+      reconciledCount,
+      recreatedEventsCount,
+      cleanedOrphanCount: orphanPaidIds.length,
+      failedReconcileCount,
+    };
+  }
+
+  private buildValidationSummaryMessage(summary: {
+    tokenRecovered: boolean;
+    calendarRecreated: boolean;
+    calendarNameSynced: boolean;
+    calendarName: string;
+    reconciledCount: number;
+    recreatedEventsCount: number;
+    cleanedOrphanCount: number;
+    failedReconcileCount: number;
+  }): string | null {
+    const parts: string[] = [];
+    if (summary.tokenRecovered) {
+      parts.push('conexão restaurada automaticamente');
+    }
+    if (summary.calendarRecreated) {
+      parts.push(`agenda "${summary.calendarName}" recriada automaticamente`);
+    }
+    if (summary.calendarNameSynced) {
+      parts.push(`nome da agenda atualizado para "${summary.calendarName}"`);
+    }
+    if (summary.reconciledCount > 0) {
+      parts.push(
+        `${summary.reconciledCount} lembrete${summary.reconciledCount > 1 ? 's' : ''} ressincronizado${summary.reconciledCount > 1 ? 's' : ''}`
+      );
+    }
+    if (summary.cleanedOrphanCount > 0) {
+      parts.push(
+        `${summary.cleanedOrphanCount} vínculo${summary.cleanedOrphanCount > 1 ? 's' : ''} antigo${summary.cleanedOrphanCount > 1 ? 's' : ''} quitado${summary.cleanedOrphanCount > 1 ? 's' : ''} limpo${summary.cleanedOrphanCount > 1 ? 's' : ''}`
+      );
+    }
+    if (summary.failedReconcileCount > 0) {
+      parts.push(
+        `${summary.failedReconcileCount} lembrete${summary.failedReconcileCount > 1 ? 's' : ''} não pôde${summary.failedReconcileCount > 1 ? 'ram' : ''} ser ressincronizado${summary.failedReconcileCount > 1 ? 's' : ''}`
+      );
+    }
+    if (parts.length === 0) {
+      return null;
+    }
+    const joined = parts.join('; ');
+    return `${joined.charAt(0).toUpperCase()}${joined.slice(1)}.`;
   }
 
   async retryReminder(

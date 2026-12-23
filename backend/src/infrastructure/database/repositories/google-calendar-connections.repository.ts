@@ -16,10 +16,12 @@ export interface UpsertGoogleCalendarConnectionData {
   encryptedRefreshToken: string;
   tokenExpiresAt?: Date | null;
   calendarId: string;
+  calendarName?: string;
   timeZone?: string;
 }
 
 export interface UpdateGoogleCalendarPreferencesData {
+  calendarName?: string;
   timeZone?: string;
   defaultReminderHour?: string;
   defaultOffsetsMinutes?: number[];
@@ -75,6 +77,7 @@ export class GoogleCalendarConnectionsRepository {
           encryptedRefreshToken: data.encryptedRefreshToken,
           tokenExpiresAt: data.tokenExpiresAt ?? null,
           calendarId: data.calendarId,
+          ...(data.calendarName ? { calendarName: data.calendarName } : {}),
           timeZone: data.timeZone ?? 'America/Sao_Paulo',
           status: GoogleCalendarConnectionStatus.ACTIVE,
           lastError: null,
@@ -85,6 +88,7 @@ export class GoogleCalendarConnectionsRepository {
           encryptedRefreshToken: data.encryptedRefreshToken,
           tokenExpiresAt: data.tokenExpiresAt ?? null,
           calendarId: data.calendarId,
+          ...(data.calendarName ? { calendarName: data.calendarName } : {}),
           ...(data.timeZone ? { timeZone: data.timeZone } : {}),
           status: GoogleCalendarConnectionStatus.ACTIVE,
           lastError: null,
@@ -133,6 +137,22 @@ export class GoogleCalendarConnectionsRepository {
       return await db.userGoogleCalendarConnection.update({
         where: { userId },
         data: { calendarId },
+      });
+    } catch (error) {
+      PrismaErrorHandler.handleError(error, 'Conexão Google Calendar');
+    }
+  }
+
+  async updateCalendarName(
+    userId: string,
+    calendarName: string,
+    tx?: TransactionContext
+  ): Promise<UserGoogleCalendarConnection> {
+    const db = resolveDbClient(this.prisma, tx);
+    try {
+      return await db.userGoogleCalendarConnection.update({
+        where: { userId },
+        data: { calendarName },
       });
     } catch (error) {
       PrismaErrorHandler.handleError(error, 'Conexão Google Calendar');

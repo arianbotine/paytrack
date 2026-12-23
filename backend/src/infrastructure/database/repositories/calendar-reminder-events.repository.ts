@@ -325,6 +325,25 @@ export class CalendarReminderEventsRepository {
     }
   }
 
+  async findAllWithContextByUserId(
+    userId: string,
+    tx?: TransactionContext
+  ): Promise<CalendarReminderEventWithContext[]> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.calendarReminderEvent.findMany({
+      where: { userId },
+      include: CALENDAR_REMINDER_WITH_INSTALLMENTS_INCLUDE,
+    });
+  }
+
+  async deleteByIds(ids: string[], tx?: TransactionContext): Promise<void> {
+    if (ids.length === 0) return;
+    const db = resolveDbClient(this.prisma, tx);
+    await db.calendarReminderEvent.deleteMany({
+      where: { id: { in: ids } },
+    });
+  }
+
   async deleteByUserId(userId: string, tx?: TransactionContext): Promise<void> {
     const db = resolveDbClient(this.prisma, tx);
     await db.calendarReminderEvent.deleteMany({

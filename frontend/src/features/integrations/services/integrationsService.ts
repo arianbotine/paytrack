@@ -28,11 +28,43 @@ export interface GoogleCalendarStatusResponse {
 }
 
 export interface UpdateGoogleCalendarPreferencesPayload {
+  calendarName?: string;
   timeZone?: string;
   defaultReminderHour?: string;
   defaultOffsetsMinutes?: number[];
   defaultMethod?: CalendarReminderMethod;
   autoEnableOnCreate?: boolean;
+}
+
+export interface GoogleCalendarDisconnectResponse {
+  disconnected: true;
+  calendarDeleted: boolean;
+  removedEventsCount: number;
+}
+
+export type GoogleCalendarValidationOutcome =
+  | 'DISCONNECTED'
+  | 'HEALTHY'
+  | 'RECOVERED'
+  | 'REAUTH_REQUIRED'
+  | 'TRANSIENT_ERROR';
+
+export interface GoogleCalendarValidationDetails {
+  outcome: GoogleCalendarValidationOutcome;
+  message: string | null;
+  tokenRecovered: boolean;
+  calendarRecreated: boolean;
+  calendarNameSynced: boolean;
+  reconciledCount: number;
+  recreatedEventsCount: number;
+  cleanedOrphanCount: number;
+  failedReconcileCount: number;
+  checkedAt: string;
+}
+
+export interface GoogleCalendarValidationResponse {
+  status: GoogleCalendarStatusResponse;
+  validation: GoogleCalendarValidationDetails;
 }
 
 export interface CalendarReminderInput {
@@ -109,11 +141,22 @@ export const integrationsService = {
   },
 
   async createGoogleCalendarConnectUrl(
-    timeZone?: string
+    timeZone?: string,
+    calendarName?: string
   ): Promise<{ url: string }> {
+    const payload: { timeZone?: string; calendarName?: string } = {};
+    if (timeZone) payload.timeZone = timeZone;
+    if (calendarName?.trim()) payload.calendarName = calendarName.trim();
     const response = await api.post<{ url: string }>(
       '/integrations/google-calendar/connect-url',
-      timeZone ? { timeZone } : {}
+      payload
+    );
+    return response.data;
+  },
+
+  async validateGoogleCalendarConnection(): Promise<GoogleCalendarValidationResponse> {
+    const response = await api.post<GoogleCalendarValidationResponse>(
+      '/integrations/google-calendar/validate'
     );
     return response.data;
   },
@@ -129,14 +172,14 @@ export const integrationsService = {
   },
 
   async disconnectGoogleCalendar(
-    removeFutureEvents: boolean
-  ): Promise<{ disconnected: true; removedEventsCount: number }> {
-    const response = await api.delete<{
-      disconnected: true;
-      removedEventsCount: number;
-    }>('/integrations/google-calendar/disconnect', {
-      data: { removeFutureEvents },
-    });
+    removeFutureEvents = false
+  ): Promise<GoogleCalendarDisconnectResponse> {
+    const response = await api.delete<GoogleCalendarDisconnectResponse>(
+      '/integrations/google-calendar/disconnect',
+      {
+        data: { removeFutureEvents },
+      }
+    );
     return response.data;
   },
 

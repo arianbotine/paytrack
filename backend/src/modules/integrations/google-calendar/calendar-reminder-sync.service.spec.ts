@@ -84,15 +84,32 @@ describe('CalendarReminderSyncService', () => {
       findLatestTemplatesForPayableAllUsers: vi.fn().mockResolvedValue([]),
       findLatestTemplatesForReceivableAllUsers: vi.fn().mockResolvedValue([]),
       findByIdForUserAndOrg: vi.fn().mockResolvedValue(null),
+      findAllWithContextByUserId: vi.fn().mockResolvedValue([]),
+      deleteByIds: vi.fn().mockResolvedValue(undefined),
     };
     oauthService = {
       ensureValidAccessToken: vi.fn().mockResolvedValue('access-token'),
       recreateDedicatedCalendar: vi.fn().mockResolvedValue('cal-recreated'),
+      validateConnection: vi.fn(),
+      getStatus: vi.fn().mockResolvedValue({
+        configured: true,
+        connected: true,
+        status: GoogleCalendarConnectionStatus.ACTIVE,
+        googleEmail: 'user@gmail.com',
+        calendarName: 'PayTrack — Vencimentos',
+        timeZone: 'America/Sao_Paulo',
+        defaultReminderHour: '09:00',
+        defaultOffsetsMinutes: [1440],
+        defaultMethod: CalendarReminderMethod.POPUP,
+        autoEnableOnCreate: false,
+        lastError: null,
+      }),
     };
     apiClient = {
       insertEvent: vi.fn().mockResolvedValue({ id: 'google-evt-1' }),
       patchEvent: vi.fn().mockResolvedValue({ id: 'google-evt-1' }),
       deleteEvent: vi.fn().mockResolvedValue(undefined),
+      listCalendarEventIds: vi.fn().mockResolvedValue(new Set<string>()),
     };
     payablesRepo = {
       findByIdWithCompleteDetails: vi.fn().mockResolvedValue(null),
@@ -710,6 +727,189 @@ describe('CalendarReminderSyncService', () => {
           start: expect.objectContaining({ dateTime: expect.stringContaining('T11:00:00') }),
         })
       );
+    });
+  });
+
+  describe('validateAndReconcileConnection', () => {
+    it('recria eventos em aberto removidos no Google, reenvia falhas e limpa vínculos órfãos quitados', async () => {
+      const dueDate = new Date('2026-12-30T00:00:00.000Z');
+      oauthService.validateConnection.mockResolvedValue({
+        outcome: 'HEALTHY',
+        connection: { ...baseConnection, calendarName: 'PayTrack — Vencimentos' },
+        accessToken: 'access-token',
+        tokenRecovered: false,
+        calendarRecreated: false,
+        calendarNameSynced: false,
+        message: null,
+      });
+
+      apiClient.listCalendarEventIds.mockResolvedValue(new Set(['evt-ok']));
+
+      reminderEventsRepo.findAllWithContextByUserId.mockResolvedValue([
+        {
+          id: 'rem-open-deleted',
+          organizationId: 'org-1',
+          userId: 'user-1',
+          accountType: CalendarAccountType.PAYABLE,
+          payableInstallmentId: 'inst-open-del',
+          receivableInstallmentId: null,
+          googleEventId: 'evt-deleted-manually',
+          reminderHour: '09:00',
+          offsetsMinutes: [1440],
+          method: CalendarReminderMethod.POPUP,
+          syncStatus: CalendarSyncStatus.SYNCED,
+          organization: { id: 'org-1', name: 'Empresa Alpha' },
+          payableInstallment: {
+            id: 'inst-open-del',
+            installmentNumber: 1,
+            totalInstallments: 1,
+            amount: 150,
+            paidAmount: 0,
+            dueDate,
+            status: AccountStatus.PENDING,
+            notes: null,
+            payable: {
+              id: 'pay-1',
+              vendor: { id: 'v1', name: 'Fornecedor A' },
+              category: null,
+              notes: null,
+            },
+          },
+          receivableInstallment: null,
+        },
+        {
+          id: 'rem-paid-deleted',
+          organizationId: 'org-1',
+          userId: 'user-1',
+          accountType: CalendarAccountType.PAYABLE,
+          payableInstallmentId: 'inst-paid-del',
+          receivableInstallmentId: null,
+          googleEventId: 'evt-paid-gone',
+          reminderHour: '09:00',
+          offsetsMinutes: [1440],
+          method: CalendarReminderMethod.POPUP,
+          syncStatus: CalendarSyncStatus.SYNCED,
+          organization: { id: 'org-1', name: 'Empresa Alpha' },
+          payableInstallment: {
+            id: 'inst-paid-del',
+            installmentNumber: 1,
+            totalInstallments: 1,
+            amount: 200,
+            paidAmount: 200,
+            dueDate,
+            status: AccountStatus.PAID,
+            notes: null,
+            payable: {
+              id: 'pay-2',
+              vendor: { id: 'v2', name: 'Fornecedor B' },
+              category: null,
+              notes: null,
+            },
+          },
+          receivableInstallment: null,
+        },
+        {
+          id: 'rem-failed-present',
+          organizationId: 'org-2',
+          userId: 'user-1',
+          accountType: CalendarAccountType.PAYABLE,
+          payableInstallmentId: 'inst-failed',
+          receivableInstallmentId: null,
+          googleEventId: 'evt-ok',
+          reminderHour: '09:00',
+          offsetsMinutes: [1440],
+          method: CalendarReminderMethod.POPUP,
+          syncStatus: CalendarSyncStatus.FAILED,
+          organization: { id: 'org-2', name: 'Empresa Beta' },
+          payableInstallment: {
+            id: 'inst-failed',
+            installmentNumber: 1,
+            totalInstallments: 1,
+            amount: 300,
+            paidAmount: 0,
+            dueDate,
+            status: AccountStatus.PARTIAL,
+            notes: null,
+            payable: {
+              id: 'pay-3',
+              vendor: { id: 'v3', name: 'Fornecedor C' },
+              category: null,
+              notes: null,
+            },
+          },
+          receivableInstallment: null,
+        },
+      ]);
+
+      const result = await service.validateAndReconcileConnection('user-1');
+
+      expect(result.validation.outcome).toBe('RECOVERED');
+      expect(result.validation.reconciledCount).toBe(2);
+      expect(result.validation.recreatedEventsCount).toBe(1);
+      expect(result.validation.cleanedOrphanCount).toBe(1);
+      expect(reminderEventsRepo.deleteByIds).toHaveBeenCalledWith([
+        'rem-paid-deleted',
+      ]);
+      expect(apiClient.insertEvent).toHaveBeenCalledTimes(1);
+      expect(apiClient.patchEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('não chama listCalendarEventIds quando a agenda acabou de ser recriada e ressincroniza parcelas em aberto', async () => {
+      const dueDate = new Date('2026-12-30T00:00:00.000Z');
+      oauthService.validateConnection.mockResolvedValue({
+        outcome: 'RECOVERED',
+        connection: { ...baseConnection, calendarId: 'cal-new', calendarName: 'Minha Agenda' },
+        accessToken: 'access-token',
+        tokenRecovered: false,
+        calendarRecreated: true,
+        calendarNameSynced: false,
+        message: null,
+      });
+
+      reminderEventsRepo.findAllWithContextByUserId.mockResolvedValue([
+        {
+          id: 'rem-open',
+          organizationId: 'org-1',
+          userId: 'user-1',
+          accountType: CalendarAccountType.PAYABLE,
+          payableInstallmentId: 'inst-open',
+          receivableInstallmentId: null,
+          googleEventId: 'old-evt-id',
+          reminderHour: '09:00',
+          offsetsMinutes: [1440],
+          method: CalendarReminderMethod.POPUP,
+          syncStatus: CalendarSyncStatus.SYNCED,
+          organization: { id: 'org-1', name: 'Empresa Alpha' },
+          payableInstallment: {
+            id: 'inst-open',
+            installmentNumber: 1,
+            totalInstallments: 1,
+            amount: 100,
+            paidAmount: 0,
+            dueDate,
+            status: AccountStatus.PENDING,
+            notes: null,
+            payable: {
+              id: 'pay-1',
+              vendor: { id: 'v1', name: 'Fornecedor A' },
+              category: null,
+              notes: null,
+            },
+          },
+          receivableInstallment: null,
+        },
+      ]);
+
+      const result = await service.validateAndReconcileConnection('user-1');
+
+      expect(apiClient.listCalendarEventIds).not.toHaveBeenCalled();
+      expect(apiClient.insertEvent).toHaveBeenCalledWith(
+        'access-token',
+        'cal-new',
+        expect.anything()
+      );
+      expect(result.validation.calendarRecreated).toBe(true);
+      expect(result.validation.recreatedEventsCount).toBe(1);
     });
   });
 });

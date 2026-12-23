@@ -47,22 +47,50 @@ export function useUpdateGoogleCalendarPreferences() {
   });
 }
 
+export function useValidateGoogleCalendarConnection() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: integrationsService.validateGoogleCalendarConnection,
+    onSuccess: result => {
+      queryClient.setQueryData(GOOGLE_CALENDAR_STATUS_KEY, result.status);
+      if (
+        result.validation.calendarRecreated ||
+        result.validation.reconciledCount > 0 ||
+        result.validation.cleanedOrphanCount > 0
+      ) {
+        void queryClient.invalidateQueries({ queryKey: ['payables'] });
+        void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      }
+    },
+  });
+}
+
 export function useDisconnectGoogleCalendar() {
   const queryClient = useQueryClient();
   const { showNotification } = useUIStore();
 
   return useMutation({
-    mutationFn: (removeFutureEvents: boolean) =>
-      integrationsService.disconnectGoogleCalendar(removeFutureEvents),
+    mutationFn: () => integrationsService.disconnectGoogleCalendar(false),
     onSuccess: result => {
       queryClient.invalidateQueries({ queryKey: GOOGLE_CALENDAR_STATUS_KEY });
       queryClient.invalidateQueries({ queryKey: ['payables'] });
       queryClient.invalidateQueries({ queryKey: ['receivables'] });
-      const extra =
-        result.removedEventsCount > 0
-          ? ` (${result.removedEventsCount} evento${result.removedEventsCount > 1 ? 's' : ''} futuro${result.removedEventsCount > 1 ? 's' : ''} removido${result.removedEventsCount > 1 ? 's' : ''})`
-          : '';
-      showNotification(`Google Calendar desconectado${extra}.`, 'success');
+      if (result.calendarDeleted) {
+        showNotification(
+          'Google Calendar desconectado e agenda dedicada removida.',
+          'success'
+        );
+      } else {
+        const extra =
+          result.removedEventsCount > 0
+            ? ` ${result.removedEventsCount} evento${result.removedEventsCount > 1 ? 's' : ''} futuro${result.removedEventsCount > 1 ? 's' : ''} foi${result.removedEventsCount > 1 ? 'ram' : ''} removido${result.removedEventsCount > 1 ? 's' : ''}.`
+            : '';
+        showNotification(
+          `Google Calendar desconectado no PayTrack, mas não foi possível remover a agenda automaticamente no Google.${extra} Se ela ainda aparecer, exclua-a manualmente.`,
+          'warning'
+        );
+      }
     },
     onError: (error: { response?: { data?: { message?: string } } }) => {
       showNotification(
