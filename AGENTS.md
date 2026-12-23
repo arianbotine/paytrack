@@ -44,6 +44,7 @@ Este arquivo atua como **índice canônico** das rules modulares em `.agents/rul
 | [multi-tenancy-and-financial.md](.agents/rules/multi-tenancy-and-financial.md) | Sob demanda (endpoints, dados, valores e datas) | Isolamento por `organizationId` e contratos financeiros (`Decimal(15,2)`, UTC/ISO) |
 | [backend-architecture.md](.agents/rules/backend-architecture.md)            | `backend/src/**`                    | Convivência entre módulos refatorados e legados sem migrações incidentais        |
 | [database-migrations.md](.agents/rules/database-migrations.md)              | Sob demanda (schema e migrações)    | Revisão do `schema.prisma`, migrações versionadas e proibição de `db push`       |
+| [ux-and-impeccable.md](.agents/rules/ux-and-impeccable.md)                  | Sob demanda (UX/UI direto ou OpenSpec) | Uso proativo da skill `impeccable` em qualquer tarefa que exija experiência de usuário |
 
 ## Validação
 

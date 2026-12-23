@@ -13,6 +13,7 @@ context: |
   - Mensagens de erro e textos voltados ao usuário em português.
   - Respeitar módulos refatorados (payables, payments, receivables, reports) vs legados sem migrações arquiteturais incidentais.
   - Alterações de banco exigem migração Prisma versionada (não usar db push como substituto).
+  - Experiência de usuário (UX/UI): utilizar proativamente a skill .agents/skills/impeccable em qualquer mudança que impacte interface ou UX (exploração, proposta, design e implementação).
 
 # Per-artifact rules (optional)
 # rules:
