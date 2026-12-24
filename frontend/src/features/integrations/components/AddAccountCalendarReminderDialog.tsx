@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -8,15 +9,15 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControl,
-  InputLabel,
+  IconButton,
   Link,
-  MenuItem,
-  Select,
   Stack,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import {
@@ -30,6 +31,7 @@ import {
   useScheduleAccountCalendarRemindersBatch,
 } from '../hooks/useGoogleCalendarIntegration';
 import { ReminderOffsetsSelector } from './ReminderOffsetsSelector';
+import { ReminderChannelToggle } from './ReminderChannelToggle';
 import {
   deriveAccountCalendarState,
   type AccountInstallmentCalendarInput,
@@ -51,20 +53,17 @@ interface AddAccountCalendarReminderDialogProps {
   onSuccess?: () => void;
 }
 
-const METHOD_OPTIONS: Array<{ value: CalendarReminderMethod; label: string }> = [
-  { value: 'POPUP', label: 'Notificação' },
-  { value: 'EMAIL', label: 'E-mail' },
-  { value: 'BOTH', label: 'Notificação e E-mail' },
-];
-
 /**
  * Diálogo compacto unificado para adicionar lembretes no Google Calendar em
- * uma ou múltiplas contas selecionadas, com processamento resiliente e reenvio
- * direcionado apenas para as contas que falharem.
+ * uma ou múltiplas contas selecionadas, com processamento resiliente, reenvio
+ * direcionado e adaptação em tela cheia no mobile web.
  */
 export const AddAccountCalendarReminderDialog: React.FC<
   AddAccountCalendarReminderDialogProps
 > = ({ open, accountType, accounts, statusData, onClose, onSuccess }) => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const navigate = useNavigate();
   const { showNotification } = useUIStore();
   const singleMutation = useScheduleAccountCalendarReminders();
   const batchMutation = useScheduleAccountCalendarRemindersBatch();
@@ -161,7 +160,7 @@ export const AddAccountCalendarReminderDialog: React.FC<
         if (result.reauthRequired) {
           setReauthRequired(true);
           setErrorMessage(
-            'A autorização do Google Calendar expirou ou foi revogada. Reconecte em Integrações.'
+            'Sua conexão com o Google Calendar expirou. Reconecte para continuar.'
           );
           return;
         }
@@ -249,6 +248,53 @@ export const AddAccountCalendarReminderDialog: React.FC<
     }
   };
 
+  const renderReconnectAction = () => {
+    if (isMobile) {
+      return (
+        <Button
+          size="small"
+          color="inherit"
+          variant="outlined"
+          onClick={() => {
+            onClose();
+            navigate('/integrations');
+          }}
+          sx={{
+            textTransform: 'none',
+            fontWeight: 600,
+            width: 'fit-content',
+            minHeight: 40,
+            mt: 0.5,
+          }}
+        >
+          Reconectar Google Calendar
+        </Button>
+      );
+    }
+
+    return (
+      <Link
+        href="/integrations"
+        target="_blank"
+        rel="noopener noreferrer"
+        color="inherit"
+        underline="always"
+        variant="body2"
+        sx={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 0.5,
+          fontWeight: 600,
+          width: 'fit-content',
+          mt: 0.5,
+        }}
+      >
+        Reconectar Google Calendar
+        <OpenInNewIcon sx={{ fontSize: 14 }} />
+      </Link>
+    );
+  };
+
   const ignoredParts: string[] = [];
   if (summary.skippedOverdue > 0) {
     ignoredParts.push(
@@ -275,51 +321,61 @@ export const AddAccountCalendarReminderDialog: React.FC<
     <Dialog
       open={open && accounts.length > 0}
       onClose={isPending ? undefined : onClose}
+      fullScreen={isMobile}
       maxWidth="sm"
       fullWidth
+      PaperProps={{
+        sx: {
+          borderRadius: isMobile ? 0 : 2,
+        },
+      }}
     >
-      <DialogTitle sx={{ pb: 1 }}>
-        <Stack direction="row" spacing={1} alignItems="center">
-          <EventAvailableIcon color="primary" fontSize="small" />
-          <Typography variant="h6" component="span" fontWeight={600}>
+      <DialogTitle
+        sx={{
+          pb: 1.5,
+          pt: 1.5,
+          pr: 1,
+          borderBottom: 1,
+          borderColor: 'divider',
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: 1,
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <EventAvailableIcon color="primary" fontSize="small" />
+            <Typography variant="h6" component="span" fontWeight={600}>
+              {isBatch
+                ? `Adicionar ${accounts.length} contas`
+                : 'Adicionar ao Google Calendar'}
+            </Typography>
+          </Stack>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
             {isBatch
-              ? `Adicionar ${accounts.length} contas ao Google Calendar`
-              : 'Adicionar ao Google Calendar'}
+              ? `Agenda: ${statusData?.calendarName || 'PayTrack — Vencimentos'}`
+              : `${accounts[0]?.counterpartyName ?? ''} • ${statusData?.calendarName || 'PayTrack — Vencimentos'}`}
           </Typography>
-        </Stack>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          {isBatch
-            ? `Agenda: ${statusData?.calendarName || 'PayTrack — Vencimentos'}`
-            : `${accounts[0]?.counterpartyName ?? ''} • ${statusData?.calendarName || 'PayTrack — Vencimentos'}`}
-        </Typography>
+        </Box>
+
+        <IconButton
+          aria-label="Fechar"
+          onClick={onClose}
+          disabled={isPending}
+          sx={{ minWidth: 44, minHeight: 44, flexShrink: 0 }}
+        >
+          <CloseIcon />
+        </IconButton>
       </DialogTitle>
 
-      <DialogContent dividers>
-        <Stack spacing={2}>
+      <DialogContent sx={{ pt: 2.5 }}>
+        <Stack spacing={2.5}>
           {errorMessage && (
             <Alert severity="error" role="alert">
               <Stack spacing={0.75}>
                 <Typography variant="body2">{errorMessage}</Typography>
-                {reauthRequired && (
-                  <Link
-                    href="/integrations"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    color="inherit"
-                    underline="always"
-                    variant="body2"
-                    sx={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 0.5,
-                      fontWeight: 600,
-                      width: 'fit-content',
-                    }}
-                  >
-                    Reconectar Google Calendar
-                    <OpenInNewIcon sx={{ fontSize: 14 }} />
-                  </Link>
-                )}
+                {reauthRequired && renderReconnectAction()}
               </Stack>
             </Alert>
           )}
@@ -350,26 +406,7 @@ export const AddAccountCalendarReminderDialog: React.FC<
                     </Typography>
                   ))}
                 </Stack>
-                {reauthRequired && (
-                  <Link
-                    href="/integrations"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    color="inherit"
-                    underline="always"
-                    variant="body2"
-                    sx={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 0.5,
-                      fontWeight: 600,
-                      mt: 1,
-                    }}
-                  >
-                    Reconectar Google Calendar
-                    <OpenInNewIcon sx={{ fontSize: 14 }} />
-                  </Link>
-                )}
+                {reauthRequired && renderReconnectAction()}
               </Alert>
             </Stack>
           ) : (
@@ -378,7 +415,7 @@ export const AddAccountCalendarReminderDialog: React.FC<
                 sx={{
                   px: 1.5,
                   py: 1.25,
-                  borderRadius: 1.5,
+                  borderRadius: 2,
                   border: 1,
                   borderColor: 'divider',
                   bgcolor: 'background.default',
@@ -406,64 +443,76 @@ export const AddAccountCalendarReminderDialog: React.FC<
                 )}
               </Box>
 
-              <Stack
-                direction={{ xs: 'column', sm: 'row' }}
-                spacing={1.5}
-              >
-                <TextField
-                  label="Horário"
-                  type="time"
-                  size="small"
-                  value={reminderHour}
-                  disabled={isPending}
-                  onChange={e => setReminderHour(e.target.value)}
-                  InputLabelProps={{ shrink: true }}
-                  sx={{ width: { xs: '100%', sm: 140 }, flexShrink: 0 }}
-                />
-                <FormControl size="small" fullWidth disabled={isPending}>
-                  <InputLabel id="calendar-reminder-method-label">
-                    Canal de notificação
-                  </InputLabel>
-                  <Select
-                    labelId="calendar-reminder-method-label"
-                    label="Canal de notificação"
-                    value={method}
-                    onChange={e =>
-                      setMethod(e.target.value as CalendarReminderMethod)
-                    }
-                  >
-                    {METHOD_OPTIONS.map(option => (
-                      <MenuItem key={option.value} value={option.value}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              </Stack>
-
-              <ReminderOffsetsSelector
-                compact
-                value={offsetsMinutes}
+              <TextField
+                label="Horário do aviso"
+                type="time"
+                size="small"
+                value={reminderHour}
                 disabled={isPending}
-                onChange={setOffsetsMinutes}
+                onChange={e => setReminderHour(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+                sx={{
+                  width: { xs: '100%', sm: 160 },
+                  '& .MuiInputBase-input': {
+                    fontSize: { xs: '1rem', md: '0.875rem' },
+                  },
+                }}
               />
+
+              <ReminderChannelToggle
+                value={method}
+                onChange={setMethod}
+                disabled={isPending}
+              />
+
+              <Box>
+                <Typography variant="body2" fontWeight={500} sx={{ mb: 1 }}>
+                  Quando avisar antes do vencimento
+                </Typography>
+                <ReminderOffsetsSelector
+                  compact={!isMobile}
+                  value={offsetsMinutes}
+                  disabled={isPending}
+                  onChange={setOffsetsMinutes}
+                />
+              </Box>
             </>
           )}
         </Stack>
       </DialogContent>
 
-      <DialogActions sx={{ px: 3, py: 1.5 }}>
-        <Button onClick={onClose} disabled={isPending} color="inherit">
+      <DialogActions
+        sx={{
+          px: 2.5,
+          py: 1.5,
+          borderTop: 1,
+          borderColor: 'divider',
+          paddingBottom: isMobile
+            ? 'calc(12px + env(safe-area-inset-bottom))'
+            : 1.5,
+          flexDirection: { xs: 'column-reverse', sm: 'row' },
+          gap: 1,
+        }}
+      >
+        <Button
+          onClick={onClose}
+          disabled={isPending}
+          color="inherit"
+          fullWidth={isMobile}
+          sx={{ minHeight: 44 }}
+        >
           {failedItems.length > 0 ? 'Fechar' : 'Cancelar'}
         </Button>
         {failedItems.length > 0 ? (
           <Button
             variant="contained"
             color="primary"
+            fullWidth={isMobile}
             disabled={isPending || reauthRequired}
             onClick={() =>
               void handleSubmit(failedItems.map(item => item.accountId))
             }
+            sx={{ minHeight: 44, fontWeight: 600 }}
             startIcon={
               isPending ? (
                 <CircularProgress size={16} color="inherit" />
@@ -478,8 +527,10 @@ export const AddAccountCalendarReminderDialog: React.FC<
           <Button
             variant="contained"
             color="primary"
+            fullWidth={isMobile}
             disabled={!canSubmit}
             onClick={() => void handleSubmit()}
+            sx={{ minHeight: 44, fontWeight: 600 }}
             startIcon={
               isPending ? (
                 <CircularProgress size={16} color="inherit" />

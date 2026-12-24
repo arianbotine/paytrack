@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -10,14 +11,20 @@ import {
   Switch,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import type {
   CalendarReminderMethod,
   GoogleCalendarStatusResponse,
 } from '../services/integrationsService';
-import { ReminderOffsetsSelector } from './ReminderOffsetsSelector';
+import {
+  ReminderOffsetsSelector,
+  formatReminderOffset,
+} from './ReminderOffsetsSelector';
 
 export interface CalendarReminderFormState {
   enabled: boolean;
@@ -42,6 +49,24 @@ interface CalendarReminderSectionProps {
   onDismissError?: () => void;
 }
 
+function formatSummaryLine(
+  offsetsMinutes: readonly number[],
+  reminderHour: string
+): string {
+  const formattedOffsets = offsetsMinutes
+    .map(formatReminderOffset)
+    .map(text => text.charAt(0).toLowerCase() + text.slice(1));
+  if (formattedOffsets.length === 0) {
+    return `Avisar às ${reminderHour}`;
+  }
+  if (formattedOffsets.length === 1) {
+    return `Avisar ${formattedOffsets[0]} às ${reminderHour}`;
+  }
+  const last = formattedOffsets[formattedOffsets.length - 1];
+  const rest = formattedOffsets.slice(0, -1).join(', ');
+  return `Avisar ${rest} e ${last} às ${reminderHour}`;
+}
+
 export const CalendarReminderSection: React.FC<
   CalendarReminderSectionProps
 > = ({
@@ -54,9 +79,58 @@ export const CalendarReminderSection: React.FC<
   submissionError = null,
   onDismissError,
 }) => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const navigate = useNavigate();
+  const [customizeExpanded, setCustomizeExpanded] = useState(false);
+
   if (!statusData || !statusData.configured) {
     return null;
   }
+
+  const renderIntegrationsAction = (
+    label: string,
+    options?: { inheritColor?: boolean; underline?: 'hover' | 'always' }
+  ) => {
+    const commonSx = {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: 0.5,
+      fontWeight: 600,
+      whiteSpace: 'nowrap' as const,
+      flexShrink: 0,
+      minHeight: isMobile ? 40 : 'auto',
+    };
+
+    if (isMobile) {
+      return (
+        <Button
+          size="small"
+          variant="text"
+          color={options?.inheritColor ? 'inherit' : 'primary'}
+          onClick={() => navigate('/integrations')}
+          sx={{ ...commonSx, textTransform: 'none', px: 1 }}
+        >
+          {label}
+        </Button>
+      );
+    }
+
+    return (
+      <Link
+        href="/integrations"
+        target="_blank"
+        rel="noopener noreferrer"
+        color={options?.inheritColor ? 'inherit' : 'primary'}
+        underline={options?.underline ?? 'hover'}
+        variant="body2"
+        sx={commonSx}
+      >
+        {label}
+        <OpenInNewIcon sx={{ fontSize: 14 }} />
+      </Link>
+    );
+  };
 
   if (statusData.status === 'DISCONNECTED') {
     return (
@@ -79,23 +153,7 @@ export const CalendarReminderSection: React.FC<
             Lembrete no Google Calendar
           </Typography>
         </Stack>
-        <Link
-          href="/integrations"
-          target="_blank"
-          rel="noopener noreferrer"
-          underline="hover"
-          variant="body2"
-          sx={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 0.5,
-            fontWeight: 500,
-            flexShrink: 0,
-          }}
-        >
-          Conectar Google Calendar
-          <OpenInNewIcon sx={{ fontSize: 14 }} />
-        </Link>
+        {renderIntegrationsAction('Conectar Google Calendar')}
       </Stack>
     );
   }
@@ -105,28 +163,12 @@ export const CalendarReminderSection: React.FC<
       <Alert
         severity="warning"
         sx={{ py: 0.5, borderRadius: 2 }}
-        action={
-          <Link
-            href="/integrations"
-            target="_blank"
-            rel="noopener noreferrer"
-            color="inherit"
-            underline="always"
-            variant="body2"
-            sx={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 0.5,
-              fontWeight: 600,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            Reconectar
-            <OpenInNewIcon sx={{ fontSize: 14 }} />
-          </Link>
-        }
+        action={renderIntegrationsAction('Reconectar', {
+          inheritColor: true,
+          underline: 'always',
+        })}
       >
-        Google Calendar precisa ser reconectado para agendar novos lembretes.
+        Reconecte o Google Calendar para agendar novos lembretes.
       </Alert>
     );
   }
@@ -174,29 +216,15 @@ export const CalendarReminderSection: React.FC<
                   onChange({ ...value, enabled: false });
                   onDismissError?.();
                 }}
-                sx={{ textTransform: 'none' }}
+                sx={{ textTransform: 'none', minHeight: isMobile ? 40 : 'auto' }}
               >
                 Desmarcar lembrete
               </Button>
-              {submissionError.code === 'GOOGLE_CALENDAR_REAUTH_REQUIRED' && (
-                <Link
-                  href="/integrations"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  color="inherit"
-                  underline="always"
-                  variant="body2"
-                  sx={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 0.5,
-                    fontWeight: 600,
-                  }}
-                >
-                  Reconectar Google Calendar
-                  <OpenInNewIcon sx={{ fontSize: 14 }} />
-                </Link>
-              )}
+              {submissionError.code === 'GOOGLE_CALENDAR_REAUTH_REQUIRED' &&
+                renderIntegrationsAction('Reconectar Google Calendar', {
+                  inheritColor: true,
+                  underline: 'always',
+                })}
             </Stack>
           </Stack>
         </Alert>
@@ -207,6 +235,8 @@ export const CalendarReminderSection: React.FC<
         alignItems="center"
         justifyContent="space-between"
         spacing={1}
+        flexWrap="wrap"
+        useFlexGap
       >
         <FormControlLabel
           sx={{ m: 0 }}
@@ -241,45 +271,78 @@ export const CalendarReminderSection: React.FC<
       </Stack>
 
       <Collapse in={effectiveEnabled} timeout={180} unmountOnExit>
-        <Stack spacing={1.25} sx={{ mt: 1.5, pt: 1.25, borderTop: 1, borderColor: 'divider' }}>
+        <Stack spacing={1} sx={{ mt: 1, pt: 1, borderTop: 1, borderColor: 'divider' }}>
           <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={1.5}
-            alignItems={{ xs: 'stretch', sm: 'flex-start' }}
+            direction="row"
+            alignItems="center"
+            justifyContent="space-between"
+            spacing={1}
+            flexWrap="wrap"
+            useFlexGap
           >
-            <TextField
-              label="Horário"
-              type="time"
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ fontVariantNumeric: 'tabular-nums' }}
+            >
+              {formatSummaryLine(value.offsetsMinutes, value.reminderHour)}
+              {' • '}
+              {eventsCount === 1 ? '1 evento' : `${eventsCount} eventos`}
+            </Typography>
+            <Button
               size="small"
-              value={value.reminderHour}
-              disabled={disabled}
-              onChange={e =>
-                onChange({ ...value, reminderHour: e.target.value })
-              }
-              InputLabelProps={{ shrink: true }}
-              sx={{ width: { xs: '100%', sm: 130 }, flexShrink: 0 }}
-            />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <ReminderOffsetsSelector
-                compact
-                value={value.offsetsMinutes}
-                disabled={disabled}
-                onChange={offsetsMinutes =>
-                  onChange({ ...value, offsetsMinutes })
-                }
-              />
-            </Box>
+              variant="text"
+              color="primary"
+              startIcon={<EditOutlinedIcon sx={{ fontSize: 15 }} />}
+              onClick={() => setCustomizeExpanded(prev => !prev)}
+              sx={{
+                textTransform: 'none',
+                fontWeight: 600,
+                minHeight: isMobile ? 36 : 28,
+                px: 0.75,
+              }}
+            >
+              {customizeExpanded ? 'Ocultar' : 'Alterar'}
+            </Button>
           </Stack>
 
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ fontVariantNumeric: 'tabular-nums' }}
-          >
-            {eventsCount === 1
-              ? `Criará 1 evento às ${value.reminderHour} na agenda ${statusData.calendarName || 'PayTrack — Vencimentos'}.`
-              : `Criará ${eventsCount} eventos às ${value.reminderHour} na agenda ${statusData.calendarName || 'PayTrack — Vencimentos'} (1 por parcela pendente).`}
-          </Typography>
+          <Collapse in={customizeExpanded} timeout={180} unmountOnExit>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1.5}
+              alignItems={{ xs: 'stretch', sm: 'flex-start' }}
+              sx={{ pt: 0.75 }}
+            >
+              <TextField
+                label="Horário"
+                type="time"
+                size="small"
+                value={value.reminderHour}
+                disabled={disabled}
+                onChange={e =>
+                  onChange({ ...value, reminderHour: e.target.value })
+                }
+                InputLabelProps={{ shrink: true }}
+                sx={{
+                  width: { xs: '100%', sm: 130 },
+                  flexShrink: 0,
+                  '& .MuiInputBase-input': {
+                    fontSize: { xs: '1rem', md: '0.875rem' },
+                  },
+                }}
+              />
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <ReminderOffsetsSelector
+                  compact
+                  value={value.offsetsMinutes}
+                  disabled={disabled}
+                  onChange={offsetsMinutes =>
+                    onChange({ ...value, offsetsMinutes })
+                  }
+                />
+              </Box>
+            </Stack>
+          </Collapse>
         </Stack>
       </Collapse>
     </Box>

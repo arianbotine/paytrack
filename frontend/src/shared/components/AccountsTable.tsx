@@ -289,6 +289,7 @@ export function AccountsTable<
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
+  const [mobileSelectionMode, setMobileSelectionMode] = useState(false);
   const scrolledFocusKeyRef = useRef<string | null>(null);
   const [activeInlineEdit, setActiveInlineEdit] = useState<{
     installmentId: string;
@@ -522,8 +523,35 @@ export function AccountsTable<
     if (accounts.length === 0) {
       return <Paper sx={{ p: 4 }}>{renderEmptyState()}</Paper>;
     }
+    const effectiveSelectionMode =
+      mobileSelectionMode || (selectedBatchIds?.size ?? 0) > 0;
+
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {showBatchColumn && (
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1,
+            }}
+          >
+            <Typography variant="body2" color="text.secondary">
+              {effectiveSelectionMode
+                ? 'Toque nas contas para selecionar'
+                : `${accounts.length} ${accounts.length === 1 ? 'conta' : 'contas'}`}
+            </Typography>
+            <Button
+              size="small"
+              variant={effectiveSelectionMode ? 'contained' : 'outlined'}
+              onClick={() => setMobileSelectionMode(prev => !prev)}
+              sx={{ minHeight: 40, textTransform: 'none', fontWeight: 600 }}
+            >
+              {effectiveSelectionMode ? 'Concluir' : 'Selecionar'}
+            </Button>
+          </Box>
+        )}
         <AnimatePresence mode="popLayout">
           {accounts.map(account => {
             const counterpartyName = getCounterpartyName(account);
@@ -532,6 +560,23 @@ export function AccountsTable<
               ? computeInstallmentProgress(installments)
               : null;
             const nextOpenInstallment = getNextOpenInstallment(installments);
+            const nextOpenRemaining = nextOpenInstallment
+              ? Math.max(
+                  0,
+                  Math.round(
+                    (nextOpenInstallment.amount -
+                      getInstallmentSettledAmount(nextOpenInstallment)) *
+                      100
+                  ) / 100
+                )
+              : 0;
+            const canBatchSelect = Boolean(
+              nextOpenInstallment && nextOpenRemaining > 0
+            );
+            const isBatchSelected = Boolean(
+              nextOpenInstallment &&
+                selectedBatchIds?.has(nextOpenInstallment.id)
+            );
             const hasOverdueInstallment = installments.some(
               inst => inst.isOverdue && inst.status !== 'PAID'
             );
@@ -552,7 +597,16 @@ export function AccountsTable<
                 exit={{ opacity: 0, x: -20 }}
                 transition={{ duration: 0.18 }}
               >
-                <Card>
+                <Card
+                  sx={
+                    isBatchSelected
+                      ? {
+                          border: 1,
+                          borderColor: 'primary.main',
+                        }
+                      : undefined
+                  }
+                >
                   <CardHeader
                     sx={{ pb: 1 }}
                     title={
@@ -560,13 +614,58 @@ export function AccountsTable<
                         sx={{
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 0.75,
+                          justifyContent: 'space-between',
+                          gap: 1,
                           minWidth: 0,
                         }}
                       >
-                        <Typography variant="subtitle1" fontWeight={600}>
-                          {counterpartyName}
-                        </Typography>
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 0.75,
+                            minWidth: 0,
+                          }}
+                        >
+                          {showBatchColumn &&
+                            effectiveSelectionMode &&
+                            canBatchSelect &&
+                            nextOpenInstallment &&
+                            onToggleBatchSelect && (
+                              <Checkbox
+                                checked={isBatchSelected}
+                                onChange={() =>
+                                  onToggleBatchSelect({
+                                    accountId: account.id,
+                                    installmentId: nextOpenInstallment.id,
+                                    installmentNumber:
+                                      nextOpenInstallment.installmentNumber,
+                                    totalInstallments: installments.length,
+                                    counterpartyName,
+                                    dueDate: nextOpenInstallment.dueDate,
+                                    remainingAmount: nextOpenRemaining,
+                                  })
+                                }
+                                inputProps={{
+                                  'aria-label': `Selecionar ${counterpartyName} para ação em lote`,
+                                }}
+                                sx={{
+                                  p: 1,
+                                  ml: -1,
+                                  minWidth: 44,
+                                  minHeight: 44,
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
+                          <Typography
+                            variant="subtitle1"
+                            fontWeight={600}
+                            sx={{ minWidth: 0 }}
+                          >
+                            {counterpartyName}
+                          </Typography>
+                        </Box>
                         <AccountCalendarBadge state={calendarState} />
                       </Box>
                     }

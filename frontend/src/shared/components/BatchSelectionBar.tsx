@@ -66,11 +66,14 @@ export const BatchSelectionBar: React.FC<BatchSelectionBarProps> = ({
       aria-label="Seleção em lote"
       sx={{
         position: 'fixed',
-        bottom: { xs: 16, md: 24 },
+        bottom: {
+          xs: 'calc(68px + env(safe-area-inset-bottom))',
+          md: 24,
+        },
         left: '50%',
         transform: 'translateX(-50%)',
-        zIndex: theme => theme.zIndex.appBar,
-        width: { xs: 'calc(100% - 24px)', md: 'auto' },
+        zIndex: theme => theme.zIndex.appBar + 1,
+        width: { xs: 'calc(100% - 20px)', md: 'auto' },
         maxWidth: 820,
       }}
     >
@@ -110,7 +113,7 @@ export const BatchSelectionBar: React.FC<BatchSelectionBarProps> = ({
           direction="row"
           spacing={1}
           alignItems="center"
-          justifyContent="flex-end"
+          justifyContent={{ xs: 'stretch', sm: 'flex-end' }}
           flexWrap="wrap"
           useFlexGap
         >
@@ -120,7 +123,11 @@ export const BatchSelectionBar: React.FC<BatchSelectionBarProps> = ({
               color={mode === 'receivable' ? 'success' : 'primary'}
               startIcon={<PaymentIcon />}
               onClick={onConfirm}
-              sx={{ minHeight: 40, fontWeight: 600 }}
+              sx={{
+                minHeight: { xs: 44, md: 40 },
+                fontWeight: 600,
+                flex: { xs: 1, sm: 'none' },
+              }}
             >
               {actionLabel}
             </Button>
@@ -131,7 +138,11 @@ export const BatchSelectionBar: React.FC<BatchSelectionBarProps> = ({
               color="primary"
               startIcon={<EventAvailableIcon />}
               onClick={onAddCalendarReminders}
-              sx={{ minHeight: 40, fontWeight: 600 }}
+              sx={{
+                minHeight: { xs: 44, md: 40 },
+                fontWeight: 600,
+                flex: { xs: 1, sm: 'none' },
+              }}
             >
               {showPaymentAction
                 ? 'Google Calendar'
@@ -142,7 +153,7 @@ export const BatchSelectionBar: React.FC<BatchSelectionBarProps> = ({
             size="small"
             aria-label="Limpar seleção"
             onClick={onClear}
-            sx={{ minWidth: 36, minHeight: 36 }}
+            sx={{ minWidth: { xs: 44, md: 36 }, minHeight: { xs: 44, md: 36 } }}
           >
             <CloseIcon fontSize="small" />
           </IconButton>

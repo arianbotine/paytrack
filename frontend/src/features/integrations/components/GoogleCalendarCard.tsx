@@ -6,6 +6,7 @@ import {
   Card,
   CardContent,
   Chip,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
@@ -13,8 +14,8 @@ import {
   Divider,
   FormControl,
   FormControlLabel,
+  IconButton,
   InputLabel,
-  LinearProgress,
   MenuItem,
   Select,
   Skeleton,
@@ -22,10 +23,18 @@ import {
   Switch,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import SyncIcon from '@mui/icons-material/Sync';
 import VerifiedOutlinedIcon from '@mui/icons-material/VerifiedOutlined';
 import {
   integrationsService,
@@ -39,23 +48,16 @@ import {
   useValidateGoogleCalendarConnection,
 } from '../hooks/useGoogleCalendarIntegration';
 import { ReminderOffsetsSelector } from './ReminderOffsetsSelector';
+import { ReminderChannelToggle } from './ReminderChannelToggle';
+import { buildFriendlyTimeZoneOptions } from '../utils/timeZoneLabels';
 import { useUIStore } from '@/lib/stores/uiStore';
 
 const DEFAULT_CALENDAR_NAME = 'PayTrack — Vencimentos';
 const MAX_CALENDAR_NAME_LENGTH = 120;
 
-const COMMON_TIMEZONES = [
-  'America/Sao_Paulo',
-  'America/Manaus',
-  'America/Belem',
-  'America/Fortaleza',
-  'America/Recife',
-  'America/Cuiaba',
-  'America/Rio_Branco',
-  'UTC',
-];
-
 export const GoogleCalendarCard: React.FC = () => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { showNotification } = useUIStore();
   const { data, isLoading, isError, refetch } = useGoogleCalendarIntegration();
   const updatePreferences = useUpdateGoogleCalendarPreferences();
@@ -74,6 +76,8 @@ export const GoogleCalendarCard: React.FC = () => {
 
   const [connecting, setConnecting] = useState(false);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [showCustomNameOnConnect, setShowCustomNameOnConnect] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [validationDetails, setValidationDetails] =
     useState<GoogleCalendarValidationDetails | null>(null);
 
@@ -113,7 +117,7 @@ export const GoogleCalendarCard: React.FC = () => {
         setValidationDetails({
           outcome: 'TRANSIENT_ERROR',
           message:
-            'Não foi possível validar a conexão com o Google Calendar no momento. Tente novamente em instantes.',
+            'Não foi possível confirmar sua conexão com o Google agora. Tente novamente em instantes.',
           tokenRecovered: false,
           calendarRecreated: false,
           calendarNameSynced: false,
@@ -140,10 +144,10 @@ export const GoogleCalendarCard: React.FC = () => {
     runValidation();
   }, [data]);
 
-  const timeZoneOptions = useMemo(() => {
-    const set = new Set([...COMMON_TIMEZONES, browserTimeZone, timeZone]);
-    return Array.from(set).filter(Boolean);
-  }, [browserTimeZone, timeZone]);
+  const timeZoneOptions = useMemo(
+    () => buildFriendlyTimeZoneOptions(browserTimeZone, timeZone),
+    [browserTimeZone, timeZone]
+  );
 
   const trimmedConnectName = connectCalendarName.trim();
   const trimmedCalendarName = calendarName.trim();
@@ -180,7 +184,7 @@ export const GoogleCalendarCard: React.FC = () => {
   const handleConnect = async (requestedName?: string) => {
     const finalName = (requestedName ?? connectCalendarName).trim();
     if (!finalName) {
-      showNotification('Informe um nome para a agenda do Google Calendar.', 'warning');
+      showNotification('Informe um nome para a sua agenda.', 'warning');
       return;
     }
 
@@ -219,6 +223,7 @@ export const GoogleCalendarCard: React.FC = () => {
     disconnectMutation.mutate(undefined, {
       onSuccess: () => {
         setDisconnectOpen(false);
+        setAdvancedOpen(false);
         setValidationDetails(null);
         autoValidatedRef.current = false;
       },
@@ -227,11 +232,11 @@ export const GoogleCalendarCard: React.FC = () => {
 
   if (isLoading) {
     return (
-      <Card variant="outlined" sx={{ maxWidth: 760, borderRadius: 3 }}>
-        <CardContent>
+      <Card variant="outlined" sx={{ maxWidth: 720, borderRadius: 3 }}>
+        <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
           <Stack spacing={2}>
-            <Skeleton variant="text" width={240} height={32} />
-            <Skeleton variant="text" width="85%" />
+            <Skeleton variant="text" width={220} height={32} />
+            <Skeleton variant="rounded" height={84} />
             <Skeleton variant="rounded" height={44} width={220} />
           </Stack>
         </CardContent>
@@ -243,14 +248,14 @@ export const GoogleCalendarCard: React.FC = () => {
     return (
       <Alert
         severity="error"
-        sx={{ maxWidth: 760 }}
+        sx={{ maxWidth: 720 }}
         action={
           <Button color="inherit" size="small" onClick={() => refetch()}>
             Tentar novamente
           </Button>
         }
       >
-        Não foi possível carregar o status da integração com o Google Calendar.
+        Não foi possível carregar suas configurações do Google Calendar.
       </Alert>
     );
   }
@@ -262,20 +267,16 @@ export const GoogleCalendarCard: React.FC = () => {
     data.status === 'ACTIVE'
       ? { label: 'Conectado', color: 'success' as const }
       : data.status === 'REAUTH_REQUIRED'
-        ? { label: 'Reconexão necessária', color: 'warning' as const }
+        ? { label: 'Precisa reconectar', color: 'warning' as const }
         : { label: 'Não conectado', color: 'default' as const };
 
   return (
     <>
       <Card
         variant="outlined"
-        sx={{ maxWidth: 760, borderRadius: 3, overflow: 'hidden' }}
+        sx={{ maxWidth: 720, borderRadius: 3 }}
       >
-        <Box sx={{ height: 3 }}>
-          {isValidating && <LinearProgress sx={{ height: 3 }} />}
-        </Box>
-
-        <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
+        <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
             justifyContent="space-between"
@@ -285,14 +286,15 @@ export const GoogleCalendarCard: React.FC = () => {
             <Stack direction="row" spacing={1.5} alignItems="center">
               <Box
                 sx={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 2,
+                  width: 42,
+                  height: 42,
+                  borderRadius: 2.5,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  bgcolor: 'action.hover',
+                  bgcolor: 'primary.lighter',
                   color: 'primary.main',
+                  flexShrink: 0,
                 }}
               >
                 <EventAvailableIcon />
@@ -302,76 +304,163 @@ export const GoogleCalendarCard: React.FC = () => {
                   Google Calendar
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  Lembretes automáticos de vencimento sincronizados com suas contas
+                  {data.status === 'ACTIVE'
+                    ? data.googleEmail || 'Conta Google conectada'
+                    : 'Avisos automáticos para seus vencimentos'}
                 </Typography>
               </Box>
             </Stack>
 
-            <Stack direction="row" spacing={1} alignItems="center">
-              {isValidating && (
-                <Typography variant="caption" color="text.secondary">
-                  Verificando conexão...
-                </Typography>
-              )}
-              <Chip
-                label={statusChip.label}
-                color={statusChip.color}
-                size="small"
-                sx={{ fontWeight: 600 }}
-              />
-            </Stack>
+            <Chip
+              label={statusChip.label}
+              color={statusChip.color}
+              size="small"
+              sx={{ fontWeight: 600 }}
+            />
           </Stack>
 
           <Divider sx={{ my: 2.5 }} />
 
           {!data.configured && (
             <Alert severity="info">
-              A integração com o Google Calendar ainda não está configurada neste
-              ambiente. Entre em contato com o administrador do sistema.
+              Os lembretes no Google Calendar ainda não estão disponíveis neste
+              ambiente. Fale com o administrador do sistema.
             </Alert>
           )}
 
           {data.configured && data.status === 'DISCONNECTED' && (
             <Stack spacing={2.5}>
-              <Typography
-                variant="body2"
-                color="text.secondary"
-                sx={{ maxWidth: '68ch' }}
+              <Box
+                sx={{
+                  p: 2,
+                  borderRadius: 2.5,
+                  bgcolor: 'action.hover',
+                  border: 1,
+                  borderColor: 'divider',
+                }}
               >
-                O PayTrack cria uma agenda separada exclusivamente para seus
-                lembretes financeiros. Não lemos nem alteramos nenhum outro
-                compromisso do seu calendário pessoal.
-              </Typography>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  fontWeight={600}
+                  sx={{ display: 'block', mb: 1 }}
+                >
+                  Exemplo de como aparece na sua agenda
+                </Typography>
+                <Stack direction="row" spacing={1.5} alignItems="flex-start">
+                  <Box
+                    sx={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 2,
+                      bgcolor: 'background.paper',
+                      border: 1,
+                      borderColor: 'divider',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'primary.main',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <NotificationsActiveOutlinedIcon fontSize="small" />
+                  </Box>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                      variant="body2"
+                      fontWeight={600}
+                      sx={{ fontVariantNumeric: 'tabular-nums' }}
+                    >
+                      PayTrack • Aluguel (1/12) — R$ 2.500,00
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Amanhã às 09:00 • Aviso 1 dia antes
+                    </Typography>
+                  </Box>
+                </Stack>
+              </Box>
 
-              <TextField
-                label="Nome da agenda no Google Calendar"
-                size="small"
-                value={connectCalendarName}
-                onChange={e => setConnectCalendarName(e.target.value)}
-                error={isConnectNameInvalid}
-                helperText={
-                  trimmedConnectName.length === 0
-                    ? 'Informe um nome para a agenda.'
-                    : trimmedConnectName.length > MAX_CALENDAR_NAME_LENGTH
-                      ? `Máximo de ${MAX_CALENDAR_NAME_LENGTH} caracteres.`
-                      : 'Você pode manter o nome sugerido ou personalizar agora e alterar depois.'
-                }
-                inputProps={{ maxLength: MAX_CALENDAR_NAME_LENGTH }}
-                sx={{ maxWidth: 420 }}
-              />
+              <Stack spacing={1.25}>
+                <Stack direction="row" spacing={1.25} alignItems="center">
+                  <LockOutlinedIcon fontSize="small" color="action" />
+                  <Typography variant="body2" color="text.secondary">
+                    Criamos uma agenda separada: não lemos nem alteramos seus
+                    compromissos pessoais.
+                  </Typography>
+                </Stack>
+                <Stack direction="row" spacing={1.25} alignItems="center">
+                  <SyncIcon fontSize="small" color="action" />
+                  <Typography variant="body2" color="text.secondary">
+                    Quando você paga ou altera uma parcela, o lembrete atualiza
+                    sozinho.
+                  </Typography>
+                </Stack>
+              </Stack>
 
-              <Box>
+              <Stack spacing={1.5} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
                 <Button
                   variant="contained"
+                  size="large"
                   startIcon={<EventAvailableIcon />}
                   onClick={() => handleConnect(connectCalendarName)}
                   disabled={connecting || isConnectNameInvalid}
+                  sx={{ minHeight: 46, px: 3, fontWeight: 600 }}
                 >
                   {connecting
-                    ? 'Redirecionando para o Google...'
-                    : 'Conectar Google Calendar'}
+                    ? 'Abrindo o Google...'
+                    : 'Conectar com Google'}
                 </Button>
-              </Box>
+
+                <Button
+                  size="small"
+                  color="inherit"
+                  onClick={() => setShowCustomNameOnConnect(prev => !prev)}
+                  endIcon={
+                    showCustomNameOnConnect ? (
+                      <ExpandLessIcon fontSize="small" />
+                    ) : (
+                      <ExpandMoreIcon fontSize="small" />
+                    )
+                  }
+                  sx={{
+                    alignSelf: 'flex-start',
+                    textTransform: 'none',
+                    color: 'text.secondary',
+                    minHeight: 36,
+                  }}
+                >
+                  Personalizar nome da agenda
+                </Button>
+
+                <Collapse
+                  in={showCustomNameOnConnect}
+                  timeout={180}
+                  sx={{ width: '100%' }}
+                >
+                  <TextField
+                    fullWidth
+                    label="Nome da agenda no Google Calendar"
+                    size="small"
+                    value={connectCalendarName}
+                    onChange={e => setConnectCalendarName(e.target.value)}
+                    error={isConnectNameInvalid}
+                    helperText={
+                      trimmedConnectName.length === 0
+                        ? 'Informe um nome para a agenda.'
+                        : trimmedConnectName.length > MAX_CALENDAR_NAME_LENGTH
+                          ? `Máximo de ${MAX_CALENDAR_NAME_LENGTH} caracteres.`
+                          : 'Você também pode mudar esse nome depois.'
+                    }
+                    inputProps={{ maxLength: MAX_CALENDAR_NAME_LENGTH }}
+                    sx={{
+                      maxWidth: 420,
+                      '& .MuiInputBase-input': {
+                        fontSize: { xs: '1rem', md: '0.875rem' },
+                      },
+                    }}
+                  />
+                </Collapse>
+              </Stack>
             </Stack>
           )}
 
@@ -387,16 +476,14 @@ export const GoogleCalendarCard: React.FC = () => {
                       startIcon={<RefreshIcon fontSize="small" />}
                       onClick={() => handleConnect(managedCalendarName)}
                       disabled={connecting}
+                      sx={{ minHeight: 36, whiteSpace: 'nowrap' }}
                     >
-                      Reconectar Google Calendar
+                      Reconectar com Google
                     </Button>
                   }
                 >
-                  {validationDetails?.outcome === 'REAUTH_REQUIRED' &&
-                  validationDetails.message
-                    ? validationDetails.message
-                    : data.lastError ||
-                      'A autorização do Google Calendar expirou ou foi revogada e não pôde ser restaurada automaticamente. Reconecte para retomar a sincronização.'}
+                  Sua conexão com o Google expirou. Toque em reconectar para
+                  voltar a receber os lembretes.
                 </Alert>
               )}
 
@@ -410,13 +497,13 @@ export const GoogleCalendarCard: React.FC = () => {
                         size="small"
                         onClick={runValidation}
                         disabled={isValidating}
+                        sx={{ minHeight: 36, whiteSpace: 'nowrap' }}
                       >
-                        Tentar validar novamente
+                        Tentar novamente
                       </Button>
                     }
                   >
-                    {validationDetails.message ||
-                      'Não foi possível validar a conexão com o Google Calendar no momento. Sua conexão continua ativa localmente; tente novamente em instantes.'}
+                    {validationDetails.message}
                   </Alert>
                 )}
 
@@ -435,135 +522,81 @@ export const GoogleCalendarCard: React.FC = () => {
                 )}
 
               <Stack
-                direction={{ xs: 'column', sm: 'row' }}
-                spacing={2}
-                justifyContent="space-between"
-                alignItems={{ xs: 'flex-start', sm: 'center' }}
-                sx={{
-                  p: 2,
-                  borderRadius: 2,
-                  bgcolor: 'action.hover',
-                }}
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                flexWrap="wrap"
+                useFlexGap
               >
-                <Stack spacing={0.5}>
-                  <Typography variant="body2" fontWeight={600}>
-                    {data.googleEmail || 'Conta Google conectada'}
-                  </Typography>
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    alignItems="center"
-                    flexWrap="wrap"
-                    useFlexGap
-                  >
-                    <Typography variant="caption" color="text.secondary">
-                      Agenda gerenciada:
-                    </Typography>
-                    <Chip
-                      icon={<VerifiedOutlinedIcon sx={{ fontSize: 15 }} />}
-                      label={managedCalendarName}
-                      size="small"
-                      variant="outlined"
-                      sx={{ fontWeight: 600 }}
-                    />
-                  </Stack>
-                </Stack>
-
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={<RefreshIcon fontSize="small" />}
-                    onClick={runValidation}
-                    disabled={isValidating || disconnectMutation.isPending}
-                  >
-                    {isValidating ? 'Verificando...' : 'Verificar conexão'}
-                  </Button>
-                  <Button
-                    size="small"
-                    color="error"
-                    variant="outlined"
-                    startIcon={<LinkOffIcon fontSize="small" />}
-                    onClick={() => setDisconnectOpen(true)}
-                    disabled={disconnectMutation.isPending || isValidating}
-                  >
-                    Desconectar
-                  </Button>
-                </Stack>
+                <Typography variant="body2" color="text.secondary">
+                  Agenda usada:
+                </Typography>
+                <Chip
+                  icon={<VerifiedOutlinedIcon sx={{ fontSize: 15 }} />}
+                  label={managedCalendarName}
+                  size="small"
+                  variant="outlined"
+                  sx={{ fontWeight: 600 }}
+                />
               </Stack>
 
               <form onSubmit={handleSavePreferences}>
                 <Stack spacing={2.5}>
                   <Typography variant="subtitle2" fontWeight={600}>
-                    Preferências padrão dos lembretes
+                    Como você quer ser avisado
                   </Typography>
 
-                  <TextField
-                    label="Nome da agenda"
-                    size="small"
-                    value={calendarName}
-                    onChange={e => setCalendarName(e.target.value)}
-                    error={isPreferencesNameInvalid}
-                    helperText={
-                      trimmedCalendarName.length === 0
-                        ? 'Informe um nome para a agenda.'
-                        : trimmedCalendarName.length > MAX_CALENDAR_NAME_LENGTH
-                          ? `Máximo de ${MAX_CALENDAR_NAME_LENGTH} caracteres.`
-                          : 'Alterações são refletidas diretamente no Google Calendar.'
+                  <FormControlLabel
+                    sx={{
+                      m: 0,
+                      px: 1.5,
+                      py: 1,
+                      borderRadius: 2,
+                      border: 1,
+                      borderColor: autoEnableOnCreate
+                        ? 'primary.main'
+                        : 'divider',
+                      bgcolor: autoEnableOnCreate
+                        ? 'primary.lighter'
+                        : 'transparent',
+                    }}
+                    control={
+                      <Switch
+                        checked={autoEnableOnCreate}
+                        onChange={e => setAutoEnableOnCreate(e.target.checked)}
+                      />
                     }
-                    inputProps={{ maxLength: MAX_CALENDAR_NAME_LENGTH }}
-                    sx={{ maxWidth: 420 }}
+                    label={
+                      <Typography variant="body2" fontWeight={500}>
+                        Lembrar automaticamente ao criar novas contas
+                      </Typography>
+                    }
                   />
 
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                     <TextField
-                      label="Horário padrão"
+                      label="Horário do aviso"
                       type="time"
                       size="small"
                       value={defaultReminderHour}
                       onChange={e => setDefaultReminderHour(e.target.value)}
                       InputLabelProps={{ shrink: true }}
-                      helperText="Evita alertas de madrugada"
-                      sx={{ minWidth: 160 }}
+                      helperText="Ex.: 09:00 evita alertas de madrugada"
+                      sx={{
+                        width: { xs: '100%', sm: 210 },
+                        flexShrink: 0,
+                        '& .MuiInputBase-input': {
+                          fontSize: { xs: '1rem', md: '0.875rem' },
+                        },
+                      }}
                     />
 
-                    <FormControl size="small" sx={{ flex: 1, minWidth: 200 }}>
-                      <InputLabel id="google-calendar-timezone-label">
-                        Fuso horário
-                      </InputLabel>
-                      <Select
-                        labelId="google-calendar-timezone-label"
-                        label="Fuso horário"
-                        value={timeZone}
-                        onChange={e => setTimeZone(e.target.value)}
-                      >
-                        {timeZoneOptions.map(tz => (
-                          <MenuItem key={tz} value={tz}>
-                            {tz}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-
-                    <FormControl size="small" sx={{ minWidth: 190 }}>
-                      <InputLabel id="google-calendar-method-label">
-                        Canal de alerta
-                      </InputLabel>
-                      <Select
-                        labelId="google-calendar-method-label"
-                        label="Canal de alerta"
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <ReminderChannelToggle
                         value={defaultMethod}
-                        onChange={e =>
-                          setDefaultMethod(
-                            e.target.value as CalendarReminderMethod
-                          )
-                        }
-                      >
-                        <MenuItem value="POPUP">Notificação (popup)</MenuItem>
-                        <MenuItem value="EMAIL">E-mail</MenuItem>
-                        <MenuItem value="BOTH">Notificação e E-mail</MenuItem>
-                      </Select>
-                    </FormControl>
+                        onChange={setDefaultMethod}
+                      />
+                    </Box>
                   </Stack>
 
                   <Box>
@@ -580,15 +613,123 @@ export const GoogleCalendarCard: React.FC = () => {
                     />
                   </Box>
 
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={autoEnableOnCreate}
-                        onChange={e => setAutoEnableOnCreate(e.target.checked)}
-                      />
-                    }
-                    label="Ativar lembrete no Google Calendar por padrão ao criar novas contas"
-                  />
+                  <Box>
+                    <Button
+                      size="small"
+                      color="inherit"
+                      onClick={() => setAdvancedOpen(prev => !prev)}
+                      endIcon={
+                        advancedOpen ? (
+                          <ExpandLessIcon fontSize="small" />
+                        ) : (
+                          <ExpandMoreIcon fontSize="small" />
+                        )
+                      }
+                      sx={{
+                        textTransform: 'none',
+                        color: 'text.secondary',
+                        minHeight: 40,
+                        px: 0.5,
+                      }}
+                    >
+                      Opções avançadas
+                    </Button>
+
+                    <Collapse in={advancedOpen} timeout={200}>
+                      <Stack
+                        spacing={2}
+                        sx={{
+                          mt: 1.5,
+                          p: 2,
+                          borderRadius: 2,
+                          border: 1,
+                          borderColor: 'divider',
+                          bgcolor: 'background.default',
+                        }}
+                      >
+                        <TextField
+                          fullWidth
+                          label="Nome da agenda"
+                          size="small"
+                          value={calendarName}
+                          onChange={e => setCalendarName(e.target.value)}
+                          error={isPreferencesNameInvalid}
+                          helperText={
+                            trimmedCalendarName.length === 0
+                              ? 'Informe um nome para a agenda.'
+                              : trimmedCalendarName.length >
+                                  MAX_CALENDAR_NAME_LENGTH
+                                ? `Máximo de ${MAX_CALENDAR_NAME_LENGTH} caracteres.`
+                                : 'O novo nome também é atualizado no Google Calendar.'
+                          }
+                          inputProps={{ maxLength: MAX_CALENDAR_NAME_LENGTH }}
+                          sx={{
+                            '& .MuiInputBase-input': {
+                              fontSize: { xs: '1rem', md: '0.875rem' },
+                            },
+                          }}
+                        />
+
+                        <FormControl fullWidth size="small">
+                          <InputLabel id="google-calendar-timezone-label">
+                            Fuso horário
+                          </InputLabel>
+                          <Select
+                            labelId="google-calendar-timezone-label"
+                            label="Fuso horário"
+                            value={timeZone}
+                            onChange={e => setTimeZone(e.target.value)}
+                            sx={{
+                              '& .MuiSelect-select': {
+                                fontSize: { xs: '1rem', md: '0.875rem' },
+                              },
+                            }}
+                          >
+                            {timeZoneOptions.map(option => (
+                              <MenuItem key={option.value} value={option.value}>
+                                {option.label}
+                              </MenuItem>
+                            ))}
+                          </Select>
+                        </FormControl>
+
+                        <Divider />
+
+                        <Stack
+                          direction={{ xs: 'column', sm: 'row' }}
+                          spacing={1}
+                        >
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<RefreshIcon fontSize="small" />}
+                            onClick={runValidation}
+                            disabled={
+                              isValidating || disconnectMutation.isPending
+                            }
+                            sx={{ minHeight: 44 }}
+                          >
+                            {isValidating
+                              ? 'Verificando...'
+                              : 'Verificar conexão agora'}
+                          </Button>
+                          <Button
+                            size="small"
+                            color="error"
+                            variant="outlined"
+                            startIcon={<LinkOffIcon fontSize="small" />}
+                            onClick={() => setDisconnectOpen(true)}
+                            disabled={
+                              disconnectMutation.isPending || isValidating
+                            }
+                            sx={{ minHeight: 44 }}
+                          >
+                            Desconectar Google Calendar
+                          </Button>
+                        </Stack>
+                      </Stack>
+                    </Collapse>
+                  </Box>
 
                   <Box>
                     <Button
@@ -599,10 +740,15 @@ export const GoogleCalendarCard: React.FC = () => {
                         isPreferencesNameInvalid ||
                         updatePreferences.isPending
                       }
+                      sx={{
+                        minHeight: { xs: 44, md: 40 },
+                        width: { xs: '100%', sm: 'auto' },
+                        fontWeight: 600,
+                      }}
                     >
                       {updatePreferences.isPending
                         ? 'Salvando...'
-                        : 'Salvar preferências'}
+                        : 'Salvar alterações'}
                     </Button>
                   </Box>
                 </Stack>
@@ -615,28 +761,70 @@ export const GoogleCalendarCard: React.FC = () => {
       <Dialog
         open={disconnectOpen}
         onClose={() => !disconnectMutation.isPending && setDisconnectOpen(false)}
+        fullScreen={isMobile}
         maxWidth="xs"
         fullWidth
+        PaperProps={{
+          sx: {
+            borderRadius: isMobile ? 0 : 2,
+          },
+        }}
       >
-        <DialogTitle>Desconectar Google Calendar</DialogTitle>
-        <DialogContent>
-          <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+        <DialogTitle
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            borderBottom: 1,
+            borderColor: 'divider',
+            py: 1.5,
+            pr: 1,
+          }}
+        >
+          <Typography variant="h6" component="span" fontWeight={600}>
+            Desconectar Google Calendar
+          </Typography>
+          <IconButton
+            aria-label="Fechar"
+            onClick={() => setDisconnectOpen(false)}
+            disabled={disconnectMutation.isPending}
+            sx={{ minWidth: 44, minHeight: 44 }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent sx={{ pt: 2.5 }}>
+          <Stack spacing={1.5}>
             <Typography variant="body2" color="text.secondary">
               Ao desconectar, a agenda{' '}
               <strong>{managedCalendarName}</strong> e{' '}
               <strong>todos os eventos nela</strong> (futuros e histórico) serão
-              excluídos da sua conta Google para evitar agendas duplicadas em
-              uma futura conexão.
+              excluídos da sua conta Google para evitar agendas duplicadas caso
+              você reconecte depois.
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Você poderá reconectar quando quiser.
+              Suas contas e pagamentos no PayTrack continuam intactos.
             </Typography>
           </Stack>
         </DialogContent>
-        <DialogActions>
+        <DialogActions
+          sx={{
+            px: 2.5,
+            py: 1.5,
+            borderTop: 1,
+            borderColor: 'divider',
+            paddingBottom: isMobile
+              ? 'calc(12px + env(safe-area-inset-bottom))'
+              : 1.5,
+            flexDirection: { xs: 'column-reverse', sm: 'row' },
+            gap: 1,
+          }}
+        >
           <Button
             onClick={() => setDisconnectOpen(false)}
             disabled={disconnectMutation.isPending}
+            fullWidth={isMobile}
+            sx={{ minHeight: 44 }}
           >
             Cancelar
           </Button>
@@ -645,6 +833,8 @@ export const GoogleCalendarCard: React.FC = () => {
             variant="contained"
             onClick={handleConfirmDisconnect}
             disabled={disconnectMutation.isPending}
+            fullWidth={isMobile}
+            sx={{ minHeight: 44, fontWeight: 600 }}
           >
             {disconnectMutation.isPending
               ? 'Desconectando...'

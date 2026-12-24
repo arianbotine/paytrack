@@ -49,6 +49,7 @@ import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import MoreIcon from '@mui/icons-material/MoreHoriz';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useUIStore } from '@/lib/stores/uiStore';
+import { useGoogleCalendarIntegration } from '@/features/integrations/hooks/useGoogleCalendarIntegration';
 import { api } from '@/lib/api';
 import { preloadRoute } from '@/lib/routing/routeModules';
 import { OrganizationSwitcher } from '../OrganizationSwitcher';
@@ -74,6 +75,11 @@ const menuItems = [
   { text: 'Fornecedores', icon: <VendorsIcon />, path: '/vendors' },
   { text: 'Categorias', icon: <CategoriesIcon />, path: '/categories' },
   { text: 'Tags', icon: <TagsIcon />, path: '/tags' },
+  {
+    text: 'Google Calendar',
+    icon: <EventAvailableIcon />,
+    path: '/integrations',
+  },
   { divider: true, key: 'divider-2' },
   {
     text: 'Usuários',
@@ -109,7 +115,7 @@ const routeTitles: Record<string, string> = {
   '/tags': 'Tags',
   '/users': 'Usuários',
   '/organization-settings': 'Configurações',
-  '/integrations': 'Integrações',
+  '/integrations': 'Google Calendar',
   '/admin': 'Painel Admin',
   '/change-password': 'Alterar Senha',
 };
@@ -133,6 +139,8 @@ export function MainLayout() {
   const { user, logout } = useAuthStore();
   const { sidebarOpen, toggleSidebar, themeMode, toggleThemeMode } =
     useUIStore();
+  const { data: calendarStatus } = useGoogleCalendarIntegration(Boolean(user));
+  const needsCalendarReauth = calendarStatus?.status === 'REAUTH_REQUIRED';
 
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [orgSwitcherOpen, setOrgSwitcherOpen] = useState(false);
@@ -293,6 +301,19 @@ export function MainLayout() {
               >
                 <ListItemIcon sx={{ minWidth: 40 }}>{item.icon}</ListItemIcon>
                 <ListItemText primary={item.text} />
+                {item.path === '/integrations' && needsCalendarReauth && (
+                  <Box
+                    aria-label="Reconexão necessária"
+                    sx={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      bgcolor: 'warning.main',
+                      ml: 1,
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
                 {isSelected && isRouteLoading && (
                   <CircularProgress
                     size={16}
@@ -451,7 +472,20 @@ export function MainLayout() {
               <ListItemIcon>
                 <EventAvailableIcon fontSize="small" />
               </ListItemIcon>
-              Integrações
+              Google Calendar
+              {needsCalendarReauth && (
+                <Box
+                  aria-label="Reconexão necessária"
+                  sx={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    bgcolor: 'warning.main',
+                    ml: 1.5,
+                    flexShrink: 0,
+                  }}
+                />
+              )}
             </MenuItem>
             <MenuItem onClick={handleChangePassword}>
               <ListItemIcon>

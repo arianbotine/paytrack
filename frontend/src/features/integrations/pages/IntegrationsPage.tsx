@@ -8,13 +8,16 @@ import { GoogleCalendarCard } from '../components/GoogleCalendarCard';
 import { GOOGLE_CALENDAR_STATUS_KEY } from '../hooks/useGoogleCalendarIntegration';
 
 const ERROR_REASON_MESSAGES: Record<string, string> = {
-  access_denied: 'Conexão com o Google Calendar cancelada pelo usuário.',
-  expired_state: 'A sessão de autorização expirou. Tente conectar novamente.',
-  invalid_state: 'Retorno de autorização inválido. Tente conectar novamente.',
+  access_denied:
+    'Você cancelou a conexão com o Google Calendar. Toque em "Conectar com Google" quando quiser tentar novamente.',
+  expired_state:
+    'O tempo para concluir a conexão esgotou. Toque em "Conectar com Google" para tentar novamente.',
+  invalid_state:
+    'Não foi possível confirmar a conexão com o Google. Toque em "Conectar com Google" para tentar novamente.',
   missing_refresh_token:
-    'O Google não retornou permissão offline. Tente reconectar novamente.',
+    'O Google não liberou o acesso contínuo à sua agenda. Toque em "Conectar com Google" e aceite a permissão para ativar os lembretes.',
   oauth_exchange_failed:
-    'Não foi possível concluir a autorização com o Google. Tente novamente.',
+    'Não foi possível concluir a conexão com o Google agora. Tente novamente em instantes.',
 };
 
 export function IntegrationsPage() {
@@ -28,7 +31,7 @@ export function IntegrationsPage() {
 
     if (status === 'connected') {
       showNotification(
-        'Google Calendar conectado! Sua agenda dedicada está pronta para uso.',
+        'Google Calendar conectado! Sua agenda de vencimentos está pronta.',
         'success'
       );
       queryClient.invalidateQueries({ queryKey: GOOGLE_CALENDAR_STATUS_KEY });
@@ -36,7 +39,7 @@ export function IntegrationsPage() {
       const reason = searchParams.get('reason') || '';
       showNotification(
         ERROR_REASON_MESSAGES[reason] ||
-          'Não foi possível conectar ao Google Calendar.',
+          'Não foi possível conectar ao Google Calendar. Tente novamente em instantes.',
         'error'
       );
     }
@@ -50,8 +53,8 @@ export function IntegrationsPage() {
   return (
     <Box>
       <PageHeader
-        title="Integrações"
-        subtitle="Conecte serviços pessoais para receber lembretes dos seus vencimentos"
+        title="Lembretes no Google Calendar"
+        subtitle="Receba avisos dos seus vencimentos direto na sua agenda do Google"
       />
 
       <Stack spacing={3}>
