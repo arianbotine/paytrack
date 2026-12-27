@@ -11,6 +11,7 @@ import Business from '@mui/icons-material/Business';
 import People from '@mui/icons-material/People';
 import AdminPanelSettings from '@mui/icons-material/AdminPanelSettings';
 import ToggleOn from '@mui/icons-material/ToggleOn';
+import VpnKeyOutlined from '@mui/icons-material/VpnKeyOutlined';
 import { useNavigate } from 'react-router-dom';
 
 export function AdminDashboardPage() {
@@ -23,6 +24,13 @@ export function AdminDashboardPage() {
       icon: <Business sx={{ fontSize: 48 }} />,
       path: '/admin/organizations',
       color: 'primary.main',
+    },
+    {
+      title: 'Códigos de Acesso',
+      description: 'Gerar e revogar códigos de acesso e criação',
+      icon: <VpnKeyOutlined sx={{ fontSize: 48 }} />,
+      path: '/admin/invite-codes',
+      color: 'warning.main',
     },
     {
       title: 'Usuários',
@@ -52,17 +60,54 @@ export function AdminDashboardPage() {
           </Typography>
         </Box>
         <Typography variant="body1" color="text.secondary">
-          Gerencie organizações e usuários
+          Gerencie organizações, códigos de acesso, usuários e configurações
         </Typography>
       </Box>
 
-      <Grid container spacing={3}>
+      <Grid container spacing={3} alignItems="stretch">
         {adminSections.map(section => (
-          <Grid item xs={12} sm={6} md={4} key={section.path}>
-            <Card>
-              <CardActionArea onClick={() => navigate(section.path)}>
-                <CardContent sx={{ textAlign: 'center', py: 4 }}>
-                  <Box sx={{ color: section.color, mb: 2 }}>{section.icon}</Box>
+          <Grid
+            item
+            xs={12}
+            sm={6}
+            md={6}
+            lg={3}
+            key={section.path}
+            sx={{ display: 'flex' }}
+          >
+            <Card sx={{ width: '100%', height: '100%', display: 'flex' }}>
+              <CardActionArea
+                onClick={() => navigate(section.path)}
+                sx={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'flex-start',
+                  alignItems: 'stretch',
+                  flexGrow: 1,
+                }}
+              >
+                <CardContent
+                  sx={{
+                    textAlign: 'center',
+                    py: 4,
+                    px: 3,
+                    flexGrow: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Box
+                    sx={{
+                      color: section.color,
+                      mb: 2,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {section.icon}
+                  </Box>
                   <Typography variant="h6" component="h2" gutterBottom>
                     {section.title}
                   </Typography>

@@ -184,6 +184,12 @@ export function AdminUsersPage() {
     formState: { errors: createErrors },
   } = useForm<CreateUserFormData>({
     resolver: zodResolver(createUserSchema),
+    defaultValues: {
+      name: '',
+      email: '',
+      password: '',
+      confirmPassword: '',
+    },
   });
 
   const {
@@ -193,11 +199,16 @@ export function AdminUsersPage() {
     formState: { errors: updateErrors },
   } = useForm<UpdateUserFormData>({
     resolver: zodResolver(updateUserSchema),
+    defaultValues: {
+      name: '',
+      email: '',
+      password: '',
+    },
   });
 
   const passwordValue = watchCreate('password');
   const {
-    register: registerAssociate,
+    control: controlAssociate,
     handleSubmit: handleSubmitAssociate,
     reset: resetAssociate,
   } = useForm<AssociateFormData>({
@@ -220,7 +231,7 @@ export function AdminUsersPage() {
   });
 
   const { data: organizations } = useQuery({
-    queryKey: ['admin-organizations-list'],
+    queryKey: ['admin-organizations'],
     queryFn: async () => {
       const response = await api.get('/admin/organizations');
       return response.data as Organization[];
@@ -411,6 +422,26 @@ export function AdminUsersPage() {
   const handleCloseMenu = () => {
     setMenuAnchorEl(null);
     setMenuUser(null);
+  };
+
+  const handleCloseCreateDialog = () => {
+    setOpenCreateDialog(false);
+    resetCreate();
+    setError('');
+  };
+
+  const handleCloseEditDialog = () => {
+    setOpenEditDialog(false);
+    setSelectedUser(null);
+    resetUpdate();
+    setError('');
+  };
+
+  const handleCloseAssociateDialog = () => {
+    setOpenAssociateDialog(false);
+    setSelectedUser(null);
+    resetAssociate();
+    setError('');
   };
 
   const handleOpenEdit = (user: AdminUser) => {
@@ -744,11 +775,7 @@ export function AdminUsersPage() {
 
       <Dialog
         open={openCreateDialog}
-        onClose={() => {
-          setOpenCreateDialog(false);
-          resetCreate();
-          setError('');
-        }}
+        onClose={handleCloseCreateDialog}
         maxWidth="sm"
         fullWidth
       >
@@ -816,7 +843,7 @@ export function AdminUsersPage() {
           </DialogContent>
           <DialogActions>
             <Button
-              onClick={() => setOpenCreateDialog(false)}
+              onClick={handleCloseCreateDialog}
               disabled={createMutation.isPending}
             >
               Cancelar
@@ -837,12 +864,7 @@ export function AdminUsersPage() {
 
       <Dialog
         open={openEditDialog}
-        onClose={() => {
-          setOpenEditDialog(false);
-          setSelectedUser(null);
-          resetUpdate();
-          setError('');
-        }}
+        onClose={handleCloseEditDialog}
         maxWidth="sm"
         fullWidth
       >
@@ -885,7 +907,7 @@ export function AdminUsersPage() {
           </DialogContent>
           <DialogActions>
             <Button
-              onClick={() => setOpenEditDialog(false)}
+              onClick={handleCloseEditDialog}
               disabled={updateMutation.isPending}
             >
               Cancelar
@@ -906,12 +928,7 @@ export function AdminUsersPage() {
 
       <Dialog
         open={openAssociateDialog}
-        onClose={() => {
-          setOpenAssociateDialog(false);
-          setSelectedUser(null);
-          resetAssociate();
-          setError('');
-        }}
+        onClose={handleCloseAssociateDialog}
         maxWidth="sm"
         fullWidth
       >
@@ -928,39 +945,49 @@ export function AdminUsersPage() {
                 Usuário: {selectedUser.name} ({selectedUser.email})
               </Typography>
             )}
-            <TextField
-              fullWidth
-              select
-              label="Organização"
-              margin="normal"
-              required
-              defaultValue=""
-              {...registerAssociate('organizationId')}
-            >
-              {organizations?.map(org => (
-                <MenuItem key={org.id} value={org.id}>
-                  {org.name}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              fullWidth
-              select
-              label="Permissão"
-              margin="normal"
-              required
-              defaultValue="VIEWER"
-              {...registerAssociate('role')}
-            >
-              <MenuItem value="OWNER">OWNER</MenuItem>
-              <MenuItem value="ADMIN">ADMIN</MenuItem>
-              <MenuItem value="ACCOUNTANT">ACCOUNTANT</MenuItem>
-              <MenuItem value="VIEWER">VIEWER</MenuItem>
-            </TextField>
+            <Controller
+              name="organizationId"
+              control={controlAssociate}
+              render={({ field }) => (
+                <TextField
+                  {...field}
+                  fullWidth
+                  select
+                  label="Organização"
+                  margin="normal"
+                  required
+                >
+                  {organizations?.map(org => (
+                    <MenuItem key={org.id} value={org.id}>
+                      {org.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            />
+            <Controller
+              name="role"
+              control={controlAssociate}
+              render={({ field }) => (
+                <TextField
+                  {...field}
+                  fullWidth
+                  select
+                  label="Permissão"
+                  margin="normal"
+                  required
+                >
+                  <MenuItem value="OWNER">OWNER</MenuItem>
+                  <MenuItem value="ADMIN">ADMIN</MenuItem>
+                  <MenuItem value="ACCOUNTANT">ACCOUNTANT</MenuItem>
+                  <MenuItem value="VIEWER">VIEWER</MenuItem>
+                </TextField>
+              )}
+            />
           </DialogContent>
           <DialogActions>
             <Button
-              onClick={() => setOpenAssociateDialog(false)}
+              onClick={handleCloseAssociateDialog}
               disabled={associateMutation.isPending}
             >
               Cancelar

@@ -78,6 +78,29 @@ interface Organization {
   };
 }
 
+const EMPTY_ORGANIZATION_FORM: OrganizationFormData = {
+  name: '',
+  document: '',
+  email: '',
+  phone: '',
+  address: '',
+  maxUsers: '',
+};
+
+function toOrganizationFormData(org: Organization): OrganizationFormData {
+  return {
+    name: org.name,
+    document: org.document || '',
+    email: org.email || '',
+    phone: org.phone || '',
+    address: org.address || '',
+    maxUsers:
+      org.maxUsers !== null && org.maxUsers !== undefined
+        ? String(org.maxUsers)
+        : '',
+  };
+}
+
 function getOrgUsage(org: Organization): number {
   return (org.activeUsersCount ?? 0) + (org.activeCodesCount ?? 0);
 }
@@ -111,6 +134,7 @@ export function AdminOrganizationsPage() {
     formState: { errors },
   } = useForm<OrganizationFormData>({
     resolver: zodResolver(organizationSchema),
+    defaultValues: EMPTY_ORGANIZATION_FORM,
   });
 
   const watchedMaxUsers = watch('maxUsers');
@@ -174,37 +198,24 @@ export function AdminOrganizationsPage() {
   const handleOpenCreateDialog = () => {
     setEditingOrg(null);
     setViewingOrg(null);
-    reset({
-      name: '',
-      document: '',
-      email: '',
-      phone: '',
-      address: '',
-      maxUsers: '',
-    });
+    reset(EMPTY_ORGANIZATION_FORM);
+    setError('');
     setOpenDialog(true);
   };
 
   const handleOpenEditDialog = (org: Organization) => {
     setEditingOrg(org);
     setViewingOrg(null);
-    reset({
-      name: org.name,
-      document: org.document || '',
-      email: org.email || '',
-      phone: org.phone || '',
-      address: org.address || '',
-      maxUsers:
-        org.maxUsers !== null && org.maxUsers !== undefined
-          ? String(org.maxUsers)
-          : '',
-    });
+    reset(toOrganizationFormData(org));
+    setError('');
     setOpenDialog(true);
   };
 
   const handleOpenViewDialog = (org: Organization) => {
     setViewingOrg(org);
     setEditingOrg(null);
+    reset(toOrganizationFormData(org));
+    setError('');
     setOpenDialog(true);
   };
 
@@ -212,11 +223,12 @@ export function AdminOrganizationsPage() {
     setOpenDialog(false);
     setEditingOrg(null);
     setViewingOrg(null);
-    reset();
+    reset(EMPTY_ORGANIZATION_FORM);
     setError('');
   };
 
   const onSubmit = (data: OrganizationFormData) => {
+    if (viewingOrg) return;
     if (editingOrg) {
       updateMutation.mutate({ id: editingOrg.id, data });
     } else {
