@@ -19,12 +19,18 @@ import {
 } from '../../infrastructure/database';
 import {
   AuthResponseDto,
+  InspectInviteCodeDto,
+  InspectInviteCodeResponseDto,
   JwtPayload,
   LoginDto,
   RedeemInviteCodeDto,
   RegisterDto,
   SelectOrganizationDto,
 } from './dto/auth.dto';
+import {
+  InviteCodePurpose,
+  UserRole,
+} from '../../infrastructure/database/prisma-client';
 import {
   INVITE_CODE_LENGTH,
   normalizeInviteCode,
@@ -123,11 +129,57 @@ export class AuthService {
   }
 
   /**
-   * Resgata atomicamente um código de acesso de uso único, vincula o usuário autenticado
-   * à organização com o papel configurado e retorna nova sessão já escopada na organização.
+   * Valida um código de acesso sem consumi-lo, retornando finalidade, papel e nome da organização alvo.
    *
    * @throws {BadRequestException} Quando o código é inválido, expirado, revogado, já usado ou a organização está inativa.
-   * @throws {ConflictException} Quando o usuário já pertence à organização (sem consumir o código).
+   */
+  async inspectInviteCode(
+    dto: InspectInviteCodeDto
+  ): Promise<InspectInviteCodeResponseDto> {
+    const normalizedCode = normalizeInviteCode(dto.code);
+    if (normalizedCode.length !== INVITE_CODE_LENGTH) {
+      throw new BadRequestException(INVALID_INVITE_CODE_MESSAGE);
+    }
+
+    const now = new Date();
+    const invite =
+      await this.organizationInviteCodesRepository.findByCode(normalizedCode);
+
+    if (
+      !invite ||
+      invite.usedAt !== null ||
+      invite.revokedAt !== null ||
+      invite.expiresAt <= now
+    ) {
+      throw new BadRequestException(INVALID_INVITE_CODE_MESSAGE);
+    }
+
+    if (invite.purpose === InviteCodePurpose.CREATE_ORGANIZATION) {
+      return {
+        purpose: InviteCodePurpose.CREATE_ORGANIZATION,
+        role: UserRole.OWNER,
+        organizationName: null,
+      };
+    }
+
+    if (!invite.organizationId || !invite.organization?.isActive) {
+      throw new BadRequestException(INVALID_INVITE_CODE_MESSAGE);
+    }
+
+    return {
+      purpose: InviteCodePurpose.JOIN_ORGANIZATION,
+      role: invite.role,
+      organizationName: invite.organization.name,
+    };
+  }
+
+  /**
+   * Resgata atomicamente um código de acesso de uso único (`JOIN_ORGANIZATION` ou `CREATE_ORGANIZATION`),
+   * vincula o usuário autenticado (criando a organização como `OWNER` quando aplicável)
+   * e retorna nova sessão já escopada na organização.
+   *
+   * @throws {BadRequestException} Quando o código é inválido, expirado, revogado, já usado, a organização está inativa ou falta `organizationName` na criação.
+   * @throws {ConflictException} Quando o usuário já pertence à organização ou o CNPJ informado já está cadastrado (sem consumir o código).
    */
   async redeemInviteCode(
     userId: string,
@@ -149,11 +201,69 @@ export class AuthService {
 
         if (
           !invite ||
-          !invite.organization.isActive ||
           invite.usedAt !== null ||
           invite.revokedAt !== null ||
           invite.expiresAt <= now
         ) {
+          throw new BadRequestException(INVALID_INVITE_CODE_MESSAGE);
+        }
+
+        if (invite.purpose === InviteCodePurpose.CREATE_ORGANIZATION) {
+          const organizationName = dto.organizationName?.trim();
+          if (!organizationName) {
+            throw new BadRequestException(
+              'O nome da organização é obrigatório para utilizar este código'
+            );
+          }
+
+          const normalizedDocument = dto.document?.trim() || null;
+          if (normalizedDocument) {
+            const existingOrganization =
+              await this.organizationsRepository.findByDocument(
+                normalizedDocument,
+                undefined,
+                tx
+              );
+            if (existingOrganization) {
+              throw new ConflictException('CNPJ já cadastrado');
+            }
+          }
+
+          const createdOrganization = await this.organizationsRepository.create(
+            {
+              name: organizationName,
+              document: normalizedDocument,
+              maxUsers: invite.initialMaxUsers ?? null,
+            },
+            tx
+          );
+
+          const consumed =
+            await this.organizationInviteCodesRepository.consumeAtomically(
+              invite.id,
+              userId,
+              now,
+              tx,
+              createdOrganization.id
+            );
+
+          if (!consumed) {
+            throw new BadRequestException(INVALID_INVITE_CODE_MESSAGE);
+          }
+
+          await this.userOrganizationsRepository.create(
+            {
+              userId,
+              organizationId: createdOrganization.id,
+              role: UserRole.OWNER,
+            },
+            tx
+          );
+
+          return createdOrganization.id;
+        }
+
+        if (!invite.organizationId || !invite.organization?.isActive) {
           throw new BadRequestException(INVALID_INVITE_CODE_MESSAGE);
         }
 

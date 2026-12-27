@@ -46,6 +46,14 @@ export class UserInviteCodesController {
     return this.inviteCodesService.listByOrganization(organizationId);
   }
 
+  @Get('capacity')
+  @ApiOperation({
+    summary: 'Obter resumo de capacidade de usuários e convites da organização',
+  })
+  async getCapacity(@CurrentUser('organizationId') organizationId: string) {
+    return this.inviteCodesService.getOrganizationCapacity(organizationId);
+  }
+
   @Delete(':id')
   @ApiOperation({ summary: 'Revogar código de acesso da organização ativa' })
   async revoke(
@@ -64,22 +72,21 @@ export class AdminInviteCodesController {
   constructor(private readonly inviteCodesService: InviteCodesService) {}
 
   @Post()
-  @ApiOperation({ summary: '[Admin] Gerar código de acesso para organização' })
+  @ApiOperation({
+    summary:
+      '[Admin] Gerar código de acesso para ingresso ou criação de organização',
+  })
   async create(
     @CurrentUser('sub') userId: string,
     @Body() dto: AdminCreateInviteCodeDto
   ) {
-    return this.inviteCodesService.createForOrganization(
-      dto.organizationId,
-      userId,
-      dto
-    );
+    return this.inviteCodesService.createAsAdmin(userId, dto);
   }
 
   @Get()
   @ApiOperation({ summary: '[Admin] Listar códigos de acesso do sistema' })
   async list(@Query() query: ListAdminInviteCodesQueryDto) {
-    return this.inviteCodesService.listAll(query.organizationId);
+    return this.inviteCodesService.listAll(query.organizationId, query.purpose);
   }
 
   @Delete(':id')

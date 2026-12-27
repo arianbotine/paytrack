@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, UserRole } from '../prisma-client';
+import { InviteCodePurpose, Prisma, UserRole } from '../prisma-client';
 import { PrismaService } from '../prisma.service';
 import { resolveDbClient } from '../transaction.manager';
 import { TransactionContext } from '../types/transaction.types';
@@ -35,9 +35,11 @@ export type OrganizationInviteCodeWithRelations =
   }>;
 
 export interface CreateOrganizationInviteCodeData {
-  organizationId: string;
+  organizationId?: string | null;
   code: string;
+  purpose?: InviteCodePurpose;
   role: UserRole;
+  initialMaxUsers?: number | null;
   expiresAt: Date;
   createdById?: string | null;
 }
@@ -83,16 +85,38 @@ export class OrganizationInviteCodesRepository {
   }
 
   async findAll(
-    filter?: { organizationId?: string },
+    filter?: { organizationId?: string; purpose?: InviteCodePurpose },
     tx?: TransactionContext
   ): Promise<OrganizationInviteCodeWithRelations[]> {
     const db = resolveDbClient(this.prisma, tx);
+    const where: Prisma.OrganizationInviteCodeWhereInput = {};
+    if (filter?.organizationId) {
+      where.organizationId = filter.organizationId;
+    }
+    if (filter?.purpose) {
+      where.purpose = filter.purpose;
+    }
     return db.organizationInviteCode.findMany({
-      where: filter?.organizationId
-        ? { organizationId: filter.organizationId }
-        : undefined,
+      where: Object.keys(where).length > 0 ? where : undefined,
       include: inviteCodeRelationsInclude,
       orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async countActiveByOrganization(
+    organizationId: string,
+    now: Date = new Date(),
+    tx?: TransactionContext
+  ): Promise<number> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.organizationInviteCode.count({
+      where: {
+        organizationId,
+        purpose: InviteCodePurpose.JOIN_ORGANIZATION,
+        usedAt: null,
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
     });
   }
 
@@ -151,7 +175,8 @@ export class OrganizationInviteCodesRepository {
     id: string,
     userId: string,
     now: Date,
-    tx?: TransactionContext
+    tx?: TransactionContext,
+    assignedOrganizationId?: string
   ): Promise<boolean> {
     const db = resolveDbClient(this.prisma, tx);
     const result = await db.organizationInviteCode.updateMany({
@@ -164,6 +189,9 @@ export class OrganizationInviteCodesRepository {
       data: {
         usedAt: now,
         usedById: userId,
+        ...(assignedOrganizationId
+          ? { organizationId: assignedOrganizationId }
+          : {}),
       },
     });
     return result.count === 1;

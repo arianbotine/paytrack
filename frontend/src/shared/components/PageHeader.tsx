@@ -6,6 +6,7 @@ interface PageHeaderAction {
   label: string;
   onClick: () => void;
   icon?: ReactNode;
+  disabled?: boolean;
 }
 
 interface PageHeaderProps {
@@ -56,6 +57,7 @@ export function PageHeader({
               variant="outlined"
               startIcon={secondaryAction.icon}
               onClick={secondaryAction.onClick}
+              disabled={secondaryAction.disabled}
               sx={{
                 flexShrink: 0,
                 minHeight: { xs: 44, sm: 36 },

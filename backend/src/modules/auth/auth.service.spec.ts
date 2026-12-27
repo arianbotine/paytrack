@@ -14,7 +14,10 @@ import {
   UserOrganizationsRepository,
   UsersRepository,
 } from '../../infrastructure/database';
-import { UserRole } from '../../infrastructure/database/prisma-client';
+import {
+  InviteCodePurpose,
+  UserRole,
+} from '../../infrastructure/database/prisma-client';
 import { AuthService, hashRefreshToken } from './auth.service';
 
 describe('AuthService', () => {
@@ -29,6 +32,8 @@ describe('AuthService', () => {
   let organizationsRepository: {
     findSummaryById: Mock;
     findAllActiveSummaries: Mock;
+    findByDocument: Mock;
+    create: Mock;
   };
   let organizationInviteCodesRepository: {
     findByCode: Mock;
@@ -70,6 +75,8 @@ describe('AuthService', () => {
     organizationsRepository = {
       findSummaryById: vi.fn(),
       findAllActiveSummaries: vi.fn(),
+      findByDocument: vi.fn(),
+      create: vi.fn(),
     };
     organizationInviteCodesRepository = {
       findByCode: vi.fn(),
@@ -655,7 +662,9 @@ describe('AuthService', () => {
       id: 'invite-1',
       organizationId: 'org-1',
       code: 'AB23CD',
+      purpose: InviteCodePurpose.JOIN_ORGANIZATION,
       role: UserRole.ACCOUNTANT,
+      initialMaxUsers: null,
       expiresAt: new Date(Date.now() + 60 * 60_000),
       usedAt: null,
       revokedAt: null,
@@ -810,6 +819,155 @@ describe('AuthService', () => {
         service.redeemInviteCode('user-2', { code: 'AB23CD' })
       ).rejects.toThrow(BadRequestException);
       expect(userOrganizationsRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('inspects CREATE_ORGANIZATION code without consuming it', async () => {
+      organizationInviteCodesRepository.findByCode.mockResolvedValue({
+        ...validInvite,
+        organizationId: null,
+        organization: null,
+        purpose: InviteCodePurpose.CREATE_ORGANIZATION,
+        role: UserRole.OWNER,
+        initialMaxUsers: 8,
+      });
+
+      const result = await service.inspectInviteCode({ code: ' ab2-3cd ' });
+
+      expect(result).toEqual({
+        purpose: InviteCodePurpose.CREATE_ORGANIZATION,
+        role: UserRole.OWNER,
+        organizationName: null,
+      });
+      expect(
+        organizationInviteCodesRepository.consumeAtomically
+      ).not.toHaveBeenCalled();
+    });
+
+    it('creates organization atomically with initialMaxUsers and links user as OWNER on CREATE_ORGANIZATION redeem', async () => {
+      organizationInviteCodesRepository.findByCode.mockResolvedValue({
+        ...validInvite,
+        organizationId: null,
+        organization: null,
+        purpose: InviteCodePurpose.CREATE_ORGANIZATION,
+        role: UserRole.OWNER,
+        initialMaxUsers: 8,
+      });
+      organizationsRepository.findByDocument.mockResolvedValue(null);
+      organizationsRepository.create.mockResolvedValue({
+        id: 'org-new',
+        name: 'Empresa Nova',
+        isActive: true,
+        maxUsers: 8,
+      });
+      organizationInviteCodesRepository.consumeAtomically.mockResolvedValue(
+        true
+      );
+      userOrganizationsRepository.create.mockResolvedValue({
+        id: 'uo-new',
+        userId: 'user-1',
+        organizationId: 'org-new',
+        role: UserRole.OWNER,
+      });
+      usersRepository.findByIdWithActiveOrganizations.mockResolvedValue({
+        id: 'user-1',
+        email: 'maria@empresa.com',
+        name: 'Maria',
+        isSystemAdmin: false,
+        isActive: true,
+        organizations: [
+          {
+            role: UserRole.OWNER,
+            organization: {
+              id: 'org-new',
+              name: 'Empresa Nova',
+              isActive: true,
+            },
+          },
+        ],
+      });
+
+      const result = await service.redeemInviteCode('user-1', {
+        code: 'AB23CD',
+        organizationName: 'Empresa Nova',
+        document: '12345678000199',
+      });
+
+      expect(organizationsRepository.create).toHaveBeenCalledWith(
+        {
+          name: 'Empresa Nova',
+          document: '12345678000199',
+          maxUsers: 8,
+        },
+        expect.anything()
+      );
+      expect(
+        organizationInviteCodesRepository.consumeAtomically
+      ).toHaveBeenCalledWith(
+        'invite-1',
+        'user-1',
+        expect.any(Date),
+        expect.anything(),
+        'org-new'
+      );
+      expect(userOrganizationsRepository.create).toHaveBeenCalledWith(
+        {
+          userId: 'user-1',
+          organizationId: 'org-new',
+          role: UserRole.OWNER,
+        },
+        expect.anything()
+      );
+      expect(result.user.currentOrganization).toEqual({
+        id: 'org-new',
+        name: 'Empresa Nova',
+        role: UserRole.OWNER,
+      });
+    });
+
+    it('rejects CREATE_ORGANIZATION redeem with duplicate CNPJ without consuming code', async () => {
+      organizationInviteCodesRepository.findByCode.mockResolvedValue({
+        ...validInvite,
+        organizationId: null,
+        organization: null,
+        purpose: InviteCodePurpose.CREATE_ORGANIZATION,
+        role: UserRole.OWNER,
+      });
+      organizationsRepository.findByDocument.mockResolvedValue({
+        id: 'org-existing',
+      });
+
+      await expect(
+        service.redeemInviteCode('user-1', {
+          code: 'AB23CD',
+          organizationName: 'Empresa Duplicada',
+          document: '12345678000199',
+        })
+      ).rejects.toThrow(ConflictException);
+      expect(organizationsRepository.create).not.toHaveBeenCalled();
+      expect(
+        organizationInviteCodesRepository.consumeAtomically
+      ).not.toHaveBeenCalled();
+    });
+
+    it('rejects CREATE_ORGANIZATION redeem without organizationName without consuming code', async () => {
+      organizationInviteCodesRepository.findByCode.mockResolvedValue({
+        ...validInvite,
+        organizationId: null,
+        organization: null,
+        purpose: InviteCodePurpose.CREATE_ORGANIZATION,
+        role: UserRole.OWNER,
+      });
+
+      await expect(
+        service.redeemInviteCode('user-1', {
+          code: 'AB23CD',
+          organizationName: '   ',
+        })
+      ).rejects.toThrow(BadRequestException);
+      expect(organizationsRepository.create).not.toHaveBeenCalled();
+      expect(
+        organizationInviteCodesRepository.consumeAtomically
+      ).not.toHaveBeenCalled();
     });
   });
 

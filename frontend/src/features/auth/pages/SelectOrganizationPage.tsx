@@ -14,6 +14,7 @@ import {
   ListItem,
   ListItemButton,
   ListItemText,
+  Stack,
   TextField,
   Typography,
 } from '@mui/material';
@@ -22,6 +23,7 @@ import AdminPanelSettings from '@mui/icons-material/AdminPanelSettings';
 import Logout from '@mui/icons-material/Logout';
 import VpnKeyOutlined from '@mui/icons-material/VpnKeyOutlined';
 import ArrowForward from '@mui/icons-material/ArrowForward';
+import ArrowBack from '@mui/icons-material/ArrowBack';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ExpandLess from '@mui/icons-material/ExpandLess';
 import { api } from '@/lib/api';
@@ -58,6 +60,13 @@ export function SelectOrganizationPage() {
   );
   const [showJoinByCode, setShowJoinByCode] = useState(false);
 
+  const [createOrgStep, setCreateOrgStep] = useState(false);
+  const [validatedCode, setValidatedCode] = useState('');
+  const [orgName, setOrgName] = useState('');
+  const [orgDocument, setOrgDocument] = useState('');
+  const [orgError, setOrgError] = useState('');
+  const [codeExpiredInStepTwo, setCodeExpiredInStepTwo] = useState(false);
+
   if (isBootstrapping) {
     return <LoadingOverlay open />;
   }
@@ -75,8 +84,23 @@ export function SelectOrganizationPage() {
   const isEmptyOnboarding = organizations.length === 0 && !user.isSystemAdmin;
   const firstName = user.name?.trim().split(/\s+/)[0] || 'visitante';
   const cleanCode = sanitizeInviteCodeInput(rawCode);
-  const canRedeem =
+  const canContinue =
     cleanCode.length === INVITE_CODE_LENGTH && !redeemLoading && !loading;
+
+  const finalizeSession = (
+    updatedUser: any,
+    accessToken: string,
+    message: string
+  ) => {
+    setAuth(updatedUser, accessToken);
+    saveLastUser({
+      email: updatedUser.email,
+      name: updatedUser.name,
+      organizationName: updatedUser.currentOrganization?.name,
+    });
+    showNotification(message, 'success');
+    navigate(returnPath, { replace: true });
+  };
 
   const handleSelectOrganization = async (organizationId: string) => {
     setLoading(true);
@@ -109,7 +133,48 @@ export function SelectOrganizationPage() {
     }
   };
 
-  const handleRedeemSubmit = async (event: FormEvent) => {
+  const handleResetToCodeStep = () => {
+    setCreateOrgStep(false);
+    setValidatedCode('');
+    setOrgName('');
+    setOrgDocument('');
+    setOrgError('');
+    setCodeExpiredInStepTwo(false);
+    setRedeemError('');
+  };
+
+  const mapRedeemError = (err: any): {
+    severity: 'error' | 'warning';
+    message: string;
+    status?: number;
+  } => {
+    const status = err.response?.status;
+    const message = err.response?.data?.message;
+    if (status === 409) {
+      return {
+        severity: 'warning',
+        message: message || 'Você já faz parte desta organização.',
+        status,
+      };
+    }
+    if (status === 429) {
+      return {
+        severity: 'error',
+        message:
+          message ||
+          'Muitas tentativas. Aguarde um instante antes de tentar novamente.',
+        status,
+      };
+    }
+    return {
+      severity: 'error',
+      message:
+        message || 'Código de acesso inválido, expirado ou já utilizado.',
+      status,
+    };
+  };
+
+  const handleInspectSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (cleanCode.length !== INVITE_CODE_LENGTH) {
       setRedeemSeverity('error');
@@ -121,45 +186,73 @@ export function SelectOrganizationPage() {
     setRedeemError('');
 
     try {
-      const { user: updatedUser, accessToken } =
-        await inviteCodesApi.redeemCode(cleanCode);
-      setAuth(updatedUser, accessToken);
-      saveLastUser({
-        email: updatedUser.email,
-        name: updatedUser.name,
-        organizationName: updatedUser.currentOrganization?.name,
-      });
+      const inspection = await inviteCodesApi.inspectCode(cleanCode);
 
-      const orgName =
+      if (inspection.purpose === 'CREATE_ORGANIZATION') {
+        setValidatedCode(cleanCode);
+        setOrgName('');
+        setOrgDocument('');
+        setOrgError('');
+        setCodeExpiredInStepTwo(false);
+        setCreateOrgStep(true);
+        return;
+      }
+
+      const { user: updatedUser, accessToken } =
+        await inviteCodesApi.redeemCode({ code: cleanCode });
+
+      const orgNameResult =
         updatedUser.currentOrganization?.name || 'a organização';
       const roleLabel = updatedUser.currentOrganization?.role
         ? getRoleLabel(updatedUser.currentOrganization.role)
         : '';
 
-      showNotification(
+      finalizeSession(
+        updatedUser,
+        accessToken,
         roleLabel
-          ? `Você entrou em ${orgName} como ${roleLabel}.`
-          : `Você entrou em ${orgName}.`,
-        'success'
+          ? `Você entrou em ${orgNameResult} como ${roleLabel}.`
+          : `Você entrou em ${orgNameResult}.`
       );
-      navigate(returnPath, { replace: true });
     } catch (err: any) {
-      const status = err.response?.status;
-      const message = err.response?.data?.message;
-      if (status === 409) {
-        setRedeemSeverity('warning');
-        setRedeemError(message || 'Você já faz parte desta organização.');
-      } else if (status === 429) {
-        setRedeemSeverity('error');
-        setRedeemError(
-          message ||
-            'Muitas tentativas. Aguarde um instante antes de tentar novamente.'
-        );
-      } else {
-        setRedeemSeverity('error');
-        setRedeemError(
-          message || 'Código de acesso inválido, expirado ou já utilizado.'
-        );
+      const mapped = mapRedeemError(err);
+      setRedeemSeverity(mapped.severity);
+      setRedeemError(mapped.message);
+    } finally {
+      setRedeemLoading(false);
+    }
+  };
+
+  const handleCreateOrgSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmedName = orgName.trim();
+    if (!trimmedName) {
+      setOrgError('Informe o nome da sua organização.');
+      return;
+    }
+
+    setRedeemLoading(true);
+    setOrgError('');
+    setCodeExpiredInStepTwo(false);
+
+    try {
+      const { user: updatedUser, accessToken } =
+        await inviteCodesApi.redeemCode({
+          code: validatedCode,
+          organizationName: trimmedName,
+          document: orgDocument.trim() || undefined,
+        });
+
+      finalizeSession(
+        updatedUser,
+        accessToken,
+        `Organização "${updatedUser.currentOrganization?.name || trimmedName}" criada! Você entrou como Proprietário.`
+      );
+    } catch (err: any) {
+      const mapped = mapRedeemError(err);
+      setOrgError(mapped.message);
+      if (mapped.status === 400) {
+        setCodeExpiredInStepTwo(true);
       }
     } finally {
       setRedeemLoading(false);
@@ -177,60 +270,190 @@ export function SelectOrganizationPage() {
     }
   };
 
-  const renderRedeemForm = (autoFocus: boolean) => (
-    <Box component="form" onSubmit={handleRedeemSubmit} noValidate>
-      {redeemError && (
-        <Alert severity={redeemSeverity} sx={{ mb: 2 }}>
-          {redeemError}
-        </Alert>
-      )}
+  const renderCodeFlow = (autoFocus: boolean) => {
+    if (createOrgStep) {
+      return (
+        <Box component="form" onSubmit={handleCreateOrgSubmit} noValidate>
+          <Stack spacing={2.5}>
+            <Box
+              sx={{
+                p: 1.5,
+                borderRadius: 1.5,
+                border: 1,
+                borderColor: 'divider',
+                bgcolor: 'action.hover',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1,
+              }}
+            >
+              <Stack direction="row" spacing={1} alignItems="center">
+                <VpnKeyOutlined fontSize="small" color="primary" />
+                <Typography
+                  variant="body2"
+                  sx={{
+                    fontFamily:
+                      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                    fontWeight: 700,
+                    letterSpacing: '0.12em',
+                  }}
+                >
+                  {formatInviteCode(validatedCode)}
+                </Typography>
+              </Stack>
+              <Chip label="Proprietário" color="primary" size="small" />
+            </Box>
 
-      <TextField
-        fullWidth
-        label="Código de acesso"
-        placeholder="ABC-DEF"
-        value={rawCode}
-        onChange={event => handleCodeChange(event.target.value)}
-        autoFocus={autoFocus}
-        disabled={redeemLoading}
-        helperText="Digite ou cole o código de 6 caracteres fornecido pelo responsável."
-        inputProps={{
-          maxLength: 7,
-          autoCapitalize: 'characters',
-          autoCorrect: 'off',
-          spellCheck: false,
-          'aria-label': 'Código de acesso de 6 caracteres',
-          style: {
-            fontFamily:
-              'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-            fontSize: '1.5rem',
-            fontWeight: 700,
-            letterSpacing: '0.24em',
-            textAlign: 'center',
-            textTransform: 'uppercase',
-          },
-        }}
-      />
+            <Box>
+              <Typography variant="h6" component="h2" fontWeight="bold">
+                Configure sua organização
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                Defina os dados iniciais da empresa. Você poderá completar o
+                restante depois nas configurações.
+              </Typography>
+            </Box>
 
-      <Button
-        type="submit"
-        fullWidth
-        variant="contained"
-        size="large"
-        disabled={!canRedeem}
-        sx={{ mt: 2.5 }}
-        endIcon={
-          redeemLoading ? (
-            <CircularProgress size={20} color="inherit" />
-          ) : (
-            <ArrowForward />
-          )
-        }
-      >
-        {redeemLoading ? 'Validando código...' : 'Entrar na organização'}
-      </Button>
-    </Box>
-  );
+            {orgError && (
+              <Alert
+                severity="error"
+                action={
+                  codeExpiredInStepTwo ? (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={handleResetToCodeStep}
+                    >
+                      Novo código
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {orgError}
+              </Alert>
+            )}
+
+            <TextField
+              fullWidth
+              label="Nome da organização"
+              placeholder="Ex.: Clínica Horizonte Ltda"
+              value={orgName}
+              onChange={event => {
+                setOrgName(event.target.value);
+                if (orgError) setOrgError('');
+              }}
+              required
+              autoFocus
+              disabled={redeemLoading}
+              inputProps={{ maxLength: 150 }}
+            />
+
+            <TextField
+              fullWidth
+              label="CNPJ"
+              placeholder="00.000.000/0001-00"
+              value={orgDocument}
+              onChange={event => {
+                setOrgDocument(event.target.value);
+                if (orgError) setOrgError('');
+              }}
+              disabled={redeemLoading}
+              helperText="Opcional. Pode ser adicionado depois nas configurações."
+              inputProps={{ maxLength: 32 }}
+            />
+
+            <Button
+              type="submit"
+              fullWidth
+              variant="contained"
+              size="large"
+              disabled={redeemLoading || !orgName.trim()}
+              endIcon={
+                redeemLoading ? (
+                  <CircularProgress size={20} color="inherit" />
+                ) : (
+                  <ArrowForward />
+                )
+              }
+            >
+              {redeemLoading
+                ? 'Criando organização...'
+                : 'Criar organização e entrar'}
+            </Button>
+
+            <Button
+              type="button"
+              fullWidth
+              variant="text"
+              size="small"
+              startIcon={<ArrowBack />}
+              onClick={handleResetToCodeStep}
+              disabled={redeemLoading}
+            >
+              Usar outro código
+            </Button>
+          </Stack>
+        </Box>
+      );
+    }
+
+    return (
+      <Box component="form" onSubmit={handleInspectSubmit} noValidate>
+        {redeemError && (
+          <Alert severity={redeemSeverity} sx={{ mb: 2 }}>
+            {redeemError}
+          </Alert>
+        )}
+
+        <TextField
+          fullWidth
+          label="Código de acesso"
+          placeholder="ABC-DEF"
+          value={rawCode}
+          onChange={event => handleCodeChange(event.target.value)}
+          autoFocus={autoFocus}
+          disabled={redeemLoading}
+          helperText="Digite ou cole o código de 6 caracteres para entrar em uma organização ou criar a sua."
+          inputProps={{
+            maxLength: 7,
+            autoCapitalize: 'characters',
+            autoCorrect: 'off',
+            spellCheck: false,
+            'aria-label': 'Código de acesso de 6 caracteres',
+            style: {
+              fontFamily:
+                'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+              fontSize: '1.5rem',
+              fontWeight: 700,
+              letterSpacing: '0.24em',
+              textAlign: 'center',
+              textTransform: 'uppercase',
+            },
+          }}
+        />
+
+        <Button
+          type="submit"
+          fullWidth
+          variant="contained"
+          size="large"
+          disabled={!canContinue}
+          sx={{ mt: 2.5 }}
+          endIcon={
+            redeemLoading ? (
+              <CircularProgress size={20} color="inherit" />
+            ) : (
+              <ArrowForward />
+            )
+          }
+        >
+          {redeemLoading ? 'Validando código...' : 'Continuar'}
+        </Button>
+      </Box>
+    );
+  };
 
   return (
     <Box
@@ -243,41 +466,42 @@ export function SelectOrganizationPage() {
         p: 2,
       }}
     >
-      <Card sx={{ maxWidth: 500, width: '100%' }}>
-        <CardContent sx={{ p: 4 }}>
+      <Card sx={{ maxWidth: 500, width: '100%', borderRadius: 3 }}>
+        <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
           {isEmptyOnboarding ? (
             <>
-              <Box sx={{ textAlign: 'center', mb: 3.5 }}>
-                <Box
-                  sx={{
-                    width: 52,
-                    height: 52,
-                    borderRadius: 2,
-                    bgcolor: 'primary.main',
-                    color: 'primary.contrastText',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    mb: 2,
-                  }}
-                >
-                  <VpnKeyOutlined fontSize="medium" />
+              {!createOrgStep && (
+                <Box sx={{ textAlign: 'center', mb: 3.5 }}>
+                  <Box
+                    sx={{
+                      width: 52,
+                      height: 52,
+                      borderRadius: 2,
+                      bgcolor: 'primary.main',
+                      color: 'primary.contrastText',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      mb: 2,
+                    }}
+                  >
+                    <VpnKeyOutlined fontSize="medium" />
+                  </Box>
+                  <Typography variant="h5" component="h1" fontWeight="bold">
+                    Olá, {firstName}!
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ mt: 1 }}
+                  >
+                    Sua conta está pronta. Insira o código de acesso de 6
+                    caracteres para entrar em uma organização ou criar a sua.
+                  </Typography>
                 </Box>
-                <Typography variant="h5" component="h1" fontWeight="bold">
-                  Olá, {firstName}!
-                </Typography>
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{ mt: 1 }}
-                >
-                  Sua conta está pronta. Insira o código de acesso de 6
-                  caracteres fornecido pelo proprietário da organização para
-                  começar.
-                </Typography>
-              </Box>
+              )}
 
-              {renderRedeemForm(true)}
+              {renderCodeFlow(true)}
             </>
           ) : (
             <>
@@ -361,12 +585,17 @@ export function SelectOrganizationPage() {
                     size="small"
                     startIcon={<VpnKeyOutlined />}
                     endIcon={showJoinByCode ? <ExpandLess /> : <ExpandMore />}
-                    onClick={() => setShowJoinByCode(prev => !prev)}
+                    onClick={() => {
+                      setShowJoinByCode(prev => {
+                        if (prev) handleResetToCodeStep();
+                        return !prev;
+                      });
+                    }}
                   >
-                    Entrar em outra organização com código
+                    Usar código de acesso
                   </Button>
                   <Collapse in={showJoinByCode} unmountOnExit>
-                    <Box sx={{ mt: 2 }}>{renderRedeemForm(false)}</Box>
+                    <Box sx={{ mt: 2 }}>{renderCodeFlow(false)}</Box>
                   </Collapse>
                 </Box>
               )}

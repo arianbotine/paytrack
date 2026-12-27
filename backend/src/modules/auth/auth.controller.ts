@@ -24,6 +24,8 @@ import { GoogleIdentityAdapter } from './providers/google-identity.adapter';
 import {
   LoginDto,
   RegisterDto,
+  InspectInviteCodeDto,
+  InspectInviteCodeResponseDto,
   RedeemInviteCodeDto,
   AuthResponseDto,
   SelectOrganizationDto,
@@ -128,6 +130,36 @@ export class AuthController {
     const result = await this.authService.selectOrganization(userId, dto);
     setRefreshTokenCookie(res, result.refreshToken);
     return { user: result.user, accessToken: result.accessToken };
+  }
+
+  @Post('inspect-invite-code')
+  @ApiBearerAuth()
+  @SkipOrganizationCheck()
+  @Throttle({
+    default: {
+      limit: process.env.NODE_ENV === 'test' ? 1000 : 10,
+      ttl: 60000,
+    },
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Validar código de acesso sem consumi-lo e informar sua finalidade',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Código válido',
+    type: InspectInviteCodeResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Código de acesso inválido, expirado ou já utilizado',
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Muitas tentativas. Tente novamente mais tarde.',
+  })
+  async inspectInviteCode(@Body() dto: InspectInviteCodeDto) {
+    return this.authService.inspectInviteCode(dto);
   }
 
   @Post('redeem-invite-code')

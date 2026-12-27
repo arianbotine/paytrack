@@ -8,6 +8,7 @@ import {
   InputLabel,
   MenuItem,
   Select,
+  Stack,
   Typography,
 } from '@mui/material';
 import VpnKeyOutlined from '@mui/icons-material/VpnKeyOutlined';
@@ -18,6 +19,7 @@ import { inviteCodesApi } from '@/features/invite-codes/inviteCodesApi';
 import {
   formatInviteCode,
   type InviteCodeItem,
+  type InviteCodePurpose,
 } from '@/features/invite-codes/inviteCodeUtils';
 import {
   GenerateInviteCodeDialog,
@@ -30,6 +32,9 @@ export function AdminInviteCodesPage() {
   const showNotification = useUIStore(state => state.showNotification);
 
   const [organizationFilter, setOrganizationFilter] = useState('');
+  const [purposeFilter, setPurposeFilter] = useState<'' | InviteCodePurpose>(
+    ''
+  );
   const [generateOpen, setGenerateOpen] = useState(false);
   const [codeToRevoke, setCodeToRevoke] = useState<InviteCodeItem | null>(null);
 
@@ -42,15 +47,19 @@ export function AdminInviteCodesPage() {
   });
 
   const { data: inviteCodes = [], isLoading } = useQuery({
-    queryKey: ['admin-invite-codes', organizationFilter],
+    queryKey: ['admin-invite-codes', organizationFilter, purposeFilter],
     queryFn: () =>
-      inviteCodesApi.listAdminCodes(organizationFilter || undefined),
+      inviteCodesApi.listAdminCodes({
+        organizationId: organizationFilter || undefined,
+        purpose: purposeFilter || undefined,
+      }),
   });
 
   const revokeMutation = useMutation({
     mutationFn: (id: string) => inviteCodesApi.revokeAdminCode(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-invite-codes'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-organizations'] });
       showNotification('Código de acesso revogado com sucesso!', 'success');
       setCodeToRevoke(null);
     },
@@ -61,8 +70,6 @@ export function AdminInviteCodesPage() {
       );
     },
   });
-
-  const hasActiveOrganizations = organizations.some(org => org.isActive);
 
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
@@ -81,22 +88,44 @@ export function AdminInviteCodesPage() {
             Códigos de Acesso
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            Gere, acompanhe e revogue códigos de ingresso de uso único para
-            qualquer organização ativa.
+            Gere, acompanhe e revogue códigos de uso único para ingressar em
+            organizações existentes ou criar novas organizações.
           </Typography>
         </Box>
         <Button
           variant="contained"
           startIcon={<VpnKeyOutlined />}
           onClick={() => setGenerateOpen(true)}
-          disabled={!hasActiveOrganizations}
         >
           Gerar código
         </Button>
       </Box>
 
-      <Box sx={{ mb: 2.5, maxWidth: 320 }}>
-        <FormControl fullWidth size="small">
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={2}
+        sx={{ mb: 2.5 }}
+      >
+        <FormControl size="small" sx={{ minWidth: 240 }}>
+          <InputLabel>Finalidade</InputLabel>
+          <Select
+            label="Finalidade"
+            value={purposeFilter}
+            onChange={e =>
+              setPurposeFilter(e.target.value as '' | InviteCodePurpose)
+            }
+          >
+            <MenuItem value="">Todas as finalidades</MenuItem>
+            <MenuItem value="JOIN_ORGANIZATION">
+              Ingressar em organização
+            </MenuItem>
+            <MenuItem value="CREATE_ORGANIZATION">
+              Criar nova organização
+            </MenuItem>
+          </Select>
+        </FormControl>
+
+        <FormControl size="small" sx={{ minWidth: 260 }}>
           <InputLabel>Filtrar por organização</InputLabel>
           <Select
             label="Filtrar por organização"
@@ -111,7 +140,7 @@ export function AdminInviteCodesPage() {
             ))}
           </Select>
         </FormControl>
-      </Box>
+      </Stack>
 
       <InviteCodesTable
         codes={inviteCodes}
@@ -131,7 +160,11 @@ export function AdminInviteCodesPage() {
       <ConfirmDialog
         open={Boolean(codeToRevoke)}
         title="Revogar Código de Acesso"
-        message={`Tem certeza que deseja revogar o código "${codeToRevoke ? formatInviteCode(codeToRevoke.code) : ''}" da organização "${codeToRevoke?.organization.name || ''}"?`}
+        message={
+          codeToRevoke?.purpose === 'CREATE_ORGANIZATION'
+            ? `Tem certeza que deseja revogar o código de criação "${formatInviteCode(codeToRevoke.code)}"?`
+            : `Tem certeza que deseja revogar o código "${codeToRevoke ? formatInviteCode(codeToRevoke.code) : ''}" da organização "${codeToRevoke?.organization?.name || ''}"?`
+        }
         confirmLabel="Revogar"
         onConfirm={() => {
           if (codeToRevoke) {

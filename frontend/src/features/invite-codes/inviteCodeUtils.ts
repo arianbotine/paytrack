@@ -1,10 +1,28 @@
 export type InviteCodeRole = 'OWNER' | 'ADMIN' | 'ACCOUNTANT' | 'VIEWER';
 export type InviteCodeStatus = 'ACTIVE' | 'USED' | 'EXPIRED' | 'REVOKED';
+export type InviteCodePurpose = 'JOIN_ORGANIZATION' | 'CREATE_ORGANIZATION';
+
+export interface OrganizationCapacitySummary {
+  maxUsers: number | null;
+  activeUsersCount: number;
+  activeCodesCount: number;
+  usedSlots: number;
+  remainingSlots: number | null;
+  isAtLimit: boolean;
+}
+
+export interface InspectInviteCodeResponse {
+  purpose: InviteCodePurpose;
+  role: InviteCodeRole;
+  organizationName: string | null;
+}
 
 export interface InviteCodeItem {
   id: string;
   code: string;
+  purpose: InviteCodePurpose;
   role: InviteCodeRole;
+  initialMaxUsers: number | null;
   status: InviteCodeStatus;
   expiresAt: string;
   createdAt: string;
@@ -14,7 +32,7 @@ export interface InviteCodeItem {
     id: string;
     name: string;
     isActive: boolean;
-  };
+  } | null;
   createdBy: {
     id: string;
     name: string;
@@ -77,6 +95,12 @@ export const STATUS_META: Record<
 export function getRoleLabel(role: string): string {
   const found = ROLE_OPTIONS.find(option => option.value === role);
   return found ? found.label : role;
+}
+
+export function getPurposeLabel(purpose: InviteCodePurpose): string {
+  return purpose === 'CREATE_ORGANIZATION'
+    ? 'Criar organização'
+    : 'Ingressar em organização';
 }
 
 export function getRoleChipColor(
@@ -145,7 +169,8 @@ export function formatRelativeExpiration(
 
 export function buildInviteShareText(params: {
   code: string;
-  organizationName: string;
+  purpose?: InviteCodePurpose;
+  organizationName?: string | null;
   role: string;
   expiresAt: string;
   appOrigin?: string;
@@ -157,8 +182,20 @@ export function buildInviteShareText(params: {
   const expiresLocal = formatExpirationLocal(params.expiresAt);
   const roleLabel = getRoleLabel(params.role);
 
+  if (params.purpose === 'CREATE_ORGANIZATION') {
+    return [
+      'Você recebeu um código para criar sua nova organização no PayTrack como Proprietário.',
+      `Código de acesso: ${formattedCode}`,
+      `Válido até: ${expiresLocal}`,
+      origin ? `Crie sua conta ou acesse em: ${origin}/register` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  const orgName = params.organizationName || 'sua organização';
   return [
-    `Você foi convidado para acessar ${params.organizationName} no PayTrack como ${roleLabel}.`,
+    `Você foi convidado para acessar ${orgName} no PayTrack como ${roleLabel}.`,
     `Código de acesso: ${formattedCode}`,
     `Válido até: ${expiresLocal}`,
     origin ? `Crie sua conta ou acesse em: ${origin}/register` : '',

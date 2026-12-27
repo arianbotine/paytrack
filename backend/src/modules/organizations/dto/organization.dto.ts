@@ -41,6 +41,19 @@ export class CreateOrganizationDto {
   address?: string;
 
   @ApiPropertyOptional({
+    example: 10,
+    minimum: 1,
+    nullable: true,
+    description:
+      'Limite máximo de usuários ativos somado a códigos de acesso ativos (null = ilimitado)',
+  })
+  @ValidateIf(o => o.maxUsers !== undefined && o.maxUsers !== null)
+  @IsInt({ message: 'O limite de usuários deve ser um número inteiro' })
+  @Min(1, { message: 'O limite de usuários deve ser pelo menos 1' })
+  @IsOptional()
+  maxUsers?: number | null;
+
+  @ApiPropertyOptional({
     example: 7,
     minimum: 1,
     maximum: 60,

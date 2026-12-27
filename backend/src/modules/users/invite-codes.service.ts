@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
@@ -9,13 +10,20 @@ import {
   OrganizationInviteCodesRepository,
   OrganizationInviteCodeWithRelations,
   OrganizationsRepository,
+  TransactionManager,
 } from '../../infrastructure/database';
 import {
+  InviteCodePurpose,
+  UserRole,
+} from '../../infrastructure/database/prisma-client';
+import {
+  AdminCreateInviteCodeDto,
   CreateInviteCodeDto,
   InviteCodeResponse,
   InviteCodeStatus,
   MAX_INVITE_CODE_EXPIRES_IN_MINUTES,
   MIN_INVITE_CODE_EXPIRES_IN_MINUTES,
+  OrganizationCapacityResponse,
 } from './dto/invite-code.dto';
 
 export const INVITE_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -57,7 +65,8 @@ export function resolveInviteCodeStatus(
 export class InviteCodesService {
   constructor(
     private readonly inviteCodesRepository: OrganizationInviteCodesRepository,
-    private readonly organizationsRepository: OrganizationsRepository
+    private readonly organizationsRepository: OrganizationsRepository,
+    private readonly transactionManager: TransactionManager
   ) {}
 
   async createForOrganization(
@@ -65,16 +74,138 @@ export class InviteCodesService {
     createdById: string,
     dto: CreateInviteCodeDto
   ): Promise<InviteCodeResponse> {
+    this.assertValidExpiration(dto.expiresInMinutes);
+
+    return this.transactionManager.run(async tx => {
+      const organization =
+        await this.organizationsRepository.lockSummaryForUpdate(
+          organizationId,
+          tx
+        );
+
+      if (!organization) {
+        throw new NotFoundException('Organização não encontrada');
+      }
+
+      if (!organization.isActive) {
+        throw new BadRequestException(
+          'Não é possível gerar código para uma organização inativa'
+        );
+      }
+
+      const now = new Date();
+      if (organization.maxUsers !== null) {
+        const [activeUsersCount, activeCodesCount] = await Promise.all([
+          this.organizationsRepository.countActiveUsers(organizationId, tx),
+          this.inviteCodesRepository.countActiveByOrganization(
+            organizationId,
+            now,
+            tx
+          ),
+        ]);
+
+        if (activeUsersCount + activeCodesCount >= organization.maxUsers) {
+          throw new ConflictException(
+            'O limite de usuários e convites ativos desta organização foi atingido. Revogue um código ativo ou amplie o limite da organização.'
+          );
+        }
+      }
+
+      const expiresAt = new Date(now.getTime() + dto.expiresInMinutes * 60_000);
+
+      for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt += 1) {
+        const code = generateRawInviteCode();
+        const created = await this.inviteCodesRepository.tryCreate(
+          {
+            organizationId,
+            code,
+            purpose: InviteCodePurpose.JOIN_ORGANIZATION,
+            role: dto.role,
+            expiresAt,
+            createdById,
+          },
+          tx
+        );
+
+        if (created) {
+          return this.toResponse(created, now);
+        }
+      }
+
+      throw new InternalServerErrorException(
+        'Não foi possível gerar um código único. Tente novamente.'
+      );
+    });
+  }
+
+  async createAsAdmin(
+    createdById: string,
+    dto: AdminCreateInviteCodeDto
+  ): Promise<InviteCodeResponse> {
+    const purpose = dto.purpose ?? InviteCodePurpose.JOIN_ORGANIZATION;
+
+    if (purpose === InviteCodePurpose.CREATE_ORGANIZATION) {
+      return this.createForNewOrganization(createdById, dto);
+    }
+
+    if (!dto.organizationId) {
+      throw new BadRequestException('Organização é obrigatória');
+    }
+
+    if (!dto.role) {
+      throw new BadRequestException('Papel é obrigatório');
+    }
+
+    return this.createForOrganization(dto.organizationId, createdById, {
+      role: dto.role,
+      expiresInMinutes: dto.expiresInMinutes,
+    });
+  }
+
+  private async createForNewOrganization(
+    createdById: string,
+    dto: AdminCreateInviteCodeDto
+  ): Promise<InviteCodeResponse> {
+    this.assertValidExpiration(dto.expiresInMinutes);
+
     if (
-      !Number.isInteger(dto.expiresInMinutes) ||
-      dto.expiresInMinutes < MIN_INVITE_CODE_EXPIRES_IN_MINUTES ||
-      dto.expiresInMinutes > MAX_INVITE_CODE_EXPIRES_IN_MINUTES
+      dto.initialMaxUsers !== undefined &&
+      dto.initialMaxUsers !== null &&
+      (!Number.isInteger(dto.initialMaxUsers) || dto.initialMaxUsers < 1)
     ) {
       throw new BadRequestException(
-        'A validade deve estar entre 1 minuto e 24 horas (1440 minutos)'
+        'O limite inicial de usuários deve ser um número inteiro maior ou igual a 1'
       );
     }
 
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + dto.expiresInMinutes * 60_000);
+
+    for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt += 1) {
+      const code = generateRawInviteCode();
+      const created = await this.inviteCodesRepository.tryCreate({
+        organizationId: null,
+        code,
+        purpose: InviteCodePurpose.CREATE_ORGANIZATION,
+        role: UserRole.OWNER,
+        initialMaxUsers: dto.initialMaxUsers ?? null,
+        expiresAt,
+        createdById,
+      });
+
+      if (created) {
+        return this.toResponse(created, now);
+      }
+    }
+
+    throw new InternalServerErrorException(
+      'Não foi possível gerar um código único. Tente novamente.'
+    );
+  }
+
+  async getOrganizationCapacity(
+    organizationId: string
+  ): Promise<OrganizationCapacityResponse> {
     const organization =
       await this.organizationsRepository.findSummaryById(organizationId);
 
@@ -82,32 +213,25 @@ export class InviteCodesService {
       throw new NotFoundException('Organização não encontrada');
     }
 
-    if (!organization.isActive) {
-      throw new BadRequestException(
-        'Não é possível gerar código para uma organização inativa'
-      );
-    }
+    const now = new Date();
+    const [activeUsersCount, activeCodesCount] = await Promise.all([
+      this.organizationsRepository.countActiveUsers(organizationId),
+      this.inviteCodesRepository.countActiveByOrganization(organizationId, now),
+    ]);
 
-    const expiresAt = new Date(Date.now() + dto.expiresInMinutes * 60_000);
+    const usedSlots = activeUsersCount + activeCodesCount;
+    const maxUsers = organization.maxUsers ?? null;
+    const remainingSlots =
+      maxUsers === null ? null : Math.max(0, maxUsers - usedSlots);
 
-    for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt += 1) {
-      const code = generateRawInviteCode();
-      const created = await this.inviteCodesRepository.tryCreate({
-        organizationId,
-        code,
-        role: dto.role,
-        expiresAt,
-        createdById,
-      });
-
-      if (created) {
-        return this.toResponse(created);
-      }
-    }
-
-    throw new InternalServerErrorException(
-      'Não foi possível gerar um código único. Tente novamente.'
-    );
+    return {
+      maxUsers,
+      activeUsersCount,
+      activeCodesCount,
+      usedSlots,
+      remainingSlots,
+      isAtLimit: maxUsers !== null && usedSlots >= maxUsers,
+    };
   }
 
   async listByOrganization(
@@ -119,10 +243,14 @@ export class InviteCodesService {
     return records.map(record => this.toResponse(record, now));
   }
 
-  async listAll(organizationId?: string): Promise<InviteCodeResponse[]> {
-    const records = await this.inviteCodesRepository.findAll(
-      organizationId ? { organizationId } : undefined
-    );
+  async listAll(
+    organizationId?: string,
+    purpose?: InviteCodePurpose
+  ): Promise<InviteCodeResponse[]> {
+    const records = await this.inviteCodesRepository.findAll({
+      organizationId,
+      purpose,
+    });
     const now = new Date();
     return records.map(record => this.toResponse(record, now));
   }
@@ -151,6 +279,18 @@ export class InviteCodesService {
     }
 
     return this.performRevoke(record);
+  }
+
+  private assertValidExpiration(expiresInMinutes: number): void {
+    if (
+      !Number.isInteger(expiresInMinutes) ||
+      expiresInMinutes < MIN_INVITE_CODE_EXPIRES_IN_MINUTES ||
+      expiresInMinutes > MAX_INVITE_CODE_EXPIRES_IN_MINUTES
+    ) {
+      throw new BadRequestException(
+        'A validade deve estar entre 1 minuto e 24 horas (1440 minutos)'
+      );
+    }
   }
 
   private async performRevoke(
@@ -183,7 +323,9 @@ export class InviteCodesService {
     return {
       id: record.id,
       code: record.code,
+      purpose: record.purpose,
       role: record.role,
+      initialMaxUsers: record.initialMaxUsers ?? null,
       status: resolveInviteCodeStatus(record, now),
       expiresAt: record.expiresAt.toISOString(),
       createdAt: record.createdAt.toISOString(),

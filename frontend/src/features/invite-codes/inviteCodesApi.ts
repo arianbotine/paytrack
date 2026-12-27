@@ -1,18 +1,41 @@
 import { api } from '@/lib/api';
-import type { InviteCodeItem, InviteCodeRole } from './inviteCodeUtils';
+import type {
+  InspectInviteCodeResponse,
+  InviteCodeItem,
+  InviteCodePurpose,
+  InviteCodeRole,
+  OrganizationCapacitySummary,
+} from './inviteCodeUtils';
 
 export interface CreateOrgInviteCodePayload {
   role: InviteCodeRole;
   expiresInMinutes: number;
 }
 
-export interface CreateAdminInviteCodePayload extends CreateOrgInviteCodePayload {
-  organizationId: string;
+export interface CreateAdminInviteCodePayload {
+  purpose?: InviteCodePurpose;
+  organizationId?: string;
+  role?: InviteCodeRole;
+  initialMaxUsers?: number | null;
+  expiresInMinutes: number;
+}
+
+export interface RedeemInviteCodePayload {
+  code: string;
+  organizationName?: string;
+  document?: string;
 }
 
 export const inviteCodesApi = {
   listOrgCodes: async (): Promise<InviteCodeItem[]> => {
     const response = await api.get<InviteCodeItem[]>('/users/invite-codes');
+    return response.data;
+  },
+
+  getOrgCapacity: async (): Promise<OrganizationCapacitySummary> => {
+    const response = await api.get<OrganizationCapacitySummary>(
+      '/users/invite-codes/capacity'
+    );
     return response.data;
   },
 
@@ -33,9 +56,19 @@ export const inviteCodesApi = {
     return response.data;
   },
 
-  listAdminCodes: async (organizationId?: string): Promise<InviteCodeItem[]> => {
+  listAdminCodes: async (filters?: {
+    organizationId?: string;
+    purpose?: InviteCodePurpose;
+  }): Promise<InviteCodeItem[]> => {
+    const params: Record<string, string> = {};
+    if (filters?.organizationId) {
+      params.organizationId = filters.organizationId;
+    }
+    if (filters?.purpose) {
+      params.purpose = filters.purpose;
+    }
     const response = await api.get<InviteCodeItem[]>('/admin/invite-codes', {
-      params: organizationId ? { organizationId } : undefined,
+      params: Object.keys(params).length > 0 ? params : undefined,
     });
     return response.data;
   },
@@ -57,8 +90,17 @@ export const inviteCodesApi = {
     return response.data;
   },
 
-  redeemCode: async (code: string) => {
-    const response = await api.post('/auth/redeem-invite-code', { code });
+  inspectCode: async (code: string): Promise<InspectInviteCodeResponse> => {
+    const response = await api.post<InspectInviteCodeResponse>(
+      '/auth/inspect-invite-code',
+      { code }
+    );
+    return response.data;
+  },
+
+  redeemCode: async (payload: string | RedeemInviteCodePayload) => {
+    const body = typeof payload === 'string' ? { code: payload } : payload;
+    const response = await api.post('/auth/redeem-invite-code', body);
     return response.data;
   },
 };

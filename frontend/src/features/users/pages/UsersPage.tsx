@@ -29,6 +29,8 @@ import {
   CircularProgress,
   Tabs,
   Tab,
+  LinearProgress,
+  Stack,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -150,10 +152,23 @@ export const UsersPage: React.FC = () => {
     enabled: isOwner,
   });
 
+  const { data: orgCapacity } = useQuery({
+    queryKey: ['org-invite-codes-capacity'],
+    queryFn: () => inviteCodesApi.getOrgCapacity(),
+    enabled: isOwner,
+  });
+
+  const isInviteLimitReached = Boolean(orgCapacity?.isAtLimit);
+  const capacityPercent =
+    orgCapacity?.maxUsers && orgCapacity.maxUsers > 0
+      ? Math.min(100, Math.round((orgCapacity.usedSlots / orgCapacity.maxUsers) * 100))
+      : 0;
+
   const revokeInviteCodeMutation = useMutation({
     mutationFn: (id: string) => inviteCodesApi.revokeOrgCode(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['org-invite-codes'] });
+      queryClient.invalidateQueries({ queryKey: ['org-invite-codes-capacity'] });
       showNotification('Código de acesso revogado com sucesso!', 'success');
       setCodeToRevoke(null);
     },
@@ -172,6 +187,7 @@ export const UsersPage: React.FC = () => {
     mutationFn: (data: CreateUserData) => api.post('/users', data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['org-invite-codes-capacity'] });
       showNotification('Usuário criado com sucesso!', 'success');
       handleCloseDialog();
     },
@@ -195,6 +211,7 @@ export const UsersPage: React.FC = () => {
     }) => api.patch(`/users/${id}`, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['org-invite-codes-capacity'] });
       showNotification('Usuário atualizado com sucesso!', 'success');
       handleCloseDialog();
     },
@@ -212,6 +229,7 @@ export const UsersPage: React.FC = () => {
     mutationFn: (id: string) => api.delete(`/users/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['org-invite-codes-capacity'] });
       showNotification('Usuário excluído com sucesso!', 'success');
       setDeleteDialogOpen(false);
       setSelectedUser(null);
@@ -443,6 +461,7 @@ export const UsersPage: React.FC = () => {
                 label: 'Gerar código',
                 icon: <VpnKeyOutlined />,
                 onClick: () => setGenerateCodeOpen(true),
+                disabled: isInviteLimitReached,
               }
             : undefined
         }
@@ -479,11 +498,77 @@ export const UsersPage: React.FC = () => {
           </Table>
         </TableContainer>
       ) : (
-        <InviteCodesTable
-          codes={inviteCodes}
-          isLoading={isLoadingInviteCodes}
-          onRequestRevoke={item => setCodeToRevoke(item)}
-        />
+        <Stack spacing={2}>
+          {orgCapacity && (
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: 2,
+              }}
+            >
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                justifyContent="space-between"
+                alignItems={{ xs: 'flex-start', sm: 'center' }}
+                spacing={1}
+                sx={{ mb: orgCapacity.maxUsers !== null ? 1.25 : 0 }}
+              >
+                <Box>
+                  <Typography
+                    variant="subtitle2"
+                    fontWeight="bold"
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {orgCapacity.maxUsers !== null
+                      ? `${orgCapacity.usedSlots} de ${orgCapacity.maxUsers} vagas em uso`
+                      : 'Capacidade ilimitada'}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {orgCapacity.activeUsersCount} usuário
+                    {orgCapacity.activeUsersCount === 1 ? '' : 's'} ativo
+                    {orgCapacity.activeUsersCount === 1 ? '' : 's'} ·{' '}
+                    {orgCapacity.activeCodesCount} código
+                    {orgCapacity.activeCodesCount === 1 ? '' : 's'} ativo
+                    {orgCapacity.activeCodesCount === 1 ? '' : 's'}
+                  </Typography>
+                </Box>
+                {orgCapacity.maxUsers !== null && (
+                  <Chip
+                    size="small"
+                    color={isInviteLimitReached ? 'warning' : 'success'}
+                    variant={isInviteLimitReached ? 'filled' : 'outlined'}
+                    label={
+                      isInviteLimitReached
+                        ? 'Limite atingido'
+                        : `${orgCapacity.remainingSlots} vaga${orgCapacity.remainingSlots === 1 ? '' : 's'} livre${orgCapacity.remainingSlots === 1 ? '' : 's'}`
+                    }
+                  />
+                )}
+              </Stack>
+              {orgCapacity.maxUsers !== null && (
+                <LinearProgress
+                  variant="determinate"
+                  value={capacityPercent}
+                  color={isInviteLimitReached ? 'warning' : 'primary'}
+                  sx={{ height: 6, borderRadius: 3 }}
+                />
+              )}
+              {isInviteLimitReached && (
+                <Alert severity="warning" sx={{ mt: 1.5 }}>
+                  Esta organização atingiu o limite de vagas. Revogue um código
+                  ativo abaixo para liberar uma vaga imediatamente ou solicite
+                  ampliação ao administrador do sistema.
+                </Alert>
+              )}
+            </Paper>
+          )}
+          <InviteCodesTable
+            codes={inviteCodes}
+            isLoading={isLoadingInviteCodes}
+            onRequestRevoke={item => setCodeToRevoke(item)}
+          />
+        </Stack>
       )}
 
       {/* Create/Edit Dialog */}

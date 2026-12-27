@@ -1,13 +1,18 @@
 import {
   IsEmail,
   IsNotEmpty,
+  IsOptional,
   IsString,
   IsUUID,
   MaxLength,
   MinLength,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  InviteCodePurpose,
+  UserRole,
+} from '../../../infrastructure/database/prisma-client';
 
 export class LoginDto {
   @ApiProperty({ example: 'admin@paytrack.com' })
@@ -51,12 +56,56 @@ export class SelectOrganizationDto {
   organizationId!: string;
 }
 
+export class InspectInviteCodeDto {
+  @ApiProperty({ example: 'ABC-DEF' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'Código de acesso inválido' })
+  @IsNotEmpty({ message: 'Código de acesso é obrigatório' })
+  code!: string;
+}
+
+export class InspectInviteCodeResponseDto {
+  @ApiProperty({ enum: InviteCodePurpose })
+  purpose!: InviteCodePurpose;
+
+  @ApiProperty({ enum: UserRole })
+  role!: UserRole;
+
+  @ApiPropertyOptional({ nullable: true, example: 'Empresa Alfa' })
+  organizationName!: string | null;
+}
+
 export class RedeemInviteCodeDto {
   @ApiProperty({ example: 'ABC-DEF' })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'Código de acesso inválido' })
   @IsNotEmpty({ message: 'Código de acesso é obrigatório' })
   code!: string;
+
+  @ApiPropertyOptional({
+    example: 'Empresa Alfa Ltda',
+    description:
+      'Obrigatório ao resgatar códigos de criação de nova organização',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString({ message: 'Nome da organização inválido' })
+  @MaxLength(150, {
+    message: 'Nome da organização deve ter no máximo 150 caracteres',
+  })
+  organizationName?: string;
+
+  @ApiPropertyOptional({
+    example: '12345678000199',
+    description: 'CNPJ/Documento opcional da nova organização',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() || undefined : value
+  )
+  @IsOptional()
+  @IsString({ message: 'CNPJ inválido' })
+  @MaxLength(32, { message: 'CNPJ deve ter no máximo 32 caracteres' })
+  document?: string;
 }
 
 export class GoogleLoginDto {

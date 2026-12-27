@@ -45,6 +45,17 @@ const organizationSchema = z.object({
   email: z.string().email('Email inválido').optional().or(z.literal('')),
   phone: z.string().optional(),
   address: z.string().optional(),
+  maxUsers: z
+    .string()
+    .optional()
+    .refine(
+      val => {
+        if (!val || val.trim() === '') return true;
+        const parsed = Number(val);
+        return Number.isInteger(parsed) && parsed >= 1;
+      },
+      { message: 'Informe um número inteiro maior ou igual a 1' }
+    ),
 });
 
 type OrganizationFormData = z.infer<typeof organizationSchema>;
@@ -57,10 +68,29 @@ interface Organization {
   phone?: string;
   address?: string;
   isActive: boolean;
+  maxUsers?: number | null;
+  activeUsersCount?: number;
+  activeCodesCount?: number;
   _count?: {
     users: number;
     payables: number;
     receivables: number;
+  };
+}
+
+function getOrgUsage(org: Organization): number {
+  return (org.activeUsersCount ?? 0) + (org.activeCodesCount ?? 0);
+}
+
+function buildPayload(data: OrganizationFormData) {
+  const trimmedMax = data.maxUsers?.trim();
+  return {
+    name: data.name,
+    document: data.document,
+    email: data.email,
+    phone: data.phone,
+    address: data.address,
+    maxUsers: trimmedMax ? Number(trimmedMax) : null,
   };
 }
 
@@ -77,10 +107,13 @@ export function AdminOrganizationsPage() {
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors },
   } = useForm<OrganizationFormData>({
     resolver: zodResolver(organizationSchema),
   });
+
+  const watchedMaxUsers = watch('maxUsers');
 
   const { data: organizations, isLoading } = useQuery({
     queryKey: ['admin-organizations'],
@@ -94,21 +127,19 @@ export function AdminOrganizationsPage() {
 
   const createMutation = useMutation({
     mutationFn: async (data: OrganizationFormData) => {
-      return api.post('/admin/organizations', data);
+      return api.post('/admin/organizations', buildPayload(data));
     },
     onSuccess: async () => {
-      // Atualizar lista de organizações no admin
       queryClient.invalidateQueries({ queryKey: ['admin-organizations'] });
 
-      // Buscar informações atualizadas do usuário para atualizar availableOrganizations
       try {
         const response = await api.get('/auth/me');
         const currentAccessToken = useAuthStore.getState().accessToken;
         if (currentAccessToken) {
           setAuth(response.data, currentAccessToken);
         }
-      } catch (error) {
-        console.error('Erro ao atualizar informações do usuário:', error);
+      } catch (err) {
+        console.error('Erro ao atualizar informações do usuário:', err);
       }
 
       handleCloseDialog();
@@ -127,10 +158,11 @@ export function AdminOrganizationsPage() {
       id: string;
       data: OrganizationFormData;
     }) => {
-      return api.patch(`/admin/organizations/${id}`, data);
+      return api.patch(`/admin/organizations/${id}`, buildPayload(data));
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-organizations'] });
+      queryClient.invalidateQueries({ queryKey: ['org-invite-codes-capacity'] });
       handleCloseDialog();
       setError('');
     },
@@ -148,6 +180,7 @@ export function AdminOrganizationsPage() {
       email: '',
       phone: '',
       address: '',
+      maxUsers: '',
     });
     setOpenDialog(true);
   };
@@ -161,6 +194,10 @@ export function AdminOrganizationsPage() {
       email: org.email || '',
       phone: org.phone || '',
       address: org.address || '',
+      maxUsers:
+        org.maxUsers !== null && org.maxUsers !== undefined
+          ? String(org.maxUsers)
+          : '',
     });
     setOpenDialog(true);
   };
@@ -186,6 +223,18 @@ export function AdminOrganizationsPage() {
       createMutation.mutate(data);
     }
   };
+
+  const editingUsage = editingOrg ? getOrgUsage(editingOrg) : 0;
+  const parsedWatchedMax =
+    watchedMaxUsers && watchedMaxUsers.trim() !== ''
+      ? Number(watchedMaxUsers)
+      : null;
+  const showLowerLimitWarning =
+    Boolean(editingOrg) &&
+    parsedWatchedMax !== null &&
+    Number.isInteger(parsedWatchedMax) &&
+    parsedWatchedMax >= 1 &&
+    parsedWatchedMax < editingUsage;
 
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
@@ -218,6 +267,7 @@ export function AdminOrganizationsPage() {
                 <TableCell>CNPJ</TableCell>
                 <TableCell>Email</TableCell>
                 <TableCell>Usuários</TableCell>
+                <TableCell>Capacidade</TableCell>
                 <TableCell>Status</TableCell>
                 <TableCell align="right">Ações</TableCell>
               </TableRow>
@@ -225,61 +275,96 @@ export function AdminOrganizationsPage() {
             <TableBody>
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={6} align="center">
+                  <TableCell colSpan={7} align="center">
                     Carregando...
                   </TableCell>
                 </TableRow>
               )}
-              {organizations?.map(org => (
-                <TableRow key={org.id}>
-                  <TableCell>{org.name}</TableCell>
-                  <TableCell>{org.document || '-'}</TableCell>
-                  <TableCell>{org.email || '-'}</TableCell>
-                  <TableCell>{org._count?.users || 0}</TableCell>
-                  <TableCell>
-                    <Chip
-                      label={org.isActive ? 'Ativa' : 'Inativa'}
-                      color={org.isActive ? 'success' : 'default'}
-                      size="small"
-                    />
-                  </TableCell>
-                  <TableCell align="right">
-                    <IconButton
-                      size="small"
-                      color="primary"
-                      onClick={() => setInviteOrg(org)}
-                      disabled={!org.isActive}
-                      title={
-                        org.isActive
-                          ? 'Gerar código de acesso'
-                          : 'Organização inativa'
-                      }
-                    >
-                      <VpnKeyOutlined />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      onClick={() => handleOpenViewDialog(org)}
-                      title="Visualizar"
-                    >
-                      <Visibility />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      onClick={() => handleOpenEditDialog(org)}
-                      title="Editar"
-                    >
-                      <Edit />
-                    </IconButton>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {organizations?.map(org => {
+                const usage = getOrgUsage(org);
+                const hasLimit =
+                  org.maxUsers !== null && org.maxUsers !== undefined;
+                const isAtOrOverLimit = hasLimit && usage >= (org.maxUsers ?? 0);
+
+                return (
+                  <TableRow key={org.id}>
+                    <TableCell>{org.name}</TableCell>
+                    <TableCell>{org.document || '-'}</TableCell>
+                    <TableCell>{org.email || '-'}</TableCell>
+                    <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {org._count?.users || 0}
+                    </TableCell>
+                    <TableCell>
+                      {hasLimit ? (
+                        <Box>
+                          <Chip
+                            label={`${usage} / ${org.maxUsers}`}
+                            color={isAtOrOverLimit ? 'warning' : 'default'}
+                            variant={isAtOrOverLimit ? 'filled' : 'outlined'}
+                            size="small"
+                            sx={{ fontVariantNumeric: 'tabular-nums' }}
+                          />
+                          {(org.activeCodesCount ?? 0) > 0 && (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ display: 'block', mt: 0.25 }}
+                            >
+                              {org.activeUsersCount ?? 0} ativos ·{' '}
+                              {org.activeCodesCount} cód.
+                            </Typography>
+                          )}
+                        </Box>
+                      ) : (
+                        <Typography variant="body2" color="text.secondary">
+                          Ilimitado
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        label={org.isActive ? 'Ativa' : 'Inativa'}
+                        color={org.isActive ? 'success' : 'default'}
+                        size="small"
+                      />
+                    </TableCell>
+                    <TableCell align="right">
+                      <IconButton
+                        size="small"
+                        color="primary"
+                        onClick={() => setInviteOrg(org)}
+                        disabled={!org.isActive}
+                        title={
+                          org.isActive
+                            ? 'Gerar código de acesso'
+                            : 'Organização inativa'
+                        }
+                      >
+                        <VpnKeyOutlined />
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        onClick={() => handleOpenViewDialog(org)}
+                        title="Visualizar"
+                      >
+                        <Visibility />
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        onClick={() => handleOpenEditDialog(org)}
+                        title="Editar"
+                      >
+                        <Edit />
+                      </IconButton>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </TableContainer>
       </Card>
 
-      {/* Organization Dialog */}
       <Dialog
         open={openDialog}
         onClose={handleCloseDialog}
@@ -345,13 +430,48 @@ export function AdminOrganizationsPage() {
               helperText={errors.address?.message}
               {...register('address')}
             />
+            {!viewingOrg && (
+              <>
+                <TextField
+                  fullWidth
+                  type="number"
+                  label="Limite de usuários"
+                  margin="normal"
+                  placeholder="Ilimitado"
+                  inputProps={{ min: 1, step: 1 }}
+                  error={!!errors.maxUsers}
+                  helperText={
+                    errors.maxUsers?.message ||
+                    'Soma de usuários ativos e códigos ativos. Deixe em branco para ilimitado.'
+                  }
+                  {...register('maxUsers')}
+                />
+                {showLowerLimitWarning && (
+                  <Alert severity="info" sx={{ mt: 1 }}>
+                    O uso atual é de {editingUsage} vaga
+                    {editingUsage === 1 ? '' : 's'} (
+                    {editingOrg?.activeUsersCount ?? 0} usuários ativos e{' '}
+                    {editingOrg?.activeCodesCount ?? 0} códigos ativos). Nenhum
+                    acesso será removido, mas novas gerações de código ficarão
+                    bloqueadas até o uso ficar abaixo de {parsedWatchedMax}.
+                  </Alert>
+                )}
+              </>
+            )}
             {viewingOrg && (
               <Box sx={{ mt: 2 }}>
                 <Typography variant="subtitle2" gutterBottom>
                   Estatísticas:
                 </Typography>
                 <Typography variant="body2">
-                  • Usuários: {viewingOrg._count?.users || 0}
+                  • Usuários vinculados: {viewingOrg._count?.users || 0}
+                </Typography>
+                <Typography variant="body2">
+                  • Capacidade:{' '}
+                  {viewingOrg.maxUsers !== null &&
+                  viewingOrg.maxUsers !== undefined
+                    ? `${getOrgUsage(viewingOrg)} / ${viewingOrg.maxUsers} (${viewingOrg.activeUsersCount ?? 0} ativos, ${viewingOrg.activeCodesCount ?? 0} códigos)`
+                    : 'Ilimitado'}
                 </Typography>
                 <Typography variant="body2">
                   • Contas a Pagar: {viewingOrg._count?.payables || 0}

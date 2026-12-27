@@ -12,6 +12,7 @@ export interface CreateOrganizationData {
   email?: string | null;
   phone?: string | null;
   address?: string | null;
+  maxUsers?: number | null;
   notificationLeadDays?: number;
   notificationPollingSeconds?: number;
   showOverdueNotifications?: boolean;
@@ -24,6 +25,7 @@ export interface UpdateOrganizationData {
   phone?: string | null;
   address?: string | null;
   isActive?: boolean;
+  maxUsers?: number | null;
   notificationLeadDays?: number;
   notificationPollingSeconds?: number;
   showOverdueNotifications?: boolean;
@@ -33,6 +35,7 @@ export type OrganizationSummary = {
   id: string;
   name: string;
   isActive: boolean;
+  maxUsers: number | null;
 };
 
 export type ActiveOrganizationOption = {
@@ -56,7 +59,10 @@ export type OrganizationWithCounts = Prisma.OrganizationGetPayload<{
       };
     };
   };
-}>;
+}> & {
+  activeUsersCount: number;
+  activeCodesCount: number;
+};
 
 export type OrganizationWithUsers = Prisma.OrganizationGetPayload<{
   include: {
@@ -95,7 +101,39 @@ export class OrganizationsRepository {
     const db = resolveDbClient(this.prisma, tx);
     return db.organization.findUnique({
       where: { id },
-      select: { id: true, name: true, isActive: true },
+      select: { id: true, name: true, isActive: true, maxUsers: true },
+    });
+  }
+
+  /**
+   * Adquire lock exclusivo (`FOR UPDATE`) na linha da organização dentro de uma transação
+   * para serializar verificações concorrentes de cota de capacidade.
+   */
+  async lockSummaryForUpdate(
+    id: string,
+    tx: TransactionContext
+  ): Promise<OrganizationSummary | null> {
+    const db = resolveDbClient(this.prisma, tx);
+    const rows = await db.$queryRaw<OrganizationSummary[]>`
+      SELECT id, name, "isActive", max_users AS "maxUsers"
+      FROM organizations
+      WHERE id = ${id}
+      FOR UPDATE
+    `;
+    return rows[0] ?? null;
+  }
+
+  async countActiveUsers(
+    organizationId: string,
+    tx?: TransactionContext
+  ): Promise<number> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.userOrganization.count({
+      where: {
+        organizationId,
+        isActive: true,
+        user: { isActive: true },
+      },
     });
   }
 
@@ -132,18 +170,62 @@ export class OrganizationsRepository {
     tx?: TransactionContext
   ): Promise<OrganizationWithCounts[]> {
     const db = resolveDbClient(this.prisma, tx);
-    return db.organization.findMany({
-      include: {
-        _count: {
-          select: {
-            users: true,
-            payables: true,
-            receivables: true,
+    const now = new Date();
+
+    const [organizations, activeUserGroups, activeCodeGroups] =
+      await Promise.all([
+        db.organization.findMany({
+          include: {
+            _count: {
+              select: {
+                users: true,
+                payables: true,
+                receivables: true,
+              },
+            },
           },
-        },
-      },
-      orderBy: { name: 'asc' },
-    });
+          orderBy: { name: 'asc' },
+        }),
+        db.userOrganization.groupBy({
+          by: ['organizationId'],
+          where: {
+            isActive: true,
+            user: { isActive: true },
+          },
+          _count: { _all: true },
+        }),
+        db.organizationInviteCode.groupBy({
+          by: ['organizationId'],
+          where: {
+            organizationId: { not: null },
+            purpose: 'JOIN_ORGANIZATION',
+            usedAt: null,
+            revokedAt: null,
+            expiresAt: { gt: now },
+          },
+          _count: { _all: true },
+        }),
+      ]);
+
+    const activeUsersMap = new Map(
+      activeUserGroups.map(group => [group.organizationId, group._count._all])
+    );
+    const activeCodesMap = new Map(
+      activeCodeGroups
+        .filter(
+          (
+            group
+          ): group is typeof group & { organizationId: string } =>
+            group.organizationId !== null
+        )
+        .map(group => [group.organizationId, group._count._all])
+    );
+
+    return organizations.map(org => ({
+      ...org,
+      activeUsersCount: activeUsersMap.get(org.id) ?? 0,
+      activeCodesCount: activeCodesMap.get(org.id) ?? 0,
+    }));
   }
 
   async findAllActiveSummaries(

@@ -49,14 +49,18 @@ export function InviteCodesTable({
     const ok = await copyTextToClipboard(formatInviteCode(item.code));
     if (ok) {
       setCopiedId(item.id);
-      setTimeout(() => setCopiedId(prev => (prev === item.id ? null : prev)), 2000);
+      setTimeout(
+        () => setCopiedId(prev => (prev === item.id ? null : prev)),
+        2000
+      );
     }
   };
 
   const handleCopyInvite = async (item: InviteCodeItem) => {
     const text = buildInviteShareText({
       code: item.code,
-      organizationName: item.organization.name,
+      purpose: item.purpose,
+      organizationName: item.organization?.name,
       role: item.role,
       expiresAt: item.expiresAt,
     });
@@ -77,7 +81,7 @@ export function InviteCodesTable({
       <Table>
         <TableHead>
           <TableRow>
-            {showOrganization && <TableCell>Organização</TableCell>}
+            {showOrganization && <TableCell>Organização / Tipo</TableCell>}
             <TableCell>Código</TableCell>
             <TableCell>Perfil</TableCell>
             <TableCell>Status</TableCell>
@@ -103,14 +107,49 @@ export function InviteCodesTable({
             codes.map(item => {
               const statusMeta = STATUS_META[item.status];
               const isActive = item.status === 'ACTIVE';
+              const isCreateOrg = item.purpose === 'CREATE_ORGANIZATION';
 
               return (
                 <TableRow key={item.id} hover>
                   {showOrganization && (
                     <TableCell>
-                      <Typography variant="body2" fontWeight="medium">
-                        {item.organization.name}
-                      </Typography>
+                      {isCreateOrg ? (
+                        item.organization ? (
+                          <Box>
+                            <Typography variant="body2" fontWeight="medium">
+                              {item.organization.name}
+                            </Typography>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                            >
+                              Criada via código
+                            </Typography>
+                          </Box>
+                        ) : (
+                          <Box>
+                            <Chip
+                              label="Nova organização"
+                              color="secondary"
+                              variant="outlined"
+                              size="small"
+                            />
+                            {item.initialMaxUsers !== null && (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{ display: 'block', mt: 0.25 }}
+                              >
+                                Limite inicial: {item.initialMaxUsers}
+                              </Typography>
+                            )}
+                          </Box>
+                        )
+                      ) : (
+                        <Typography variant="body2" fontWeight="medium">
+                          {item.organization?.name || '-'}
+                        </Typography>
+                      )}
                     </TableCell>
                   )}
                   <TableCell>

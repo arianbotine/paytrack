@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   InternalServerErrorException,
   NotFoundException,
@@ -10,8 +11,12 @@ import type { Mock } from 'vitest';
 import {
   OrganizationInviteCodesRepository,
   OrganizationsRepository,
+  TransactionManager,
 } from '../../infrastructure/database';
-import { UserRole } from '../../infrastructure/database/prisma-client';
+import {
+  InviteCodePurpose,
+  UserRole,
+} from '../../infrastructure/database/prisma-client';
 import { RolesGuard } from '../../shared/guards';
 import {
   AdminInviteCodesController,
@@ -28,38 +33,54 @@ import {
 const makeRecord = (
   overrides: Partial<{
     id: string;
-    organizationId: string;
+    organizationId: string | null;
     code: string;
+    purpose: InviteCodePurpose;
     role: UserRole;
+    initialMaxUsers: number | null;
     expiresAt: Date;
     createdAt: Date;
     usedAt: Date | null;
     revokedAt: Date | null;
-    organization: { id: string; name: string; isActive: boolean };
+    organization: { id: string; name: string; isActive: boolean } | null;
   }> = {}
-) => ({
-  id: overrides.id ?? 'invite-1',
-  organizationId: overrides.organizationId ?? 'org-1',
-  code: overrides.code ?? 'AB23CD',
-  role: overrides.role ?? UserRole.VIEWER,
-  expiresAt: overrides.expiresAt ?? new Date(Date.now() + 60 * 60_000),
-  createdById: 'owner-1',
-  usedAt: overrides.usedAt ?? null,
-  usedById: null,
-  revokedAt: overrides.revokedAt ?? null,
-  createdAt: overrides.createdAt ?? new Date(),
-  organization: overrides.organization ?? {
-    id: overrides.organizationId ?? 'org-1',
-    name: 'Organização Alfa',
-    isActive: true,
-  },
-  createdBy: {
-    id: 'owner-1',
-    name: 'Dono',
-    email: 'owner@alfa.com',
-  },
-  usedBy: null,
-});
+) => {
+  const organizationId =
+    overrides.organizationId === undefined ? 'org-1' : overrides.organizationId;
+  return {
+    id: overrides.id ?? 'invite-1',
+    organizationId,
+    code: overrides.code ?? 'AB23CD',
+    purpose: overrides.purpose ?? InviteCodePurpose.JOIN_ORGANIZATION,
+    role: overrides.role ?? UserRole.VIEWER,
+    initialMaxUsers:
+      overrides.initialMaxUsers === undefined
+        ? null
+        : overrides.initialMaxUsers,
+    expiresAt: overrides.expiresAt ?? new Date(Date.now() + 60 * 60_000),
+    createdById: 'owner-1',
+    usedAt: overrides.usedAt ?? null,
+    usedById: null,
+    revokedAt: overrides.revokedAt ?? null,
+    createdAt: overrides.createdAt ?? new Date(),
+    organization:
+      overrides.organization === undefined
+        ? organizationId
+          ? {
+              id: organizationId,
+              name: 'Organização Alfa',
+              isActive: true,
+            }
+          : null
+        : overrides.organization,
+    createdBy: {
+      id: 'owner-1',
+      name: 'Dono',
+      email: 'owner@alfa.com',
+    },
+    usedBy: null,
+  };
+};
 
 describe('InviteCodesService', () => {
   let inviteCodesRepository: {
@@ -69,9 +90,15 @@ describe('InviteCodesService', () => {
     findById: Mock;
     findByIdAndOrganization: Mock;
     markRevoked: Mock;
+    countActiveByOrganization: Mock;
   };
   let organizationsRepository: {
     findSummaryById: Mock;
+    lockSummaryForUpdate: Mock;
+    countActiveUsers: Mock;
+  };
+  let transactionManager: {
+    run: Mock;
   };
   let service: InviteCodesService;
 
@@ -83,14 +110,23 @@ describe('InviteCodesService', () => {
       findById: vi.fn(),
       findByIdAndOrganization: vi.fn(),
       markRevoked: vi.fn(),
+      countActiveByOrganization: vi.fn().mockResolvedValue(0),
     };
     organizationsRepository = {
       findSummaryById: vi.fn(),
+      lockSummaryForUpdate: vi.fn(),
+      countActiveUsers: vi.fn().mockResolvedValue(1),
+    };
+    transactionManager = {
+      run: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({ __tx: true })
+      ),
     };
 
     service = new InviteCodesService(
       inviteCodesRepository as unknown as OrganizationInviteCodesRepository,
-      organizationsRepository as unknown as OrganizationsRepository
+      organizationsRepository as unknown as OrganizationsRepository,
+      transactionManager as unknown as TransactionManager
     );
   });
 
@@ -134,10 +170,11 @@ describe('InviteCodesService', () => {
 
   describe('createForOrganization', () => {
     it('generates a 6-character unambiguous code and returns UTC ISO timestamps', async () => {
-      organizationsRepository.findSummaryById.mockResolvedValue({
+      organizationsRepository.lockSummaryForUpdate.mockResolvedValue({
         id: 'org-1',
         name: 'Organização Alfa',
         isActive: true,
+        maxUsers: null,
       });
       inviteCodesRepository.tryCreate.mockImplementation(async data =>
         makeRecord({
@@ -145,6 +182,7 @@ describe('InviteCodesService', () => {
           role: data.role,
           expiresAt: data.expiresAt,
           organizationId: data.organizationId,
+          purpose: data.purpose,
         })
       );
 
@@ -158,16 +196,59 @@ describe('InviteCodesService', () => {
         expect(INVITE_CODE_ALPHABET).toContain(ch);
         expect('0O1IL').not.toContain(ch);
       }
+      expect(result.purpose).toBe(InviteCodePurpose.JOIN_ORGANIZATION);
       expect(result.role).toBe(UserRole.ACCOUNTANT);
       expect(result.status).toBe('ACTIVE');
       expect(new Date(result.expiresAt).toISOString()).toBe(result.expiresAt);
     });
 
-    it('retries generation when a unique code collision occurs', async () => {
-      organizationsRepository.findSummaryById.mockResolvedValue({
+    it('rejects generation with ConflictException when active users plus active codes reach maxUsers', async () => {
+      organizationsRepository.lockSummaryForUpdate.mockResolvedValue({
         id: 'org-1',
         name: 'Organização Alfa',
         isActive: true,
+        maxUsers: 5,
+      });
+      organizationsRepository.countActiveUsers.mockResolvedValue(3);
+      inviteCodesRepository.countActiveByOrganization.mockResolvedValue(2);
+
+      await expect(
+        service.createForOrganization('org-1', 'owner-1', {
+          role: UserRole.VIEWER,
+          expiresInMinutes: 60,
+        })
+      ).rejects.toThrow(ConflictException);
+      expect(inviteCodesRepository.tryCreate).not.toHaveBeenCalled();
+    });
+
+    it('allows generation when active users plus active codes are below maxUsers', async () => {
+      organizationsRepository.lockSummaryForUpdate.mockResolvedValue({
+        id: 'org-1',
+        name: 'Organização Alfa',
+        isActive: true,
+        maxUsers: 5,
+      });
+      organizationsRepository.countActiveUsers.mockResolvedValue(3);
+      inviteCodesRepository.countActiveByOrganization.mockResolvedValue(1);
+      inviteCodesRepository.tryCreate.mockResolvedValue(
+        makeRecord({ code: 'QW23ER' })
+      );
+
+      const result = await service.createForOrganization('org-1', 'owner-1', {
+        role: UserRole.VIEWER,
+        expiresInMinutes: 60,
+      });
+
+      expect(result.code).toBe('QW23ER');
+      expect(inviteCodesRepository.tryCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries generation when a unique code collision occurs', async () => {
+      organizationsRepository.lockSummaryForUpdate.mockResolvedValue({
+        id: 'org-1',
+        name: 'Organização Alfa',
+        isActive: true,
+        maxUsers: null,
       });
       inviteCodesRepository.tryCreate
         .mockResolvedValueOnce(null)
@@ -183,10 +264,11 @@ describe('InviteCodesService', () => {
     });
 
     it('throws InternalServerErrorException after exhausting collision retries', async () => {
-      organizationsRepository.findSummaryById.mockResolvedValue({
+      organizationsRepository.lockSummaryForUpdate.mockResolvedValue({
         id: 'org-1',
         name: 'Organização Alfa',
         isActive: true,
+        maxUsers: null,
       });
       inviteCodesRepository.tryCreate.mockResolvedValue(null);
 
@@ -216,7 +298,7 @@ describe('InviteCodesService', () => {
     });
 
     it('rejects missing or inactive organization', async () => {
-      organizationsRepository.findSummaryById.mockResolvedValueOnce(null);
+      organizationsRepository.lockSummaryForUpdate.mockResolvedValueOnce(null);
       await expect(
         service.createForOrganization('org-missing', 'admin-1', {
           role: UserRole.OWNER,
@@ -224,10 +306,11 @@ describe('InviteCodesService', () => {
         })
       ).rejects.toThrow(NotFoundException);
 
-      organizationsRepository.findSummaryById.mockResolvedValueOnce({
+      organizationsRepository.lockSummaryForUpdate.mockResolvedValueOnce({
         id: 'org-inactive',
         name: 'Org Inativa',
         isActive: false,
+        maxUsers: null,
       });
       await expect(
         service.createForOrganization('org-inactive', 'admin-1', {
@@ -235,6 +318,91 @@ describe('InviteCodesService', () => {
           expiresInMinutes: 60,
         })
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('createAsAdmin (CREATE_ORGANIZATION)', () => {
+    it('creates a CREATE_ORGANIZATION code with role OWNER, null organizationId, and optional initialMaxUsers', async () => {
+      inviteCodesRepository.tryCreate.mockImplementation(async data =>
+        makeRecord({
+          code: data.code,
+          purpose: data.purpose,
+          role: data.role,
+          organizationId: data.organizationId,
+          initialMaxUsers: data.initialMaxUsers,
+          organization: null,
+        })
+      );
+
+      const result = await service.createAsAdmin('sysadmin-1', {
+        purpose: InviteCodePurpose.CREATE_ORGANIZATION,
+        initialMaxUsers: 10,
+        expiresInMinutes: 180,
+      });
+
+      expect(result.purpose).toBe(InviteCodePurpose.CREATE_ORGANIZATION);
+      expect(result.role).toBe(UserRole.OWNER);
+      expect(result.organization).toBeNull();
+      expect(result.initialMaxUsers).toBe(10);
+      expect(
+        organizationsRepository.lockSummaryForUpdate
+      ).not.toHaveBeenCalled();
+    });
+
+    it('rejects invalid initialMaxUsers on CREATE_ORGANIZATION', async () => {
+      await expect(
+        service.createAsAdmin('sysadmin-1', {
+          purpose: InviteCodePurpose.CREATE_ORGANIZATION,
+          initialMaxUsers: 0,
+          expiresInMinutes: 60,
+        })
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('getOrganizationCapacity', () => {
+    it('returns capacity summary with remaining slots and limit flag', async () => {
+      organizationsRepository.findSummaryById.mockResolvedValue({
+        id: 'org-1',
+        name: 'Organização Alfa',
+        isActive: true,
+        maxUsers: 5,
+      });
+      organizationsRepository.countActiveUsers.mockResolvedValue(3);
+      inviteCodesRepository.countActiveByOrganization.mockResolvedValue(2);
+
+      const capacity = await service.getOrganizationCapacity('org-1');
+
+      expect(capacity).toEqual({
+        maxUsers: 5,
+        activeUsersCount: 3,
+        activeCodesCount: 2,
+        usedSlots: 5,
+        remainingSlots: 0,
+        isAtLimit: true,
+      });
+    });
+
+    it('returns unlimited capacity when maxUsers is null', async () => {
+      organizationsRepository.findSummaryById.mockResolvedValue({
+        id: 'org-1',
+        name: 'Organização Alfa',
+        isActive: true,
+        maxUsers: null,
+      });
+      organizationsRepository.countActiveUsers.mockResolvedValue(4);
+      inviteCodesRepository.countActiveByOrganization.mockResolvedValue(1);
+
+      const capacity = await service.getOrganizationCapacity('org-1');
+
+      expect(capacity).toEqual({
+        maxUsers: null,
+        activeUsersCount: 4,
+        activeCodesCount: 1,
+        usedSlots: 5,
+        remainingSlots: null,
+        isAtLimit: false,
+      });
     });
   });
 

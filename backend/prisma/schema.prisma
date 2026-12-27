@@ -75,6 +75,11 @@ enum CalendarAccountType {
   RECEIVABLE
 }
 
+enum InviteCodePurpose {
+  JOIN_ORGANIZATION
+  CREATE_ORGANIZATION
+}
+
 // ==================== MODELS ====================
 
 model Organization {
@@ -85,6 +90,7 @@ model Organization {
   phone     String?
   address   String?
   isActive  Boolean  @default(true)
+  maxUsers  Int?     @map("max_users")
   notificationLeadDays      Int      @default(7) @map("notification_lead_days")
   notificationPollingSeconds Int      @default(60) @map("notification_polling_seconds")
   showOverdueNotifications  Boolean  @default(true) @map("show_overdue_notifications")
@@ -200,23 +206,26 @@ model UserOrganization {
 }
 
 model OrganizationInviteCode {
-  id             String    @id @default(uuid())
-  organizationId String    @map("organization_id")
-  code           String    @unique @db.VarChar(6)
-  role           UserRole
-  expiresAt      DateTime  @map("expires_at")
-  createdById    String?   @map("created_by_id")
-  usedAt         DateTime? @map("used_at")
-  usedById       String?   @map("used_by_id")
-  revokedAt      DateTime? @map("revoked_at")
-  createdAt      DateTime  @default(now()) @map("created_at")
+  id              String            @id @default(uuid())
+  organizationId  String?           @map("organization_id")
+  code            String            @unique @db.VarChar(6)
+  purpose         InviteCodePurpose @default(JOIN_ORGANIZATION)
+  role            UserRole
+  initialMaxUsers Int?              @map("initial_max_users")
+  expiresAt       DateTime          @map("expires_at")
+  createdById     String?           @map("created_by_id")
+  usedAt          DateTime?         @map("used_at")
+  usedById        String?           @map("used_by_id")
+  revokedAt       DateTime?         @map("revoked_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  createdBy    User?        @relation("InviteCodeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  usedBy       User?        @relation("InviteCodeUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User?         @relation("InviteCodeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  usedBy       User?         @relation("InviteCodeUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
 
   @@index([organizationId, createdAt])
   @@index([organizationId, expiresAt])
+  @@index([organizationId, purpose, usedAt, revokedAt, expiresAt])
   @@map("organization_invite_codes")
 }
 
