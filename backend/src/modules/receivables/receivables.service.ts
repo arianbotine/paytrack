@@ -1,5 +1,6 @@
 import {
   BadGatewayException,
+  BadRequestException,
   HttpException,
   Injectable,
   Logger,
@@ -10,7 +11,11 @@ import {
   OrganizationsRepository,
   ReceivablesRepository,
 } from '../../infrastructure/database';
-import { CalendarAccountType } from '../../infrastructure/database/prisma-client';
+import {
+  CalendarAccountType,
+  RecurrenceAccountType,
+} from '../../infrastructure/database/prisma-client';
+import { CreateRecurrenceUseCase } from '../recurrences';
 import {
   CalendarReminderSyncService,
   GOOGLE_CALENDAR_REMINDER_FAILED_CODE,
@@ -60,7 +65,9 @@ export class ReceivablesService {
     @Optional()
     private readonly calendarReminderEventsRepo?: CalendarReminderEventsRepository,
     @Optional()
-    private readonly calendarReminderSync?: CalendarReminderSyncService
+    private readonly calendarReminderSync?: CalendarReminderSyncService,
+    @Optional()
+    private readonly createRecurrenceUseCase?: CreateRecurrenceUseCase
   ) {}
 
   async findAll(
@@ -98,6 +105,41 @@ export class ReceivablesService {
     createDto: CreateReceivableDto,
     userId?: string
   ) {
+    if (createDto.recurrence) {
+      if ((createDto.installmentCount ?? 1) > 1) {
+        throw new BadRequestException(
+          'Contas recorrentes devem ser sempre de parcela única (1x)'
+        );
+      }
+      if (createDto.payment) {
+        throw new BadRequestException(
+          'Não é possível registrar recebimento imediato ao criar uma conta recorrente'
+        );
+      }
+      if (!createDto.dueDates || createDto.dueDates.length !== 1) {
+        throw new BadRequestException(
+          'Informe exatamente a data do primeiro vencimento para a recorrência'
+        );
+      }
+      if (!this.createRecurrenceUseCase) {
+        throw new BadGatewayException(
+          'Serviço de recorrência indisponível no momento'
+        );
+      }
+
+      return this.createRecurrenceUseCase.execute({
+        organizationId,
+        accountType: RecurrenceAccountType.RECEIVABLE,
+        customerId: createDto.customerId,
+        categoryId: createDto.categoryId ?? undefined,
+        tagIds: createDto.tagIds,
+        amount: createDto.amount,
+        notes: createDto.notes,
+        firstDueDate: createDto.dueDates[0],
+        recurrence: createDto.recurrence,
+      });
+    }
+
     const totalInstallments = createDto.installmentCount ?? 1;
     const paidOnCreateCount = createDto.payment?.installmentNumbers?.length ?? 0;
     const shouldCreateReminders = Boolean(

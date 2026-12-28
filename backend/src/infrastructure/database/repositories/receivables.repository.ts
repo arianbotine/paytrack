@@ -17,9 +17,26 @@ import {
   sortAndSliceIdsByNextDueDate,
 } from './account-repository.helpers';
 
+const RECEIVABLE_RECURRENCE_SELECT = {
+  id: true,
+  frequency: true,
+  endType: true,
+  endMonth: true,
+  endYear: true,
+  maxOccurrences: true,
+  anchorDay: true,
+  startDueDate: true,
+  status: true,
+  cancelledAt: true,
+  generatedCount: true,
+  lastGeneratedDueDate: true,
+  nextOccurrenceDate: true,
+} as const;
+
 const RECEIVABLE_LIST_INCLUDE = {
   customer: { select: { id: true, name: true } },
   category: { select: { id: true, name: true, color: true } },
+  recurrence: { select: RECEIVABLE_RECURRENCE_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },
@@ -54,6 +71,7 @@ const RECEIVABLE_LIST_INCLUDE = {
 const RECEIVABLE_SINGLE_INCLUDE = {
   customer: { select: { id: true, name: true } },
   category: { select: { id: true, name: true, color: true } },
+  recurrence: { select: RECEIVABLE_RECURRENCE_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },

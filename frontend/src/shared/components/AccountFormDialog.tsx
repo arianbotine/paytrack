@@ -32,6 +32,8 @@ import {
   Tooltip,
   CircularProgress,
   Collapse,
+  ToggleButton,
+  ToggleButtonGroup,
 } from '@mui/material';
 import { createFilterOptions } from '@mui/material/Autocomplete';
 import { alpha } from '@mui/material/styles';
@@ -68,6 +70,12 @@ import { CurrencyField } from './CurrencyField';
 import { QuickCreateCategory } from './QuickCreateCategory';
 import { QuickCreateTag } from './QuickCreateTag';
 import { InlinePaymentForm } from './InlinePaymentForm';
+import { RecurrenceConfigSection } from './RecurrenceConfigSection';
+import {
+  generateRecurrencePreviewDates,
+  RECURRENCE_FREQUENCY_LABELS,
+  type RecurrenceInput,
+} from '../utils/recurrenceUtils';
 import {
   CalendarReminderSection,
   type CalendarReminderFormState,
@@ -132,6 +140,7 @@ export interface AccountFormPayload {
     notes?: string;
   };
   calendarReminder?: CalendarReminderInput;
+  recurrence?: RecurrenceInput;
 }
 
 export interface AccountFormSubmitOptions {
@@ -455,6 +464,8 @@ interface AccountFormSummaryBarProps {
   amount: number;
   isInstallment: boolean;
   installmentCount: number;
+  isRecurring: boolean;
+  recurrenceConfig: RecurrenceInput;
   firstDueDate: string;
   paymentEnabled: boolean;
   selectedInstallmentNumbers: number[];
@@ -466,6 +477,8 @@ const AccountFormSummaryBar: React.FC<AccountFormSummaryBarProps> = ({
   amount,
   isInstallment,
   installmentCount,
+  isRecurring,
+  recurrenceConfig,
   firstDueDate,
   paymentEnabled,
   selectedInstallmentNumbers,
@@ -475,8 +488,12 @@ const AccountFormSummaryBar: React.FC<AccountFormSummaryBarProps> = ({
   if (!amount || amount <= 0) return null;
 
   const copy = MODE_COPY[mode];
-  const conditionText =
-    isInstallment && installmentCount > 1
+  const recurringDatesCount = isRecurring
+    ? generateRecurrencePreviewDates(firstDueDate, recurrenceConfig).length
+    : 0;
+  const conditionText = isRecurring
+    ? `Recorrente ${RECURRENCE_FREQUENCY_LABELS[recurrenceConfig.frequency]} (${recurringDatesCount}x de ${formatCurrency(amount)})`
+    : isInstallment && installmentCount > 1
       ? `${installmentCount}x de ~${formatCurrency(amount / installmentCount)}`
       : 'À vista';
 
@@ -485,7 +502,7 @@ const AccountFormSummaryBar: React.FC<AccountFormSummaryBarProps> = ({
     : '';
 
   let statusText = 'Pendente';
-  if (paymentEnabled && selectedInstallmentNumbers.length > 0) {
+  if (!isRecurring && paymentEnabled && selectedInstallmentNumbers.length > 0) {
     const methodLabel = getPaymentMethodLabel(paymentMethod);
     const viaSuffix = methodLabel ? ` via ${methodLabel}` : '';
     if (!isInstallment || installmentCount <= 1) {
@@ -674,6 +691,23 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     useState<CalendarReminderFormState>(defaultCalendarReminderState);
   const [calendarReminderDirty, setCalendarReminderDirty] = useState(false);
 
+  const defaultRecurrenceConfig = useMemo<RecurrenceInput>(
+    () => ({
+      frequency: 'MONTHLY',
+      endType: 'END_OF_YEAR',
+      endMonth: 12,
+      endYear: new Date().getFullYear(),
+      maxOccurrences: 12,
+    }),
+    []
+  );
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [recurrenceConfig, setRecurrenceConfig] = useState<RecurrenceInput>(
+    defaultRecurrenceConfig
+  );
+  const [recurrenceDirty, setRecurrenceDirty] = useState(false);
+  const [recurrenceError, setRecurrenceError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!open || isEditing || calendarReminderDirty) return;
     setCalendarReminderState(defaultCalendarReminderState);
@@ -705,6 +739,10 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     setScheduleExpanded(false);
     setNotesExpanded(false);
     setPaymentEnabled(false);
+    setIsRecurring(false);
+    setRecurrenceConfig(defaultRecurrenceConfig);
+    setRecurrenceDirty(false);
+    setRecurrenceError(null);
     setCalendarReminderState(defaultCalendarReminderState);
     setCalendarReminderDirty(false);
     setUserInputValue(null);
@@ -955,6 +993,10 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     setCopiedAmountSourceKey(null);
     setScheduleExpanded(false);
     setPaymentEnabled(false);
+    setIsRecurring(false);
+    setRecurrenceConfig(defaultRecurrenceConfig);
+    setRecurrenceDirty(false);
+    setRecurrenceError(null);
     setCalendarReminderDirty(false);
     setCalendarReminderState(defaultCalendarReminderState);
 
@@ -1040,6 +1082,10 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     setScheduleExpanded(false);
     setNotesExpanded(false);
     setPaymentEnabled(false);
+    setIsRecurring(false);
+    setRecurrenceConfig(defaultRecurrenceConfig);
+    setRecurrenceDirty(false);
+    setRecurrenceError(null);
     setCalendarReminderDirty(false);
     setCalendarReminderState(defaultCalendarReminderState);
     onClearCalendarReminderError?.();
@@ -1053,11 +1099,32 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
 
   const handleClose = () => {
     if (isSubmitting) return;
-    if (isDirty || calendarReminderDirty) {
+    if (isDirty || calendarReminderDirty || recurrenceDirty) {
       setDiscardConfirmOpen(true);
       return;
     }
     performClose();
+  };
+
+  const handleCreationModeChange = (
+    _: React.MouseEvent<HTMLElement>,
+    nextMode: 'standard' | 'recurring' | null
+  ) => {
+    if (!nextMode) return;
+    const enteringRecurring = nextMode === 'recurring';
+    setIsRecurring(enteringRecurring);
+    setRecurrenceDirty(true);
+    setRecurrenceError(null);
+
+    if (enteringRecurring) {
+      setIsInstallment(false);
+      setShowCustomInstallments(false);
+      setScheduleExpanded(false);
+      setUserInputMode('total');
+      setValue('installmentCount', 1, { shouldDirty: true });
+      setPaymentEnabled(false);
+      setValue('payment', undefined, { shouldDirty: true });
+    }
   };
 
   const handleFormSubmit = (data: AccountFormPayload) => {
@@ -1066,6 +1133,57 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
 
     if (isEditing) {
       onSubmit(data, true, { keepOpen: false });
+      return;
+    }
+
+    if (isRecurring) {
+      if (recurrenceConfig.endType === 'UNTIL_MONTH') {
+        const startMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(
+          data.firstDueDate || ''
+        );
+        if (
+          startMatch &&
+          recurrenceConfig.endYear &&
+          recurrenceConfig.endMonth
+        ) {
+          const startYm =
+            Number(startMatch[1]) * 12 + (Number(startMatch[2]) - 1);
+          const endYm =
+            recurrenceConfig.endYear * 12 + (recurrenceConfig.endMonth - 1);
+          if (endYm < startYm) {
+            setRecurrenceError(
+              'O mês final da recorrência não pode ser anterior ao primeiro vencimento.'
+            );
+            return;
+          }
+        }
+      }
+      setRecurrenceError(null);
+
+      onSubmit(
+        {
+          ...data,
+          installmentCount: 1,
+          dueDates: [data.firstDueDate],
+          payment: undefined,
+          calendarReminder: undefined,
+          recurrence: {
+            frequency: recurrenceConfig.frequency,
+            endType: recurrenceConfig.endType,
+            ...(recurrenceConfig.endType === 'UNTIL_MONTH'
+              ? {
+                  endMonth: recurrenceConfig.endMonth,
+                  endYear: recurrenceConfig.endYear,
+                }
+              : {}),
+            ...(recurrenceConfig.endType === 'OCCURRENCE_COUNT'
+              ? { maxOccurrences: recurrenceConfig.maxOccurrences }
+              : {}),
+          },
+        },
+        false,
+        { keepOpen }
+      );
       return;
     }
 
@@ -1819,71 +1937,107 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                   </Grid>
 
                   {!isEditing && (
-                    <Stack
-                      direction="row"
-                      spacing={0.75}
-                      flexWrap="wrap"
-                      useFlexGap
-                      alignItems="center"
-                    >
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        sx={{ mr: 0.5 }}
-                      >
-                        Parcelamento
-                      </Typography>
-                      {QUICK_INSTALLMENT_OPTIONS.map(option => {
-                        const isSelected =
-                          !showCustomInstallments &&
-                          installmentCount === option;
-                        return (
+                    <Stack spacing={1.5}>
+                      <Box>
+                        <ToggleButtonGroup
+                          size="small"
+                          exclusive
+                          value={isRecurring ? 'recurring' : 'standard'}
+                          onChange={handleCreationModeChange}
+                          disabled={isSubmitting}
+                          aria-label="Tipo de lançamento"
+                        >
+                          <ToggleButton value="standard" sx={{ px: 2, textTransform: 'none' }}>
+                            Única / Parcelada
+                          </ToggleButton>
+                          <ToggleButton value="recurring" sx={{ px: 2, textTransform: 'none', gap: 0.75 }}>
+                            <EventRepeatIcon sx={{ fontSize: 16 }} />
+                            Recorrente
+                          </ToggleButton>
+                        </ToggleButtonGroup>
+                      </Box>
+
+                      {isRecurring ? (
+                        <RecurrenceConfigSection
+                          value={recurrenceConfig}
+                          firstDueDate={firstDueDate}
+                          amount={amount}
+                          disabled={isSubmitting}
+                          errorMessage={recurrenceError}
+                          onChange={next => {
+                            setRecurrenceConfig(next);
+                            setRecurrenceDirty(true);
+                            setRecurrenceError(null);
+                          }}
+                        />
+                      ) : (
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          flexWrap="wrap"
+                          useFlexGap
+                          alignItems="center"
+                        >
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ mr: 0.5 }}
+                          >
+                            Parcelamento
+                          </Typography>
+                          {QUICK_INSTALLMENT_OPTIONS.map(option => {
+                            const isSelected =
+                              !showCustomInstallments &&
+                              installmentCount === option;
+                            return (
+                              <Chip
+                                key={option}
+                                size="small"
+                                label={option === 1 ? 'À vista' : `${option}x`}
+                                clickable
+                                color={isSelected ? 'primary' : 'default'}
+                                variant={isSelected ? 'filled' : 'outlined'}
+                                onClick={() => handleInstallmentSelection(option)}
+                                sx={{ minHeight: 32 }}
+                              />
+                            );
+                          })}
                           <Chip
-                            key={option}
                             size="small"
-                            label={option === 1 ? 'À vista' : `${option}x`}
+                            label="Outro"
                             clickable
-                            color={isSelected ? 'primary' : 'default'}
-                            variant={isSelected ? 'filled' : 'outlined'}
-                            onClick={() => handleInstallmentSelection(option)}
+                            color={showCustomInstallments ? 'primary' : 'default'}
+                            variant={showCustomInstallments ? 'filled' : 'outlined'}
+                            onClick={() => {
+                              setShowCustomInstallments(true);
+                              if (installmentCount <= 1) {
+                                handleInstallmentSelection(4);
+                                setShowCustomInstallments(true);
+                              }
+                            }}
                             sx={{ minHeight: 32 }}
                           />
-                        );
-                      })}
-                      <Chip
-                        size="small"
-                        label="Outro"
-                        clickable
-                        color={showCustomInstallments ? 'primary' : 'default'}
-                        variant={showCustomInstallments ? 'filled' : 'outlined'}
-                        onClick={() => {
-                          setShowCustomInstallments(true);
-                          if (installmentCount <= 1) {
-                            handleInstallmentSelection(4);
-                            setShowCustomInstallments(true);
-                          }
-                        }}
-                        sx={{ minHeight: 32 }}
-                      />
-                      {showCustomInstallments && (
-                        <TextField
-                          label="Parcelas"
-                          type="number"
-                          size="small"
-                          value={installmentCount || ''}
-                          onChange={e =>
-                            handleCustomInstallmentChange(e.target.value)
-                          }
-                          inputProps={{ min: 2, max: 120 }}
-                          error={!!errors.installmentCount}
-                          helperText={errors.installmentCount?.message}
-                          sx={{ width: 100 }}
-                        />
+                          {showCustomInstallments && (
+                            <TextField
+                              label="Parcelas"
+                              type="number"
+                              size="small"
+                              value={installmentCount || ''}
+                              onChange={e =>
+                                handleCustomInstallmentChange(e.target.value)
+                              }
+                              inputProps={{ min: 2, max: 120 }}
+                              error={!!errors.installmentCount}
+                              helperText={errors.installmentCount?.message}
+                              sx={{ width: 100 }}
+                            />
+                          )}
+                        </Stack>
                       )}
                     </Stack>
                   )}
 
-                  {isInstallment && installmentPreview.length > 1 && (
+                  {!isRecurring && isInstallment && installmentPreview.length > 1 && (
                     <InstallmentPreviewCompact
                       installmentCount={installmentCount}
                       amount={amount}
@@ -1895,7 +2049,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                     />
                   )}
 
-                  {!isEditing && (
+                  {!isEditing && !isRecurring && (
                     <CalendarReminderSection
                       statusData={googleCalendarStatus}
                       value={calendarReminderState}
@@ -1942,7 +2096,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                     />
                   )}
 
-                  {!isEditing && (
+                  {!isEditing && !isRecurring && (
                     <InlinePaymentForm
                       control={control}
                       watch={watch}
@@ -1962,6 +2116,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                 amount={amount}
                 isInstallment={isInstallment}
                 installmentCount={installmentCount}
+                isRecurring={isRecurring}
+                recurrenceConfig={recurrenceConfig}
                 firstDueDate={firstDueDate}
                 paymentEnabled={paymentEnabled}
                 selectedInstallmentNumbers={selectedPaymentInstallments}
@@ -2011,10 +2167,20 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                   variant="contained"
                   disabled={isSubmitting}
                   startIcon={
-                    isSubmitting ? <CircularProgress size={16} /> : null
+                    isSubmitting ? <CircularProgress size={16} color="inherit" /> : null
                   }
                 >
-                  {isEditing ? 'Salvar' : 'Criar'}
+                  {isSubmitting
+                    ? isRecurring
+                      ? 'Gerando contas recorrentes...'
+                      : isEditing
+                        ? 'Salvando...'
+                        : 'Criando...'
+                    : isEditing
+                      ? 'Salvar'
+                      : isRecurring
+                        ? 'Criar recorrência'
+                        : 'Criar'}
                 </Button>
               </DialogActions>
             </Box>

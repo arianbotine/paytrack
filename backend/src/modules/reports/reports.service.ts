@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { RecurrenceMaterializationService } from '../recurrences';
 import {
   GetPaymentsReportUseCase,
   GetPaymentsReportDetailsUseCase,
@@ -31,7 +32,9 @@ export class ReportsService {
     private readonly getInstallmentItemsGroupedReportUseCase: GetInstallmentItemsGroupedReportUseCase,
     private readonly getInstallmentItemsGroupedByTagReportUseCase: GetInstallmentItemsGroupedByTagReportUseCase,
     private readonly getPendingAccountsReportUseCase: GetPendingAccountsReportUseCase,
-    private readonly getAccountRankingReportUseCase: GetAccountRankingReportUseCase
+    private readonly getAccountRankingReportUseCase: GetAccountRankingReportUseCase,
+    @Optional()
+    private readonly recurrenceMaterializationService?: RecurrenceMaterializationService
   ) {}
 
   async getPaymentsReport(
@@ -85,6 +88,11 @@ export class ReportsService {
     organizationId: string,
     filters: PendingAccountsReportFilterDto
   ): Promise<PendingAccountsReportResponseDto> {
+    if (this.recurrenceMaterializationService) {
+      await this.recurrenceMaterializationService.ensureUpToDate(
+        organizationId
+      );
+    }
     return this.getPendingAccountsReportUseCase.execute(
       organizationId,
       filters
@@ -95,6 +103,11 @@ export class ReportsService {
     organizationId: string,
     filters: AccountRankingReportFilterDto
   ): Promise<AccountRankingReportResponseDto> {
+    if (this.recurrenceMaterializationService) {
+      await this.recurrenceMaterializationService.ensureUpToDate(
+        organizationId
+      );
+    }
     return this.getAccountRankingReportUseCase.execute(organizationId, filters);
   }
 }

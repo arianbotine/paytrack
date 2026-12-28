@@ -68,6 +68,14 @@ import type {
 import { InstallmentCalendarBadge } from '../../features/integrations/components/InstallmentCalendarBadge';
 import { AccountCalendarBadge } from '../../features/integrations/components/AccountCalendarBadge';
 import { deriveAccountCalendarState } from '../../features/integrations/utils/accountCalendarState';
+import {
+  groupAccountsByRecurrence,
+  type AccountRecurrenceSummary,
+} from '../utils/recurrenceUtils';
+import {
+  RecurrenceDesktopGroupRow,
+  RecurrenceMobileGroupCard,
+} from './RecurrenceGroupRow';
 
 export interface TableInstallmentLineItem {
   id: string;
@@ -101,6 +109,8 @@ export interface TableAccountRecord<
   category?: { id: string; name: string; color?: string };
   tags: Array<{ tag: { id: string; name: string; color?: string } }>;
   installments: TInstallment[];
+  recurrence?: AccountRecurrenceSummary | null;
+  recurrenceOccurrenceIndex?: number | null;
 }
 
 interface InlineEditActionButtonsProps {
@@ -202,6 +212,14 @@ interface AccountsTableProps<
   onToggleBatchSelect?: (item: BatchSelectableItem) => void;
   calendarStatus?: GoogleCalendarStatusResponse;
   onAddCalendarReminder?: (account: TAccount) => void;
+  onCancelRecurrence?: (
+    recurrence: AccountRecurrenceSummary,
+    counterpartyName: string
+  ) => void;
+  onDeleteRecurrence?: (
+    recurrence: AccountRecurrenceSummary,
+    counterpartyName: string
+  ) => void;
 }
 
 const MotionTableRow = motion.create(TableRow);
@@ -284,7 +302,13 @@ export function AccountsTable<
   onToggleBatchSelect,
   calendarStatus,
   onAddCalendarReminder,
+  onCancelRecurrence,
+  onDeleteRecurrence,
 }: AccountsTableProps<TAccount, TInstallment>) {
+  const groupedEntries = React.useMemo(
+    () => groupAccountsByRecurrence(accounts),
+    [accounts]
+  );
   const copy = MODE_COPY[mode];
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
@@ -553,7 +577,33 @@ export function AccountsTable<
           </Box>
         )}
         <AnimatePresence mode="popLayout">
-          {accounts.map(account => {
+          {groupedEntries.map(entry => {
+            if (entry.kind === 'recurrence') {
+              return (
+                <RecurrenceMobileGroupCard
+                  key={entry.key}
+                  mode={mode}
+                  recurrence={entry.recurrence}
+                  accounts={entry.accounts}
+                  representative={entry.representative}
+                  nextOpenAccount={entry.nextOpenAccount}
+                  paidInView={entry.paidInView}
+                  pendingInView={entry.pendingInView}
+                  getCounterpartyName={getCounterpartyName}
+                  getAccountSettledAmount={getAccountSettledAmount}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
+                  canRegisterPayment={canRegisterPayment}
+                  onPayment={onPayment}
+                  onViewPayments={onViewPayments}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                  onCancelRecurrence={onCancelRecurrence}
+                  onDeleteRecurrence={onDeleteRecurrence}
+                />
+              );
+            }
+            const account = entry.account;
             const counterpartyName = getCounterpartyName(account);
             const installments = account.installments || [];
             const progress = hasInstallments(account)
@@ -1032,7 +1082,37 @@ export function AccountsTable<
               )}
               {!isLoading && accounts.length > 0 && (
                 <AnimatePresence mode="popLayout">
-                  {accounts.map(account => {
+                  {groupedEntries.map(entry => {
+                    if (entry.kind === 'recurrence') {
+                      return (
+                        <RecurrenceDesktopGroupRow
+                          key={entry.key}
+                          mode={mode}
+                          recurrence={entry.recurrence}
+                          accounts={entry.accounts}
+                          representative={entry.representative}
+                          nextOpenAccount={entry.nextOpenAccount}
+                          paidInView={entry.paidInView}
+                          pendingInView={entry.pendingInView}
+                          desktopColumnCount={desktopColumnCount}
+                          showBatchColumn={showBatchColumn}
+                          isExpanded={expandedRows.has(entry.key)}
+                          onToggleExpand={() => toggleRow(entry.key)}
+                          getCounterpartyName={getCounterpartyName}
+                          getAccountSettledAmount={getAccountSettledAmount}
+                          canEdit={canEdit}
+                          canDelete={canDelete}
+                          canRegisterPayment={canRegisterPayment}
+                          onPayment={onPayment}
+                          onViewPayments={onViewPayments}
+                          onEdit={onEdit}
+                          onDelete={onDelete}
+                          onCancelRecurrence={onCancelRecurrence}
+                          onDeleteRecurrence={onDeleteRecurrence}
+                        />
+                      );
+                    }
+                    const account = entry.account;
                     const isExpanded = expandedRows.has(account.id);
                     const installments = account.installments || [];
                     const progress = hasInstallments(account)

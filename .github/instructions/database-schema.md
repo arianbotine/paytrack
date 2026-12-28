@@ -15,7 +15,8 @@
 - `Customer`, `Vendor`: Entities.
 - `Category`: Typed (PAYABLE/RECEIVABLE).
 - `Tag`: Labels.
-- `Payable`/`Receivable`: Main transactions with installments.
+- `Payable`/`Receivable`: Main transactions with installments (and optional `recurrenceId` / `recurrenceOccurrenceIndex` for recurring single-installment accounts).
+- `AccountRecurrence` / `AccountRecurrenceTag`: Recurring series definitions (multi-tenant, frequency, end rule, status `ACTIVE`/`CANCELLED`, lazy catch-up pointers).
 - `PayableInstallment`/`ReceivableInstallment`: Breakdowns with tags.
 - `Payment`: Transactions with reference field.
 - `PaymentAllocation`: Links payments to installments.
@@ -28,6 +29,10 @@
 - `PaymentMethod`: CASH, CREDIT_CARD, DEBIT_CARD, BANK_TRANSFER, PIX, BOLETO, CHECK, OTHER, ACCOUNT_DEBIT.
 - `CategoryType`: PAYABLE, RECEIVABLE.
 - `AuditAction`: CREATE, UPDATE, DELETE.
+- `RecurrenceAccountType`: PAYABLE, RECEIVABLE.
+- `RecurrenceFrequency`: WEEKLY, BIWEEKLY, MONTHLY, BIMONTHLY, QUARTERLY, SEMIANNUAL, ANNUAL.
+- `RecurrenceEndType`: INDEFINITE, END_OF_YEAR, UNTIL_MONTH, OCCURRENCE_COUNT.
+- `RecurrenceStatus`: ACTIVE, CANCELLED.
 
 ## Nomes reais das tabelas no banco (snake_case)
 
@@ -49,6 +54,8 @@ O Prisma mapeia os modelos para snake_case plural no PostgreSQL. Sempre usar ess
 | `User`                  | `users`                   |
 | `UserOrganization`      | `user_organizations`      |
 | `AuditLog`              | `audit_logs`              |
+| `AccountRecurrence`     | `account_recurrences`     |
+| `AccountRecurrenceTag`  | `account_recurrence_tags` |
 
 Colunas também seguem snake_case: `organization_id`, `due_date`, `paid_amount`, `payment_date`, etc.
 

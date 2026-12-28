@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { useUIStore } from '../../lib/stores/uiStore';
+import type { RecurrenceSyncInfo } from '../utils/recurrenceUtils';
 
 // ============================================================
 // Types
@@ -36,6 +37,7 @@ interface BaseResponse<T> {
   data: T[];
   total: number;
   summary?: AccountSummary;
+  recurrenceSync?: RecurrenceSyncInfo;
 }
 
 interface ApiError {
@@ -161,7 +163,22 @@ export const useAccounts = <T>(
       if (params.sortOrder) queryParams.sortOrder = params.sortOrder;
 
       const response = await api.get(config.endpoint, { params: queryParams });
-      return response.data;
+      const payload = response.data as BaseResponse<T>;
+
+      if (
+        (pageParam as number) === 0 &&
+        payload.recurrenceSync &&
+        payload.recurrenceSync.generatedCount > 0
+      ) {
+        const count = payload.recurrenceSync.generatedCount;
+        const label =
+          count === 1
+            ? '1 nova conta recorrente foi gerada automaticamente para o período.'
+            : `${count} novas contas recorrentes foram geradas automaticamente para o período.`;
+        useUIStore.getState().showNotification(label, 'info');
+      }
+
+      return payload;
     },
     getNextPageParam: (lastPage, allPages) => {
       const loadedCount = allPages.flatMap(p => p.data).length;
@@ -219,9 +236,11 @@ export const useCreateAccount = (
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
 
-      const reminderSummary = (
+      const responseData = (
         response as {
           data?: {
+            recurrenceId?: string;
+            generatedCount?: number;
             calendarReminderSummary?: {
               requested: number;
               synced: number;
@@ -230,7 +249,20 @@ export const useCreateAccount = (
             };
           };
         }
-      )?.data?.calendarReminderSummary;
+      )?.data;
+
+      if (responseData?.recurrenceId && responseData.generatedCount) {
+        const count = responseData.generatedCount;
+        const message =
+          count === 1
+            ? 'Recorrência criada com 1 conta gerada com sucesso!'
+            : `Recorrência criada com ${count} contas geradas com sucesso!`;
+        showNotification(message, 'success');
+        onSuccess?.();
+        return;
+      }
+
+      const reminderSummary = responseData?.calendarReminderSummary;
 
       if (reminderSummary?.reauthRequired) {
         showNotification(
@@ -312,6 +344,82 @@ export const useDeleteAccount = (
     onError: (error: ApiError) => {
       const message =
         error.response?.data?.message || config.messages.deleteError;
+      showNotification(message, 'error');
+    },
+  });
+};
+
+export const useCancelRecurrence = (
+  config: UseAccountsConfig,
+  onSuccess?: () => void
+) => {
+  const queryClient = useQueryClient();
+  const { showNotification } = useUIStore();
+  const keys = createAccountKeys(config.queryKeyPrefix);
+
+  return useMutation({
+    mutationFn: (recurrenceId: string) =>
+      api.post(`/recurrences/${recurrenceId}/cancel`),
+    onSuccess: response => {
+      queryClient.invalidateQueries({ queryKey: keys.all });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+
+      const removedCount =
+        (response as { data?: { removedFutureCount?: number } })?.data
+          ?.removedFutureCount ?? 0;
+
+      const message =
+        removedCount === 0
+          ? 'Recorrência cancelada permanentemente. Nenhuma conta futura pendente foi removida.'
+          : removedCount === 1
+            ? 'Recorrência cancelada permanentemente. 1 conta futura em aberto foi removida.'
+            : `Recorrência cancelada permanentemente. ${removedCount} contas futuras em aberto foram removidas.`;
+
+      showNotification(message, 'success');
+      onSuccess?.();
+    },
+    onError: (error: ApiError) => {
+      const message =
+        error.response?.data?.message ||
+        'Erro ao cancelar recorrência. Tente novamente.';
+      showNotification(message, 'error');
+    },
+  });
+};
+
+export const useDeleteRecurrence = (
+  config: UseAccountsConfig,
+  onSuccess?: () => void
+) => {
+  const queryClient = useQueryClient();
+  const { showNotification } = useUIStore();
+  const keys = createAccountKeys(config.queryKeyPrefix);
+
+  return useMutation({
+    mutationFn: (recurrenceId: string) =>
+      api.delete(`/recurrences/${recurrenceId}`),
+    onSuccess: response => {
+      queryClient.invalidateQueries({ queryKey: keys.all });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+
+      const deletedCount =
+        (response as { data?: { deletedAccountsCount?: number } })?.data
+          ?.deletedAccountsCount ?? 0;
+
+      const message =
+        deletedCount === 1
+          ? 'Série recorrente e 1 conta vinculada excluídas com sucesso!'
+          : `Série recorrente e ${deletedCount} contas vinculadas excluídas com sucesso!`;
+
+      showNotification(message, 'success');
+      onSuccess?.();
+    },
+    onError: (error: ApiError) => {
+      const message =
+        error.response?.data?.message ||
+        'Não foi possível excluir a série recorrente.';
       showNotification(message, 'error');
     },
   });
@@ -441,12 +549,22 @@ export const useAccountOperations = <T>(
     onDeleteInstallmentSuccess?: () => void;
     onAppendInstallmentsSuccess?: () => void;
     onUpdateInstallmentSuccess?: () => void;
+    onCancelRecurrenceSuccess?: () => void;
+    onDeleteRecurrenceSuccess?: () => void;
   }
 ) => {
   const { showNotification } = useUIStore();
   const createMutation = useCreateAccount(config, callbacks?.onCreateSuccess);
   const updateMutation = useUpdateAccount(config, callbacks?.onUpdateSuccess);
   const deleteMutation = useDeleteAccount(config, callbacks?.onDeleteSuccess);
+  const cancelRecurrenceMutation = useCancelRecurrence(
+    config,
+    callbacks?.onCancelRecurrenceSuccess
+  );
+  const deleteRecurrenceMutation = useDeleteRecurrence(
+    config,
+    callbacks?.onDeleteRecurrenceSuccess
+  );
   const deleteInstallmentMutation = useDeleteInstallment(
     config,
     callbacks?.onDeleteInstallmentSuccess
@@ -535,6 +653,8 @@ export const useAccountOperations = <T>(
     createMutation,
     updateMutation,
     deleteMutation,
+    cancelRecurrenceMutation,
+    deleteRecurrenceMutation,
     deleteInstallmentMutation,
     appendInstallmentsMutation,
     updateInstallmentMutation,
@@ -543,6 +663,8 @@ export const useAccountOperations = <T>(
     clearCalendarReminderError: createMutation.reset,
     isSubmitting: createMutation.isPending || updateMutation.isPending,
     isDeleting: deleteMutation.isPending,
+    isCancellingRecurrence: cancelRecurrenceMutation.isPending,
+    isDeletingRecurrence: deleteRecurrenceMutation.isPending,
     isDeletingInstallment: deleteInstallmentMutation.isPending,
     isAppendingInstallments: appendInstallmentsMutation.isPending,
     isUpdatingInstallment: updateInstallmentMutation.isPending,

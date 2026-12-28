@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { RecurrenceMaterializationService } from '../../recurrences';
 import { DashboardCalculator, DateRangeCalculator } from '../domain';
 import { DashboardRepository } from '../repositories';
 
@@ -11,7 +12,9 @@ export class GetDashboardSummaryUseCase {
   constructor(
     private readonly repository: DashboardRepository,
     private readonly dashboardCalculator: DashboardCalculator,
-    private readonly dateRangeCalculator: DateRangeCalculator
+    private readonly dateRangeCalculator: DateRangeCalculator,
+    @Optional()
+    private readonly recurrenceMaterializationService?: RecurrenceMaterializationService
   ) {}
 
   async getProjectionYears(organizationId: string): Promise<number[]> {
@@ -32,6 +35,17 @@ export class GetDashboardSummaryUseCase {
     projectionStartDate?: string,
     projectionEndDate?: string
   ) {
+    if (this.recurrenceMaterializationService) {
+      await this.recurrenceMaterializationService.ensureUpToDate(
+        organizationId,
+        {
+          targetEndDate: projectionEndDate
+            ? new Date(projectionEndDate)
+            : undefined,
+        }
+      );
+    }
+
     return this.generateSummary(
       organizationId,
       startDate,

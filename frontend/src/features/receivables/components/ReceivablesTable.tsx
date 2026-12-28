@@ -6,6 +6,7 @@ import type {
 } from '../../../shared/hooks/useAccounts';
 import type { BatchSelectableItem } from '../../../shared/utils/batchSelection';
 import type { GoogleCalendarStatusResponse } from '../../integrations/services/integrationsService';
+import type { AccountRecurrenceSummary } from '../../../shared/utils/recurrenceUtils';
 import type { Receivable, ReceivableInstallment } from '../types';
 
 interface ReceivablesTableProps {
@@ -55,6 +56,14 @@ interface ReceivablesTableProps {
   onToggleBatchSelect?: (item: BatchSelectableItem) => void;
   calendarStatus?: GoogleCalendarStatusResponse;
   onAddCalendarReminder?: (receivable: Receivable) => void;
+  onCancelRecurrence?: (
+    recurrence: AccountRecurrenceSummary,
+    counterpartyName: string
+  ) => void;
+  onDeleteRecurrence?: (
+    recurrence: AccountRecurrenceSummary,
+    counterpartyName: string
+  ) => void;
 }
 
 export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({

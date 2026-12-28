@@ -15,12 +15,14 @@ import {
   ValidateNested,
   Matches,
   ArrayUnique,
+  IsBoolean,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type, Transform } from 'class-transformer';
 import { IsDateArrayAscendingConstraint } from '../validators';
 import { PaymentMethod } from '../../infrastructure/database/prisma-client';
 import { CalendarReminderInputDto } from '../../modules/integrations/google-calendar/dto/google-calendar.dto';
+import { CreateRecurrenceInputDto } from '../../modules/recurrences/dto/recurrence.dto';
 
 function parseCsvArray({ value }: { value: unknown }): unknown {
   if (typeof value === 'string') {
@@ -182,6 +184,16 @@ export class BaseCreateAccountDto {
   @Type(() => CalendarReminderInputDto)
   @IsOptional()
   calendarReminder?: CalendarReminderInputDto;
+
+  @ApiPropertyOptional({
+    type: CreateRecurrenceInputDto,
+    description:
+      'Configuração opcional para criar contas recorrentes de parcela única.',
+  })
+  @ValidateNested()
+  @Type(() => CreateRecurrenceInputDto)
+  @IsOptional()
+  recurrence?: CreateRecurrenceInputDto;
 }
 
 export enum AccountSortBy {
@@ -284,6 +296,16 @@ export class BaseAccountFilterDto {
   @IsOptional()
   @Transform(parseCsvArray)
   installmentTagIds?: string[];
+
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'Indica que a listagem web agrupa visualmente contas da mesma recorrência',
+  })
+  @IsBoolean()
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  groupByRecurrence?: boolean;
 }
 
 export class UpdateInstallmentDto {

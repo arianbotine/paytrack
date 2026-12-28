@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { Box, Alert, Button, Stack, Typography } from '@mui/material';
+import { Box, Alert, Button, LinearProgress, Stack, Typography } from '@mui/material';
 import { AnimatedPage } from '../../../shared/components';
 import { PageHeader } from '../../../shared/components/PageHeader';
 import { AccountSummaryBar } from '../../../shared/components/AccountSummaryBar';
@@ -35,6 +35,7 @@ import { QuickPaymentDialog } from '../../payments/components';
 import type { Payable, PayableFormData, PayableInstallment } from '../types';
 import type { AccountFormSubmitOptions } from '../../../shared/components/AccountFormDialog';
 import { getInstallmentSequenceLength } from '../../../shared/utils/installmentUtils';
+import type { AccountRecurrenceSummary } from '../../../shared/utils/recurrenceUtils';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
 import { useGoogleCalendarIntegration } from '../../integrations/hooks/useGoogleCalendarIntegration';
 import {
@@ -51,6 +52,14 @@ export const PayablesPage: React.FC = () => {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteInstallmentDialogOpen, setDeleteInstallmentDialogOpen] =
     useState(false);
+  const [recurrenceToCancel, setRecurrenceToCancel] = useState<{
+    recurrence: AccountRecurrenceSummary;
+    counterpartyName: string;
+  } | null>(null);
+  const [recurrenceToDelete, setRecurrenceToDelete] = useState<{
+    recurrence: AccountRecurrenceSummary;
+    counterpartyName: string;
+  } | null>(null);
   const [editInstallmentDialogOpen, setEditInstallmentDialogOpen] =
     useState(false);
   const [paymentHistoryDialogOpen, setPaymentHistoryDialogOpen] =
@@ -245,11 +254,15 @@ export const PayablesPage: React.FC = () => {
     calendarReminderError,
     clearCalendarReminderError,
     deleteMutation,
+    cancelRecurrenceMutation,
+    deleteRecurrenceMutation,
     deleteInstallmentMutation,
     appendInstallmentsMutation,
     updateInstallmentMutation,
     isSubmitting,
     isDeleting,
+    isCancellingRecurrence,
+    isDeletingRecurrence,
     isDeletingInstallment,
   } = usePayableOperations({
     onCreateSuccess: handleCreateSuccess,
@@ -258,6 +271,8 @@ export const PayablesPage: React.FC = () => {
     onDeleteInstallmentSuccess: handleCloseDeleteInstallmentDialog,
     onAppendInstallmentsSuccess: handleCloseAppendInstallmentsDialog,
     onUpdateInstallmentSuccess: handleCloseEditInstallmentDialog,
+    onCancelRecurrenceSuccess: () => setRecurrenceToCancel(null),
+    onDeleteRecurrenceSuccess: () => setRecurrenceToDelete(null),
   });
 
   const {
@@ -536,6 +551,13 @@ export const PayablesPage: React.FC = () => {
           onRefresh={() => void refetch()}
         />
 
+        {isFetching && !isLoading && !isFetchingNextPage && (
+          <LinearProgress
+            aria-label="Atualizando contas a pagar"
+            sx={{ mb: 1.5, borderRadius: 1 }}
+          />
+        )}
+
         {error && (
           <Alert
             severity="error"
@@ -590,6 +612,12 @@ export const PayablesPage: React.FC = () => {
           onAddCalendarReminder={
             isCalendarActive ? handleOpenSingleCalendarDialog : undefined
           }
+          onCancelRecurrence={(recurrence, counterpartyName) =>
+            setRecurrenceToCancel({ recurrence, counterpartyName })
+          }
+          onDeleteRecurrence={(recurrence, counterpartyName) =>
+            setRecurrenceToDelete({ recurrence, counterpartyName })
+          }
         />
 
         <PayableFormDialog
@@ -606,6 +634,52 @@ export const PayablesPage: React.FC = () => {
           onClearCalendarReminderError={clearCalendarReminderError}
           onSubmit={handleSubmit}
           onClose={handleCloseDialog}
+        />
+
+        <ConfirmDialog
+          open={Boolean(recurrenceToCancel)}
+          title="Cancelar recorrência permanentemente?"
+          message={
+            recurrenceToCancel
+              ? `Ao cancelar a recorrência de "${recurrenceToCancel.counterpartyName}", ela será encerrada de forma permanente e não poderá ser reativada depois (caso precise novamente, será necessário criar uma nova conta recorrente). ${
+                  (recurrenceToCancel.recurrence.stats?.futurePendingCount ??
+                    0) > 0
+                    ? `${recurrenceToCancel.recurrence.stats?.futurePendingCount} conta(s) futura(s) em aberto serão removidas automaticamente, mantendo contas pagas ou já vencidas no histórico.`
+                    : 'Nenhuma conta futura em aberto será removida; as contas já pagas ou vencidas permanecerão no histórico.'
+                }`
+              : ''
+          }
+          requireAcknowledgeLabel="Entendo que esta recorrência não poderá ser reativada."
+          confirmLabel="Cancelar recorrência"
+          loadingLabel="Cancelando recorrência..."
+          confirmColor="warning"
+          onConfirm={() => {
+            if (recurrenceToCancel) {
+              cancelRecurrenceMutation.mutate(recurrenceToCancel.recurrence.id);
+            }
+          }}
+          onCancel={() => setRecurrenceToCancel(null)}
+          isLoading={isCancellingRecurrence}
+        />
+
+        <ConfirmDialog
+          open={Boolean(recurrenceToDelete)}
+          title="Excluir série recorrente"
+          message={
+            recurrenceToDelete
+              ? `Tem certeza que deseja excluir a série recorrente de "${recurrenceToDelete.counterpartyName}" e todas as suas contas em aberto? Se alguma conta da série já tiver pagamento registrado, a exclusão geral será bloqueada para preservar o histórico.`
+              : ''
+          }
+          confirmLabel="Excluir série"
+          loadingLabel="Excluindo série recorrente..."
+          confirmColor="error"
+          onConfirm={() => {
+            if (recurrenceToDelete) {
+              deleteRecurrenceMutation.mutate(recurrenceToDelete.recurrence.id);
+            }
+          }}
+          onCancel={() => setRecurrenceToDelete(null)}
+          isLoading={isDeletingRecurrence}
         />
 
         <ConfirmDialog

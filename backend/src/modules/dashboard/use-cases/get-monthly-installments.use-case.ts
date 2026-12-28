@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { RecurrenceAccountType } from '../../../infrastructure/database/prisma-client';
+import { RecurrenceMaterializationService } from '../../recurrences';
 import { DateRangeCalculator } from '../domain';
 import { DashboardRepository } from '../repositories';
 
@@ -79,13 +81,27 @@ function mergeUniqueTags(
 export class GetMonthlyInstallmentsUseCase {
   constructor(
     private readonly repository: DashboardRepository,
-    private readonly dateRangeCalculator: DateRangeCalculator
+    private readonly dateRangeCalculator: DateRangeCalculator,
+    @Optional()
+    private readonly recurrenceMaterializationService?: RecurrenceMaterializationService
   ) {}
 
   async execute(
     organizationId: string,
     type: MonthlyInstallmentType
   ): Promise<MonthlyInstallmentsResponse> {
+    if (this.recurrenceMaterializationService) {
+      await this.recurrenceMaterializationService.ensureUpToDate(
+        organizationId,
+        {
+          accountType:
+            type === 'PAYABLE'
+              ? RecurrenceAccountType.PAYABLE
+              : RecurrenceAccountType.RECEIVABLE,
+        }
+      );
+    }
+
     const todayUTC = this.dateRangeCalculator.getTodayUTC();
     const startOfCurrentMonth =
       this.dateRangeCalculator.getStartOfCurrentMonth();

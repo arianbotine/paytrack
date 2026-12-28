@@ -357,6 +357,8 @@ export const usePayableOperations = (callbacks?: {
   onDeleteInstallmentSuccess?: () => void;
   onAppendInstallmentsSuccess?: () => void;
   onUpdateInstallmentSuccess?: () => void;
+  onCancelRecurrenceSuccess?: () => void;
+  onDeleteRecurrenceSuccess?: () => void;
 }) => {
   const operations = useAccountOperations<PayableFormData>(
     payablesConfig,

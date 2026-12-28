@@ -4,6 +4,10 @@ import type {
   CalendarReminderInput,
   CalendarReminderSummary,
 } from '../integrations/services/integrationsService';
+import type {
+  AccountRecurrenceSummary,
+  RecurrenceInput,
+} from '../../shared/utils/recurrenceUtils';
 
 // ============================================================
 // Types & Interfaces
@@ -108,6 +112,8 @@ export interface Payable {
   category?: Category;
   tags: { tag: Tag }[];
   installments: PayableInstallment[];
+  recurrence?: AccountRecurrenceSummary | null;
+  recurrenceOccurrenceIndex?: number | null;
   createdAt: string;
 }
 
@@ -138,6 +144,7 @@ export const payableSchema = z.object({
 
 export type PayableFormData = z.infer<typeof payableSchema> & {
   calendarReminder?: CalendarReminderInput;
+  recurrence?: RecurrenceInput;
 };
 
 // ============================================================

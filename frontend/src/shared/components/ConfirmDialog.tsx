@@ -21,6 +21,7 @@ interface ConfirmDialogProps {
   details?: ReactNode;
   requireAcknowledgeLabel?: string;
   confirmLabel?: string;
+  loadingLabel?: string;
   confirmColor?: ConfirmDialogColor;
   cancelText?: string;
   onConfirm: () => void;
@@ -35,6 +36,7 @@ export function ConfirmDialog({
   details,
   requireAcknowledgeLabel,
   confirmLabel = 'Confirmar',
+  loadingLabel,
   confirmColor = 'error',
   cancelText = 'Cancelar',
   onConfirm,
@@ -99,7 +101,7 @@ export function ConfirmDialog({
           }
           data-testid="confirm-dialog-confirm"
         >
-          {confirmLabel}
+          {isLoading && loadingLabel ? loadingLabel : confirmLabel}
         </Button>
       </DialogActions>
     </Dialog>

@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { AccountStatus } from '../../infrastructure/database/prisma-client';
 import {
   OrganizationsRepository,
   PayableInstallmentsRepository,
   ReceivableInstallmentsRepository,
 } from '../../infrastructure/database';
+import { RecurrenceMaterializationService } from '../recurrences';
 
 const DEFAULT_LIMIT = 50;
 
@@ -40,10 +41,18 @@ export class NotificationsService {
   constructor(
     private readonly organizationsRepository: OrganizationsRepository,
     private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
-    private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository
+    private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository,
+    @Optional()
+    private readonly recurrenceMaterializationService?: RecurrenceMaterializationService
   ) {}
 
   async getDueAlerts(organizationId: string, requestedLimit?: number) {
+    if (this.recurrenceMaterializationService) {
+      await this.recurrenceMaterializationService.ensureUpToDate(
+        organizationId
+      );
+    }
+
     const limit = Math.min(Math.max(requestedLimit || DEFAULT_LIMIT, 1), 200);
 
     const organization =

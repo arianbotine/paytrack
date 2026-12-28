@@ -36,9 +36,26 @@ const PAYABLE_INSTALLMENT_BASE_SELECT = {
   _count: { select: { lineItems: true } },
 } as const;
 
+const PAYABLE_RECURRENCE_SELECT = {
+  id: true,
+  frequency: true,
+  endType: true,
+  endMonth: true,
+  endYear: true,
+  maxOccurrences: true,
+  anchorDay: true,
+  startDueDate: true,
+  status: true,
+  cancelledAt: true,
+  generatedCount: true,
+  lastGeneratedDueDate: true,
+  nextOccurrenceDate: true,
+} as const;
+
 const PAYABLE_LIST_INCLUDE = {
   vendor: { select: { id: true, name: true } },
   category: { select: { id: true, name: true, color: true } },
+  recurrence: { select: PAYABLE_RECURRENCE_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },
@@ -61,6 +78,7 @@ const PAYABLE_LIST_INCLUDE = {
 const PAYABLE_SINGLE_INCLUDE = {
   vendor: { select: { id: true, name: true } },
   category: { select: { id: true, name: true, color: true } },
+  recurrence: { select: PAYABLE_RECURRENCE_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },

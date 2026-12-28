@@ -80,6 +80,33 @@ enum InviteCodePurpose {
   CREATE_ORGANIZATION
 }
 
+enum RecurrenceAccountType {
+  PAYABLE
+  RECEIVABLE
+}
+
+enum RecurrenceFrequency {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  BIMONTHLY
+  QUARTERLY
+  SEMIANNUAL
+  ANNUAL
+}
+
+enum RecurrenceEndType {
+  INDEFINITE
+  END_OF_YEAR
+  UNTIL_MONTH
+  OCCURRENCE_COUNT
+}
+
+enum RecurrenceStatus {
+  ACTIVE
+  CANCELLED
+}
+
 // ==================== MODELS ====================
 
 model Organization {
@@ -113,6 +140,7 @@ model Organization {
   auditLogs             AuditLog[]
   inviteCodes           OrganizationInviteCode[]
   calendarReminderEvents CalendarReminderEvent[]
+  accountRecurrences    AccountRecurrence[]
 
   @@map("organizations")
 }
@@ -244,8 +272,9 @@ model Customer {
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   // Relations
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  receivables  Receivable[]
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  receivables        Receivable[]
+  accountRecurrences AccountRecurrence[]
 
   @@index([organizationId])
   @@map("customers")
@@ -265,8 +294,9 @@ model Vendor {
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   // Relations
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  payables     Payable[]
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payables           Payable[]
+  accountRecurrences AccountRecurrence[]
 
   @@index([organizationId])
   @@map("vendors")
@@ -288,6 +318,7 @@ model Category {
   payables               Payable[]
   receivables            Receivable[]
   payableInstallmentItems PayableInstallmentItem[]
+  accountRecurrences     AccountRecurrence[]
 
   @@unique([organizationId, name, type])
   @@index([organizationId])
@@ -309,6 +340,7 @@ model Tag {
   payableInstallments    PayableInstallmentTag[]
   payableInstallmentItems PayableInstallmentItemTag[]
   receivableInstallments ReceivableInstallmentTag[]
+  accountRecurrences     AccountRecurrenceTag[]
 
   @@unique([organizationId, name])
   @@index([organizationId])
@@ -328,6 +360,10 @@ model Payable {
   // Installment metadata
   totalInstallments Int @default(1) @map("total_installments")
 
+  // Recurrence metadata
+  recurrenceId              String? @map("recurrence_id")
+  recurrenceOccurrenceIndex Int?    @map("recurrence_occurrence_index")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -335,11 +371,14 @@ model Payable {
   organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   vendor       Vendor                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category     Category?             @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  recurrence   AccountRecurrence?    @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
   tags         PayableTag[]
   installments PayableInstallment[]
 
+  @@unique([recurrenceId, recurrenceOccurrenceIndex])
   @@index([organizationId, status])
   @@index([organizationId, createdAt])
+  @@index([organizationId, recurrenceId])
   @@index([vendorId])
   @@index([categoryId])
   @@index([organizationId, categoryId])
@@ -388,6 +427,10 @@ model Receivable {
   // Installment metadata
   totalInstallments Int @default(1) @map("total_installments")
 
+  // Recurrence metadata
+  recurrenceId              String? @map("recurrence_id")
+  recurrenceOccurrenceIndex Int?    @map("recurrence_occurrence_index")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -395,11 +438,14 @@ model Receivable {
   organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   customer     Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
   category     Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  recurrence   AccountRecurrence?      @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
   tags         ReceivableTag[]
   installments ReceivableInstallment[]
 
+  @@unique([recurrenceId, recurrenceOccurrenceIndex])
   @@index([organizationId, status])
   @@index([organizationId, createdAt])
+  @@index([organizationId, recurrenceId])
   @@index([customerId])
   @@index([categoryId])
   @@index([organizationId, categoryId])
@@ -638,4 +684,57 @@ model CalendarReminderEvent {
   @@index([payableInstallmentId])
   @@index([receivableInstallmentId])
   @@map("calendar_reminder_events")
+}
+
+model AccountRecurrence {
+  id                   String                @id @default(uuid())
+  organizationId       String                @map("organization_id")
+  accountType          RecurrenceAccountType @map("account_type")
+  vendorId             String?               @map("vendor_id")
+  customerId           String?               @map("customer_id")
+  categoryId           String?               @map("category_id")
+  amount               Decimal               @db.Decimal(15, 2)
+  notes                String?
+  frequency            RecurrenceFrequency
+  endType              RecurrenceEndType     @map("end_type")
+  endMonth             Int?                  @map("end_month")
+  endYear              Int?                  @map("end_year")
+  maxOccurrences       Int?                  @map("max_occurrences")
+  anchorDay            Int                   @map("anchor_day")
+  startDueDate         DateTime              @map("start_due_date") @db.Date
+  status               RecurrenceStatus      @default(ACTIVE)
+  cancelledAt          DateTime?             @map("cancelled_at")
+  generatedCount       Int                   @default(0) @map("generated_count")
+  lastGeneratedDueDate DateTime?             @map("last_generated_due_date") @db.Date
+  nextOccurrenceDate   DateTime?             @map("next_occurrence_date") @db.Date
+  createdAt            DateTime              @default(now()) @map("created_at")
+  updatedAt            DateTime              @updatedAt @map("updated_at")
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vendor       Vendor?                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  customer     Customer?              @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  category     Category?              @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  tags         AccountRecurrenceTag[]
+  payables     Payable[]
+  receivables  Receivable[]
+
+  @@index([organizationId, accountType, status])
+  @@index([organizationId, status, endType, nextOccurrenceDate])
+  @@index([vendorId])
+  @@index([customerId])
+  @@index([categoryId])
+  @@map("account_recurrences")
+}
+
+model AccountRecurrenceTag {
+  recurrenceId String @map("recurrence_id")
+  tagId        String @map("tag_id")
+
+  recurrence AccountRecurrence @relation(fields: [recurrenceId], references: [id], onDelete: Cascade)
+  tag        Tag               @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([recurrenceId, tagId])
+  @@index([recurrenceId])
+  @@index([tagId])
+  @@map("account_recurrence_tags")
 }
