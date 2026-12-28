@@ -1,8 +1,10 @@
 import {
   BadGatewayException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -13,16 +15,22 @@ import {
   CalendarReminderMethod,
   CalendarSyncStatus,
   GoogleCalendarConnectionStatus,
+  RecurrenceAccountType,
+  RecurrenceStatus,
   UserGoogleCalendarConnection,
 } from '../../../infrastructure/database/prisma-client';
 import {
+  AccountRecurrencesRepository,
   CalendarReminderEventsRepository,
   CalendarReminderEventWithContext,
   GoogleCalendarConnectionsRepository,
   OrganizationsRepository,
   PayablesRepository,
   ReceivablesRepository,
+  RecurrenceCalendarSubscriptionsRepository,
+  RecurrenceOccurrenceForCalendar,
 } from '../../../infrastructure/database/repositories';
+import { TransactionManager } from '../../../infrastructure/database/transaction.manager';
 import {
   GoogleCalendarApiClient,
   GoogleCalendarApiError,
@@ -38,11 +46,18 @@ import {
   GoogleCalendarValidationResponse,
   ScheduleAccountCalendarRemindersDto,
   ScheduleAccountCalendarRemindersResult,
+  SubscribeRecurrenceCalendarResult,
+  SyncRecurrenceCalendarPendingResult,
+  UnsubscribeRecurrenceCalendarResult,
 } from './dto/google-calendar.dto';
-import { isOverdue } from '../../../shared/utils/date.utils';
+import {
+  getTodayWithoutTime,
+  isOverdue,
+} from '../../../shared/utils/date.utils';
 
 const MAX_CONCURRENT_GOOGLE_CALLS = 4;
 const EVENT_DURATION_MINUTES = 30;
+const PROACTIVE_RECURRENCE_COOLDOWN_MS = 60_000;
 
 export const GOOGLE_CALENDAR_REAUTH_REQUIRED_CODE =
   'GOOGLE_CALENDAR_REAUTH_REQUIRED';
@@ -80,6 +95,7 @@ export interface AccountContextForCalendar {
 @Injectable()
 export class CalendarReminderSyncService {
   private readonly logger = new Logger(CalendarReminderSyncService.name);
+  private readonly proactiveCatchUpTimestamps = new Map<string, number>();
 
   constructor(
     private readonly configService: ConfigService,
@@ -89,7 +105,13 @@ export class CalendarReminderSyncService {
     private readonly apiClient: GoogleCalendarApiClient,
     private readonly payablesRepo: PayablesRepository,
     private readonly receivablesRepo: ReceivablesRepository,
-    private readonly organizationsRepo: OrganizationsRepository
+    private readonly organizationsRepo: OrganizationsRepository,
+    @Optional()
+    private readonly recurrencesRepo?: AccountRecurrencesRepository,
+    @Optional()
+    private readonly recurrenceSubscriptionsRepo?: RecurrenceCalendarSubscriptionsRepository,
+    @Optional()
+    private readonly transactionManager?: TransactionManager
   ) {}
 
   async preflightForCreation(userId: string): Promise<void> {
@@ -550,6 +572,685 @@ export class CalendarReminderSyncService {
     }
   }
 
+  async subscribeToRecurrence(params: {
+    userId: string;
+    organizationId: string;
+    recurrenceId: string;
+    reminderInput?: ScheduleAccountCalendarRemindersDto;
+  }): Promise<SubscribeRecurrenceCalendarResult> {
+    if (!this.recurrencesRepo || !this.recurrenceSubscriptionsRepo) {
+      throw new BadGatewayException(
+        'Serviço de assinatura de recorrências indisponível no momento'
+      );
+    }
+
+    const series = await this.recurrencesRepo.findById(
+      params.recurrenceId,
+      params.organizationId
+    );
+    if (!series) {
+      throw new NotFoundException('Série recorrente não encontrada');
+    }
+
+    if (series.status === RecurrenceStatus.CANCELLED) {
+      throw new ConflictException(
+        'Séries recorrentes canceladas não aceitam novas inscrições no Google Calendar.'
+      );
+    }
+
+    const connection = await this.ensureActiveConnectionForRecurrence(
+      params.userId
+    );
+
+    const reminderHour =
+      params.reminderInput?.reminderHour || connection.defaultReminderHour;
+    const offsetsMinutes = Array.from(
+      new Set(
+        params.reminderInput?.offsetsMinutes &&
+          params.reminderInput.offsetsMinutes.length > 0
+          ? params.reminderInput.offsetsMinutes
+          : connection.defaultOffsetsMinutes
+      )
+    ).sort((a, b) => a - b);
+    const method = params.reminderInput?.method || connection.defaultMethod;
+
+    const subscription = await this.recurrenceSubscriptionsRepo.upsert({
+      organizationId: params.organizationId,
+      recurrenceId: series.id,
+      userId: params.userId,
+      reminderHour,
+      offsetsMinutes,
+      method,
+    });
+
+    const syncSummary = await this.syncRecurrenceOccurrencesForUser({
+      connection,
+      organizationId: params.organizationId,
+      recurrenceId: series.id,
+      accountType: series.accountType,
+      reminderHour,
+      offsetsMinutes,
+      method,
+      includeFailed: true,
+    });
+
+    return {
+      subscription: {
+        id: subscription.id,
+        recurrenceId: subscription.recurrenceId,
+        reminderHour: subscription.reminderHour,
+        offsetsMinutes: subscription.offsetsMinutes,
+        method: subscription.method,
+        createdAt: subscription.createdAt.toISOString(),
+        updatedAt: subscription.updatedAt.toISOString(),
+      },
+      totalEligible: syncSummary.totalEligible,
+      synced: syncSummary.synced,
+      failed: syncSummary.failed,
+      skipped: syncSummary.skipped,
+      reauthRequired: syncSummary.reauthRequired,
+    };
+  }
+
+  async unsubscribeFromRecurrence(params: {
+    userId: string;
+    organizationId: string;
+    recurrenceId: string;
+  }): Promise<UnsubscribeRecurrenceCalendarResult> {
+    if (!this.recurrencesRepo || !this.recurrenceSubscriptionsRepo) {
+      throw new BadGatewayException(
+        'Serviço de assinatura de recorrências indisponível no momento'
+      );
+    }
+
+    const series = await this.recurrencesRepo.findById(
+      params.recurrenceId,
+      params.organizationId
+    );
+    if (!series) {
+      throw new NotFoundException('Série recorrente não encontrada');
+    }
+
+    const todayDate = getTodayWithoutTime();
+    const futureOpenEvents =
+      await this.reminderEventsRepo.findFutureOpenEventsForUserByRecurrenceId(
+        params.organizationId,
+        params.userId,
+        series.id,
+        series.accountType,
+        todayDate
+      );
+
+    const eventIdsToDelete = futureOpenEvents.map(event => event.id);
+    const capturedRemoteEvents = futureOpenEvents
+      .filter(event => Boolean(event.googleEventId))
+      .map(event => ({
+        userId: event.userId,
+        googleEventId: event.googleEventId!,
+      }));
+
+    if (this.transactionManager) {
+      await this.transactionManager.run(async tx => {
+        await this.recurrenceSubscriptionsRepo!.deleteByRecurrenceAndUser(
+          params.organizationId,
+          series.id,
+          params.userId,
+          tx
+        );
+        if (eventIdsToDelete.length > 0) {
+          await this.reminderEventsRepo.deleteByIds(eventIdsToDelete, tx);
+        }
+      });
+    } else {
+      await this.recurrenceSubscriptionsRepo.deleteByRecurrenceAndUser(
+        params.organizationId,
+        series.id,
+        params.userId
+      );
+      if (eventIdsToDelete.length > 0) {
+        await this.reminderEventsRepo.deleteByIds(eventIdsToDelete);
+      }
+    }
+
+    if (capturedRemoteEvents.length > 0) {
+      await this.deleteCapturedEvents(capturedRemoteEvents);
+    }
+
+    return {
+      unsubscribed: true,
+      removedFutureReminders: futureOpenEvents.length,
+    };
+  }
+
+  async syncRecurrencePendingReminders(params: {
+    userId: string;
+    organizationId: string;
+    recurrenceId: string;
+  }): Promise<SyncRecurrenceCalendarPendingResult> {
+    if (!this.recurrencesRepo || !this.recurrenceSubscriptionsRepo) {
+      throw new BadGatewayException(
+        'Serviço de assinatura de recorrências indisponível no momento'
+      );
+    }
+
+    const series = await this.recurrencesRepo.findById(
+      params.recurrenceId,
+      params.organizationId
+    );
+    if (!series) {
+      throw new NotFoundException('Série recorrente não encontrada');
+    }
+
+    if (series.status === RecurrenceStatus.CANCELLED) {
+      throw new ConflictException(
+        'Séries recorrentes canceladas não possuem lembretes futuros para sincronizar.'
+      );
+    }
+
+    const subscription =
+      await this.recurrenceSubscriptionsRepo.findByRecurrenceAndUser(
+        params.organizationId,
+        series.id,
+        params.userId
+      );
+    if (!subscription) {
+      throw new NotFoundException(
+        'Você não está inscrito nos lembretes desta série recorrente.'
+      );
+    }
+
+    const connection = await this.ensureActiveConnectionForRecurrence(
+      params.userId
+    );
+
+    const syncSummary = await this.syncRecurrenceOccurrencesForUser({
+      connection,
+      organizationId: params.organizationId,
+      recurrenceId: series.id,
+      accountType: series.accountType,
+      reminderHour: subscription.reminderHour,
+      offsetsMinutes: subscription.offsetsMinutes,
+      method: subscription.method,
+      includeFailed: true,
+    });
+
+    return {
+      totalProcessed: syncSummary.processed,
+      synced: syncSummary.synced,
+      failed: syncSummary.failed,
+      reauthRequired: syncSummary.reauthRequired,
+    };
+  }
+
+  /**
+   * Propaga de forma resiliente novas ocorrências materializadas pelo Lazy Catch-up
+   * para todos os assinantes ativos da série recorrente.
+   */
+  async propagateNewRecurrenceOccurrences(
+    organizationId: string,
+    recurrenceId: string
+  ): Promise<void> {
+    if (!this.recurrencesRepo || !this.recurrenceSubscriptionsRepo) return;
+
+    const series = await this.recurrencesRepo.findById(
+      recurrenceId,
+      organizationId
+    );
+    if (!series || series.status !== RecurrenceStatus.ACTIVE) return;
+
+    const subscriptions =
+      await this.recurrenceSubscriptionsRepo.findByRecurrenceId(
+        organizationId,
+        recurrenceId
+      );
+    if (subscriptions.length === 0) return;
+
+    for (const subscription of subscriptions) {
+      try {
+        const connection = await this.connectionsRepo.findByUserId(
+          subscription.userId
+        );
+        if (!connection) continue;
+
+        await this.syncRecurrenceOccurrencesForUser({
+          connection,
+          organizationId,
+          recurrenceId: series.id,
+          accountType: series.accountType,
+          reminderHour: subscription.reminderHour,
+          offsetsMinutes: subscription.offsetsMinutes,
+          method: subscription.method,
+          includeFailed: false,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Falha ao propagar ocorrências da recorrência ${recurrenceId} para usuário ${subscription.userId}: ${(error as Error).message}`
+        );
+      }
+    }
+  }
+
+  /**
+   * Dispara recuperação proativa em segundo plano para ocorrências futuras sem vínculo
+   * ou em status PENDING de séries assinadas pelo usuário, com deduplicação/cooldown
+   * em memória e sem reprocessar itens FAILED em loop contínuo.
+   */
+  triggerProactiveRecurrenceCatchUp(
+    organizationId: string,
+    userId: string,
+    recurrenceIds: string[]
+  ): void {
+    if (
+      !this.recurrencesRepo ||
+      !this.recurrenceSubscriptionsRepo ||
+      recurrenceIds.length === 0
+    ) {
+      return;
+    }
+
+    const now = Date.now();
+    const eligibleIds: string[] = [];
+    for (const recurrenceId of new Set(recurrenceIds)) {
+      const key = `${userId}:${recurrenceId}`;
+      const lastRun = this.proactiveCatchUpTimestamps.get(key);
+      if (lastRun && now - lastRun < PROACTIVE_RECURRENCE_COOLDOWN_MS) {
+        continue;
+      }
+      this.proactiveCatchUpTimestamps.set(key, now);
+      eligibleIds.push(recurrenceId);
+    }
+
+    if (eligibleIds.length === 0) return;
+
+    void this.runProactiveRecurrenceCatchUp(
+      organizationId,
+      userId,
+      eligibleIds
+    ).catch(error => {
+      this.logger.warn(
+        `Falha na sincronização proativa de recorrências para usuário ${userId}: ${(error as Error).message}`
+      );
+    });
+  }
+
+  private async runProactiveRecurrenceCatchUp(
+    organizationId: string,
+    userId: string,
+    recurrenceIds: string[]
+  ): Promise<void> {
+    if (!this.recurrencesRepo || !this.recurrenceSubscriptionsRepo) return;
+
+    const connection = await this.connectionsRepo.findByUserId(userId);
+    if (
+      !connection ||
+      connection.status !== GoogleCalendarConnectionStatus.ACTIVE
+    ) {
+      return;
+    }
+
+    const subscriptions =
+      await this.recurrenceSubscriptionsRepo.findByUserAndRecurrenceIds(
+        organizationId,
+        userId,
+        recurrenceIds
+      );
+    if (subscriptions.length === 0) return;
+
+    for (const subscription of subscriptions) {
+      const series = await this.recurrencesRepo.findById(
+        subscription.recurrenceId,
+        organizationId
+      );
+      if (!series || series.status !== RecurrenceStatus.ACTIVE) continue;
+
+      await this.syncRecurrenceOccurrencesForUser({
+        connection,
+        organizationId,
+        recurrenceId: series.id,
+        accountType: series.accountType,
+        reminderHour: subscription.reminderHour,
+        offsetsMinutes: subscription.offsetsMinutes,
+        method: subscription.method,
+        includeFailed: false,
+      });
+    }
+  }
+
+  /**
+   * Garante criação não-bloqueante de lembrete para assinantes de uma série ativa
+   * quando uma ocorrência futura é editada ou reaberta via estorno sem vínculo prévio.
+   */
+  async ensureSubscribedRecurrenceAccountSynced(
+    organizationId: string,
+    accountType: CalendarAccountType,
+    accountId: string
+  ): Promise<void> {
+    if (!this.recurrencesRepo || !this.recurrenceSubscriptionsRepo) return;
+
+    let recurrenceId: string | null = null;
+    if (accountType === CalendarAccountType.PAYABLE) {
+      const payable = await this.payablesRepo.findById(
+        accountId,
+        organizationId
+      );
+      recurrenceId = payable?.recurrenceId ?? null;
+    } else {
+      const receivable = await this.receivablesRepo.findById(
+        accountId,
+        organizationId
+      );
+      recurrenceId = receivable?.recurrenceId ?? null;
+    }
+
+    if (!recurrenceId) return;
+    await this.propagateNewRecurrenceOccurrences(organizationId, recurrenceId);
+  }
+
+  private async ensureActiveConnectionForRecurrence(
+    userId: string
+  ): Promise<UserGoogleCalendarConnection> {
+    const connection = await this.connectionsRepo.findByUserId(userId);
+    if (
+      !connection ||
+      connection.status === GoogleCalendarConnectionStatus.REAUTH_REQUIRED
+    ) {
+      throw new UnprocessableEntityException({
+        code: GOOGLE_CALENDAR_REAUTH_REQUIRED_CODE,
+        message:
+          'Sua conexão com o Google Calendar não está ativa ou precisa ser reconectada em Integrações.',
+      });
+    }
+
+    try {
+      await this.oauthService.ensureValidAccessToken(connection);
+      return connection;
+    } catch (error) {
+      if (error instanceof GoogleCalendarApiError && error.isInvalidGrant) {
+        throw new UnprocessableEntityException({
+          code: GOOGLE_CALENDAR_REAUTH_REQUIRED_CODE,
+          message:
+            'A autorização do Google Calendar expirou ou foi revogada. Reconecte em Integrações para continuar.',
+        });
+      }
+      throw new BadGatewayException({
+        code: GOOGLE_CALENDAR_REMINDER_FAILED_CODE,
+        message:
+          'Não foi possível validar o acesso ao Google Calendar no momento. Tente novamente em instantes.',
+      });
+    }
+  }
+
+  private async syncRecurrenceOccurrencesForUser(params: {
+    connection: UserGoogleCalendarConnection;
+    organizationId: string;
+    recurrenceId: string;
+    accountType: RecurrenceAccountType;
+    reminderHour: string;
+    offsetsMinutes: number[];
+    method: CalendarReminderMethod;
+    includeFailed: boolean;
+  }): Promise<{
+    totalEligible: number;
+    processed: number;
+    synced: number;
+    failed: number;
+    skipped: number;
+    reauthRequired: boolean;
+  }> {
+    if (!this.recurrencesRepo) {
+      return {
+        totalEligible: 0,
+        processed: 0,
+        synced: 0,
+        failed: 0,
+        skipped: 0,
+        reauthRequired: false,
+      };
+    }
+
+    const org = await this.organizationsRepo.findById(params.organizationId);
+    if (!org) {
+      return {
+        totalEligible: 0,
+        processed: 0,
+        synced: 0,
+        failed: 0,
+        skipped: 0,
+        reauthRequired: false,
+      };
+    }
+
+    const todayDate = getTodayWithoutTime();
+    const occurrences =
+      await this.recurrencesRepo.findFutureOpenOccurrencesForCalendar(
+        params.organizationId,
+        params.recurrenceId,
+        params.accountType,
+        todayDate
+      );
+
+    if (occurrences.length === 0) {
+      return {
+        totalEligible: 0,
+        processed: 0,
+        synced: 0,
+        failed: 0,
+        skipped: 0,
+        reauthRequired: false,
+      };
+    }
+
+    const existingEvents =
+      await this.reminderEventsRepo.findByUserAndRecurrenceId(
+        params.organizationId,
+        params.connection.userId,
+        params.recurrenceId,
+        params.accountType
+      );
+
+    const existingByInstallmentId = new Map<string, CalendarReminderEvent>();
+    for (const event of existingEvents) {
+      const installmentId =
+        params.accountType === RecurrenceAccountType.PAYABLE
+          ? event.payableInstallmentId
+          : event.receivableInstallmentId;
+      if (installmentId) {
+        existingByInstallmentId.set(installmentId, event);
+      }
+    }
+
+    const calendarAccountType =
+      params.accountType === RecurrenceAccountType.PAYABLE
+        ? CalendarAccountType.PAYABLE
+        : CalendarAccountType.RECEIVABLE;
+
+    const toSync: Array<{
+      record: CalendarReminderEvent;
+      occurrence: RecurrenceOccurrenceForCalendar;
+    }> = [];
+    let skipped = 0;
+
+    for (const occurrence of occurrences) {
+      const existing = existingByInstallmentId.get(occurrence.installmentId);
+      if (existing) {
+        if (
+          existing.syncStatus === CalendarSyncStatus.SYNCED &&
+          Boolean(existing.googleEventId)
+        ) {
+          skipped += 1;
+          continue;
+        }
+        if (
+          !params.includeFailed &&
+          (existing.syncStatus === CalendarSyncStatus.FAILED ||
+            existing.syncStatus === CalendarSyncStatus.REAUTH_REQUIRED)
+        ) {
+          skipped += 1;
+          continue;
+        }
+        toSync.push({ record: existing, occurrence });
+        continue;
+      }
+
+      const created = await this.reminderEventsRepo.create({
+        organizationId: params.organizationId,
+        userId: params.connection.userId,
+        accountType: calendarAccountType,
+        payableInstallmentId:
+          calendarAccountType === CalendarAccountType.PAYABLE
+            ? occurrence.installmentId
+            : null,
+        receivableInstallmentId:
+          calendarAccountType === CalendarAccountType.RECEIVABLE
+            ? occurrence.installmentId
+            : null,
+        reminderHour: params.reminderHour,
+        offsetsMinutes: params.offsetsMinutes,
+        method: params.method,
+        syncStatus:
+          params.connection.status ===
+          GoogleCalendarConnectionStatus.REAUTH_REQUIRED
+            ? CalendarSyncStatus.REAUTH_REQUIRED
+            : CalendarSyncStatus.PENDING,
+      });
+      toSync.push({ record: created, occurrence });
+    }
+
+    if (
+      params.connection.status ===
+      GoogleCalendarConnectionStatus.REAUTH_REQUIRED
+    ) {
+      return {
+        totalEligible: occurrences.length,
+        processed: toSync.length,
+        synced: 0,
+        failed: toSync.length,
+        skipped,
+        reauthRequired: toSync.length > 0,
+      };
+    }
+
+    let synced = 0;
+    let failed = 0;
+    let reauthRequired = false;
+
+    await this.runWithConcurrency(
+      toSync,
+      MAX_CONCURRENT_GOOGLE_CALLS,
+      async ({ record, occurrence }) => {
+        const accountContext: AccountContextForCalendar = {
+          organizationId: params.organizationId,
+          organizationName: org.name,
+          accountId: occurrence.accountId,
+          accountType: calendarAccountType,
+          counterpartyName: occurrence.counterpartyName,
+          categoryName: occurrence.categoryName,
+          accountNotes: occurrence.notes,
+        };
+        const installmentSnapshot: InstallmentSnapshotForCalendar = {
+          id: occurrence.installmentId,
+          installmentNumber: occurrence.installmentNumber,
+          totalInstallments: occurrence.totalInstallments,
+          amount: occurrence.amount,
+          settledAmount: occurrence.settledAmount,
+          dueDate: occurrence.dueDate,
+          status: occurrence.status,
+          notes: occurrence.notes,
+        };
+
+        const outcome = await this.syncSingleRecord(
+          params.connection,
+          record,
+          accountContext,
+          installmentSnapshot
+        );
+        if (outcome === 'SYNCED') {
+          synced += 1;
+        } else {
+          failed += 1;
+          if (outcome === 'REAUTH_REQUIRED') {
+            reauthRequired = true;
+          }
+        }
+      }
+    );
+
+    return {
+      totalEligible: occurrences.length,
+      processed: toSync.length,
+      synced,
+      failed,
+      skipped,
+      reauthRequired,
+    };
+  }
+
+  private async ensureMissingEventsForUserSubscriptions(
+    userId: string
+  ): Promise<void> {
+    if (!this.recurrencesRepo || !this.recurrenceSubscriptionsRepo) return;
+
+    const subscriptions =
+      await this.recurrenceSubscriptionsRepo.findActiveByUserId(userId);
+    if (subscriptions.length === 0) return;
+
+    const todayDate = getTodayWithoutTime();
+
+    for (const subscription of subscriptions) {
+      const accountType = subscription.recurrence.accountType;
+      const calendarAccountType =
+        accountType === RecurrenceAccountType.PAYABLE
+          ? CalendarAccountType.PAYABLE
+          : CalendarAccountType.RECEIVABLE;
+
+      const [occurrences, existingEvents] = await Promise.all([
+        this.recurrencesRepo.findFutureOpenOccurrencesForCalendar(
+          subscription.organizationId,
+          subscription.recurrenceId,
+          accountType,
+          todayDate
+        ),
+        this.reminderEventsRepo.findByUserAndRecurrenceId(
+          subscription.organizationId,
+          userId,
+          subscription.recurrenceId,
+          accountType
+        ),
+      ]);
+
+      const existingInstallmentIds = new Set(
+        existingEvents
+          .map(event =>
+            accountType === RecurrenceAccountType.PAYABLE
+              ? event.payableInstallmentId
+              : event.receivableInstallmentId
+          )
+          .filter((id): id is string => Boolean(id))
+      );
+
+      for (const occurrence of occurrences) {
+        if (existingInstallmentIds.has(occurrence.installmentId)) continue;
+        await this.reminderEventsRepo.create({
+          organizationId: subscription.organizationId,
+          userId,
+          accountType: calendarAccountType,
+          payableInstallmentId:
+            calendarAccountType === CalendarAccountType.PAYABLE
+              ? occurrence.installmentId
+              : null,
+          receivableInstallmentId:
+            calendarAccountType === CalendarAccountType.RECEIVABLE
+              ? occurrence.installmentId
+              : null,
+          reminderHour: subscription.reminderHour,
+          offsetsMinutes: subscription.offsetsMinutes,
+          method: subscription.method,
+          syncStatus: CalendarSyncStatus.PENDING,
+        });
+      }
+    }
+  }
+
   private async loadAccountWithInstallments(
     organizationId: string,
     accountType: CalendarAccountType,
@@ -628,6 +1329,21 @@ export class CalendarReminderSyncService {
       payableInstallmentIds
     );
     await this.syncContextRecords(records);
+
+    if (this.recurrencesRepo && this.recurrenceSubscriptionsRepo) {
+      const recurrenceIds =
+        await this.recurrencesRepo.findRecurrenceIdsByInstallmentIds(
+          organizationId,
+          RecurrenceAccountType.PAYABLE,
+          payableInstallmentIds
+        );
+      for (const recurrenceId of recurrenceIds) {
+        await this.propagateNewRecurrenceOccurrences(
+          organizationId,
+          recurrenceId
+        );
+      }
+    }
   }
 
   async syncReceivableInstallments(
@@ -641,6 +1357,21 @@ export class CalendarReminderSyncService {
         receivableInstallmentIds
       );
     await this.syncContextRecords(records);
+
+    if (this.recurrencesRepo && this.recurrenceSubscriptionsRepo) {
+      const recurrenceIds =
+        await this.recurrencesRepo.findRecurrenceIdsByInstallmentIds(
+          organizationId,
+          RecurrenceAccountType.RECEIVABLE,
+          receivableInstallmentIds
+        );
+      for (const recurrenceId of recurrenceIds) {
+        await this.propagateNewRecurrenceOccurrences(
+          organizationId,
+          recurrenceId
+        );
+      }
+    }
   }
 
   async syncPayable(organizationId: string, payableId: string): Promise<void> {
@@ -649,6 +1380,11 @@ export class CalendarReminderSyncService {
       payableId
     );
     await this.syncContextRecords(records);
+    await this.ensureSubscribedRecurrenceAccountSynced(
+      organizationId,
+      CalendarAccountType.PAYABLE,
+      payableId
+    );
   }
 
   async syncReceivable(
@@ -660,6 +1396,11 @@ export class CalendarReminderSyncService {
       receivableId
     );
     await this.syncContextRecords(records);
+    await this.ensureSubscribedRecurrenceAccountSynced(
+      organizationId,
+      CalendarAccountType.RECEIVABLE,
+      receivableId
+    );
   }
 
   async captureEventsBeforePayableDelete(
@@ -825,6 +1566,8 @@ export class CalendarReminderSyncService {
     cleanedOrphanCount: number;
     failedReconcileCount: number;
   }> {
+    await this.ensureMissingEventsForUserSubscriptions(connection.userId);
+
     const records = await this.reminderEventsRepo.findAllWithContextByUserId(
       connection.userId
     );

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import {
   BadGatewayException,
+  ConflictException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -11,6 +12,8 @@ import {
   CalendarReminderMethod,
   CalendarSyncStatus,
   GoogleCalendarConnectionStatus,
+  RecurrenceAccountType,
+  RecurrenceStatus,
 } from '../../../infrastructure/database/prisma-client';
 import { CalendarReminderSyncService } from './calendar-reminder-sync.service';
 import {
@@ -19,11 +22,13 @@ import {
 } from './google-calendar-api.client';
 import { GoogleCalendarOAuthService } from './google-calendar-oauth.service';
 import {
+  AccountRecurrencesRepository,
   CalendarReminderEventsRepository,
   GoogleCalendarConnectionsRepository,
   OrganizationsRepository,
   PayablesRepository,
   ReceivablesRepository,
+  RecurrenceCalendarSubscriptionsRepository,
 } from '../../../infrastructure/database/repositories';
 
 describe('CalendarReminderSyncService', () => {
@@ -910,6 +915,261 @@ describe('CalendarReminderSyncService', () => {
       );
       expect(result.validation.calendarRecreated).toBe(true);
       expect(result.validation.recreatedEventsCount).toBe(1);
+    });
+  });
+
+  describe('assinatura e sincronização de séries recorrentes', () => {
+    let recurrencesRepo: Record<string, ReturnType<typeof vi.fn>>;
+    let recurrenceSubscriptionsRepo: Record<string, ReturnType<typeof vi.fn>>;
+    let recurrenceService: CalendarReminderSyncService;
+
+    beforeEach(() => {
+      recurrencesRepo = {
+        findById: vi.fn().mockResolvedValue({
+          id: 'rec-1',
+          organizationId: 'org-1',
+          accountType: RecurrenceAccountType.PAYABLE,
+          status: RecurrenceStatus.ACTIVE,
+        }),
+        findFutureOpenOccurrencesForCalendar: vi.fn().mockResolvedValue([
+          {
+            accountId: 'pay-1',
+            installmentId: 'inst-1',
+            installmentNumber: 1,
+            totalInstallments: 1,
+            occurrenceIndex: 1,
+            amount: 250,
+            settledAmount: 0,
+            dueDate: new Date(Date.now() + 86_400_000 * 5),
+            status: AccountStatus.PENDING,
+            notes: 'Aluguel',
+            counterpartyName: 'Imobiliária Central',
+            categoryName: 'Moradia',
+          },
+          {
+            accountId: 'pay-2',
+            installmentId: 'inst-2',
+            installmentNumber: 1,
+            totalInstallments: 1,
+            occurrenceIndex: 2,
+            amount: 250,
+            settledAmount: 0,
+            dueDate: new Date(Date.now() + 86_400_000 * 35),
+            status: AccountStatus.PENDING,
+            notes: 'Aluguel',
+            counterpartyName: 'Imobiliária Central',
+            categoryName: 'Moradia',
+          },
+        ]),
+      };
+
+      recurrenceSubscriptionsRepo = {
+        upsert: vi.fn().mockImplementation(async data => ({
+          id: 'sub-1',
+          ...data,
+          createdAt: new Date('2026-12-28T00:00:00.000Z'),
+          updatedAt: new Date('2026-12-28T00:00:00.000Z'),
+        })),
+        findByRecurrenceAndUser: vi.fn().mockResolvedValue({
+          id: 'sub-1',
+          organizationId: 'org-1',
+          recurrenceId: 'rec-1',
+          userId: 'user-1',
+          reminderHour: '09:00',
+          offsetsMinutes: [1440],
+          method: CalendarReminderMethod.POPUP,
+        }),
+        findByRecurrenceId: vi.fn().mockResolvedValue([]),
+        findByUserAndRecurrenceIds: vi.fn().mockResolvedValue([]),
+        findActiveByUserId: vi.fn().mockResolvedValue([]),
+        deleteByRecurrenceAndUser: vi.fn().mockResolvedValue(1),
+      };
+
+      reminderEventsRepo.findByUserAndRecurrenceId = vi
+        .fn()
+        .mockResolvedValue([]);
+      reminderEventsRepo.findFutureOpenEventsForUserByRecurrenceId = vi
+        .fn()
+        .mockResolvedValue([]);
+
+      recurrenceService = new CalendarReminderSyncService(
+        { get: () => 'http://localhost:5173' } as unknown as ConfigService,
+        connectionsRepo as unknown as GoogleCalendarConnectionsRepository,
+        reminderEventsRepo as unknown as CalendarReminderEventsRepository,
+        oauthService as unknown as GoogleCalendarOAuthService,
+        apiClient as unknown as GoogleCalendarApiClient,
+        payablesRepo as unknown as PayablesRepository,
+        receivablesRepo as unknown as ReceivablesRepository,
+        organizationsRepo as unknown as OrganizationsRepository,
+        recurrencesRepo as unknown as AccountRecurrencesRepository,
+        recurrenceSubscriptionsRepo as unknown as RecurrenceCalendarSubscriptionsRepository
+      );
+    });
+
+    it('inscreve em série ACTIVE, agenda futuras em aberto e ignora já sincronizadas', async () => {
+      reminderEventsRepo.findByUserAndRecurrenceId.mockResolvedValue([
+        {
+          id: 'rem-existing',
+          payableInstallmentId: 'inst-1',
+          receivableInstallmentId: null,
+          googleEventId: 'google-existing',
+          syncStatus: CalendarSyncStatus.SYNCED,
+        },
+      ]);
+
+      const result = await recurrenceService.subscribeToRecurrence({
+        userId: 'user-1',
+        organizationId: 'org-1',
+        recurrenceId: 'rec-1',
+        reminderInput: {
+          reminderHour: '10:00',
+          offsetsMinutes: [1440, 60],
+          method: CalendarReminderMethod.BOTH,
+        },
+      });
+
+      expect(recurrenceSubscriptionsRepo.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: 'org-1',
+          recurrenceId: 'rec-1',
+          userId: 'user-1',
+          reminderHour: '10:00',
+          offsetsMinutes: [60, 1440],
+          method: CalendarReminderMethod.BOTH,
+        })
+      );
+      expect(result.totalEligible).toBe(2);
+      expect(result.skipped).toBe(1);
+      expect(result.synced).toBe(1);
+      expect(result.failed).toBe(0);
+      expect(apiClient.insertEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejeita inscrição em série CANCELLED', async () => {
+      recurrencesRepo.findById.mockResolvedValue({
+        id: 'rec-1',
+        organizationId: 'org-1',
+        accountType: RecurrenceAccountType.PAYABLE,
+        status: RecurrenceStatus.CANCELLED,
+      });
+
+      await expect(
+        recurrenceService.subscribeToRecurrence({
+          userId: 'user-1',
+          organizationId: 'org-1',
+          recurrenceId: 'rec-1',
+        })
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('rejeita inscrição em série fora da organização ativa (404)', async () => {
+      recurrencesRepo.findById.mockResolvedValue(null);
+
+      await expect(
+        recurrenceService.subscribeToRecurrence({
+          userId: 'user-1',
+          organizationId: 'org-outra',
+          recurrenceId: 'rec-1',
+        })
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('cancelar inscrição remove assinatura e exclui apenas eventos futuros em aberto', async () => {
+      reminderEventsRepo.findFutureOpenEventsForUserByRecurrenceId.mockResolvedValue(
+        [
+          {
+            id: 'rem-future-1',
+            userId: 'user-1',
+            googleEventId: 'g-future-1',
+          },
+          {
+            id: 'rem-future-2',
+            userId: 'user-1',
+            googleEventId: 'g-future-2',
+          },
+        ]
+      );
+
+      const result = await recurrenceService.unsubscribeFromRecurrence({
+        userId: 'user-1',
+        organizationId: 'org-1',
+        recurrenceId: 'rec-1',
+      });
+
+      expect(result).toEqual({
+        unsubscribed: true,
+        removedFutureReminders: 2,
+      });
+      expect(
+        recurrenceSubscriptionsRepo.deleteByRecurrenceAndUser
+      ).toHaveBeenCalledWith('org-1', 'rec-1', 'user-1');
+      expect(reminderEventsRepo.deleteByIds).toHaveBeenCalledWith([
+        'rem-future-1',
+        'rem-future-2',
+      ]);
+      expect(apiClient.deleteEvent).toHaveBeenCalledTimes(2);
+    });
+
+    it('syncRecurrencePendingReminders reprocessa apenas falhas e ausentes', async () => {
+      reminderEventsRepo.findByUserAndRecurrenceId.mockResolvedValue([
+        {
+          id: 'rem-synced',
+          userId: 'user-1',
+          payableInstallmentId: 'inst-1',
+          googleEventId: 'g-ok',
+          syncStatus: CalendarSyncStatus.SYNCED,
+          reminderHour: '09:00',
+          offsetsMinutes: [1440],
+          method: CalendarReminderMethod.POPUP,
+        },
+        {
+          id: 'rem-failed',
+          userId: 'user-1',
+          payableInstallmentId: 'inst-2',
+          googleEventId: null,
+          syncStatus: CalendarSyncStatus.FAILED,
+          reminderHour: '09:00',
+          offsetsMinutes: [1440],
+          method: CalendarReminderMethod.POPUP,
+        },
+      ]);
+
+      const result = await recurrenceService.syncRecurrencePendingReminders({
+        userId: 'user-1',
+        organizationId: 'org-1',
+        recurrenceId: 'rec-1',
+      });
+
+      expect(result.totalProcessed).toBe(1);
+      expect(result.synced).toBe(1);
+      expect(result.failed).toBe(0);
+    });
+
+    it('reconcileUserReminders cria vínculos faltantes de assinaturas ativas de recorrência', async () => {
+      recurrenceSubscriptionsRepo.findActiveByUserId.mockResolvedValue([
+        {
+          id: 'sub-1',
+          organizationId: 'org-1',
+          recurrenceId: 'rec-1',
+          userId: 'user-1',
+          reminderHour: '09:00',
+          offsetsMinutes: [1440],
+          method: CalendarReminderMethod.POPUP,
+          recurrence: {
+            id: 'rec-1',
+            organizationId: 'org-1',
+            accountType: RecurrenceAccountType.PAYABLE,
+            status: RecurrenceStatus.ACTIVE,
+          },
+        },
+      ]);
+
+      await recurrenceService.reconcileUserReminders(
+        baseConnection,
+        'access-token'
+      );
+
+      expect(reminderEventsRepo.create).toHaveBeenCalledTimes(2);
     });
   });
 });

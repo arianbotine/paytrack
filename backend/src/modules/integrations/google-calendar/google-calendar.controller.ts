@@ -160,6 +160,65 @@ export class GoogleCalendarController {
     });
   }
 
+  @Post('recurrences/:recurrenceId/subscription')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Inscreve o usuário autenticado na série recorrente para gerar lembretes no Google Calendar',
+  })
+  async subscribeRecurrence(
+    @Param('recurrenceId') recurrenceId: string,
+    @Body() dto: ScheduleAccountCalendarRemindersDto,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('organizationId') organizationId: string
+  ) {
+    return this.syncService.subscribeToRecurrence({
+      userId,
+      organizationId,
+      recurrenceId,
+      reminderInput: dto,
+    });
+  }
+
+  @Delete('recurrences/:recurrenceId/subscription')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Cancela a inscrição do usuário na série recorrente e remove eventos futuros em aberto no Google Calendar',
+  })
+  async unsubscribeRecurrence(
+    @Param('recurrenceId') recurrenceId: string,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('organizationId') organizationId: string
+  ) {
+    return this.syncService.unsubscribeFromRecurrence({
+      userId,
+      organizationId,
+      recurrenceId,
+    });
+  }
+
+  @Post('recurrences/:recurrenceId/sync')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Sincroniza manualmente ocorrências futuras pendentes ou com falha de uma série recorrente assinada',
+  })
+  async syncRecurrencePending(
+    @Param('recurrenceId') recurrenceId: string,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('organizationId') organizationId: string
+  ) {
+    return this.syncService.syncRecurrencePendingReminders({
+      userId,
+      organizationId,
+      recurrenceId,
+    });
+  }
+
   @Post('reminders/:id/retry')
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)

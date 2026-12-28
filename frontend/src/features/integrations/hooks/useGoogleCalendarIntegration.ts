@@ -187,3 +187,109 @@ export function useScheduleAccountCalendarRemindersBatch() {
     },
   });
 }
+
+export function useSubscribeRecurrenceCalendar() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (params: {
+      recurrenceId: string;
+      payload: ScheduleAccountCalendarRemindersPayload;
+    }) =>
+      integrationsService.subscribeRecurrenceCalendar(
+        params.recurrenceId,
+        params.payload
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['payables'] });
+      void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({
+        queryKey: GOOGLE_CALENDAR_STATUS_KEY,
+      });
+    },
+  });
+}
+
+export function useUnsubscribeRecurrenceCalendar() {
+  const queryClient = useQueryClient();
+  const { showNotification } = useUIStore();
+
+  return useMutation({
+    mutationFn: (recurrenceId: string) =>
+      integrationsService.unsubscribeRecurrenceCalendar(recurrenceId),
+    onSuccess: result => {
+      void queryClient.invalidateQueries({ queryKey: ['payables'] });
+      void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({
+        queryKey: GOOGLE_CALENDAR_STATUS_KEY,
+      });
+      const removedLabel =
+        result.removedFutureReminders > 0
+          ? ` ${result.removedFutureReminders} lembrete${result.removedFutureReminders > 1 ? 's' : ''} futuro${result.removedFutureReminders > 1 ? 's' : ''} em aberto removido${result.removedFutureReminders > 1 ? 's' : ''}.`
+          : '';
+      showNotification(
+        `Inscrição no Google Calendar cancelada.${removedLabel}`,
+        'success'
+      );
+    },
+    onError: (error: { response?: { data?: { message?: string } } }) => {
+      showNotification(
+        error?.response?.data?.message ||
+          'Não foi possível cancelar a inscrição no Google Calendar.',
+        'error'
+      );
+    },
+  });
+}
+
+export function useSyncRecurrenceCalendarPending() {
+  const queryClient = useQueryClient();
+  const { showNotification } = useUIStore();
+
+  return useMutation({
+    mutationFn: (recurrenceId: string) =>
+      integrationsService.syncRecurrenceCalendarPending(recurrenceId),
+    onSuccess: result => {
+      void queryClient.invalidateQueries({ queryKey: ['payables'] });
+      void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({
+        queryKey: GOOGLE_CALENDAR_STATUS_KEY,
+      });
+      if (result.reauthRequired) {
+        showNotification(
+          'Autorização expirada. Reconecte o Google Calendar em Integrações.',
+          'warning'
+        );
+      } else if (result.failed > 0 && result.synced === 0) {
+        showNotification(
+          'Não foi possível sincronizar os lembretes pendentes desta recorrência.',
+          'error'
+        );
+      } else if (result.failed > 0) {
+        showNotification(
+          `${result.synced} lembrete(s) sincronizado(s); ${result.failed} ainda com falha.`,
+          'warning'
+        );
+      } else if (result.totalProcessed === 0) {
+        showNotification(
+          'Todos os lembretes futuros desta recorrência já estão sincronizados.',
+          'info'
+        );
+      } else {
+        showNotification(
+          result.synced === 1
+            ? '1 lembrete sincronizado com o Google Calendar.'
+            : `${result.synced} lembretes sincronizados com o Google Calendar.`,
+          'success'
+        );
+      }
+    },
+    onError: (error: { response?: { data?: { message?: string } } }) => {
+      showNotification(
+        error?.response?.data?.message ||
+          'Erro ao sincronizar lembretes pendentes da recorrência.',
+        'error'
+      );
+    },
+  });
+}

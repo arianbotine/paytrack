@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -16,6 +17,7 @@ import {
 import {
   CalendarReminderEventsRepository,
   GoogleCalendarConnectionsRepository,
+  RecurrenceCalendarSubscriptionsRepository,
 } from '../../../infrastructure/database/repositories';
 import {
   DEDICATED_CALENDAR_SUMMARY,
@@ -68,7 +70,9 @@ export class GoogleCalendarOAuthService {
     private readonly tokenCrypto: TokenCryptoService,
     private readonly apiClient: GoogleCalendarApiClient,
     private readonly connectionsRepo: GoogleCalendarConnectionsRepository,
-    private readonly reminderEventsRepo: CalendarReminderEventsRepository
+    private readonly reminderEventsRepo: CalendarReminderEventsRepository,
+    @Optional()
+    private readonly recurrenceSubscriptionsRepo?: RecurrenceCalendarSubscriptionsRepository
   ) {}
 
   isConfigured(): boolean {
@@ -370,6 +374,7 @@ export class GoogleCalendarOAuthService {
       }
     }
 
+    await this.recurrenceSubscriptionsRepo?.deleteByUserId(userId);
     await this.reminderEventsRepo.deleteByUserId(userId);
     await this.connectionsRepo.deleteByUserId(userId);
 

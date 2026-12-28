@@ -2049,6 +2049,17 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                     />
                   )}
 
+                  {!isEditing && isRecurring && googleCalendarStatus?.connected && (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ display: 'block', pt: 0.25 }}
+                    >
+                      Lembretes no Google Calendar podem ser ativados na
+                      listagem após criar a recorrência.
+                    </Typography>
+                  )}
+
                   {!isEditing && !isRecurring && (
                     <CalendarReminderSection
                       statusData={googleCalendarStatus}

@@ -14,6 +14,7 @@ import {
 import {
   CalendarReminderEventsRepository,
   GoogleCalendarConnectionsRepository,
+  RecurrenceCalendarSubscriptionsRepository,
 } from '../../../infrastructure/database/repositories';
 
 describe('GoogleCalendarOAuthService', () => {
@@ -22,6 +23,7 @@ describe('GoogleCalendarOAuthService', () => {
   let apiClient: Record<string, ReturnType<typeof vi.fn>>;
   let connectionsRepo: Record<string, ReturnType<typeof vi.fn>>;
   let reminderEventsRepo: Record<string, ReturnType<typeof vi.fn>>;
+  let recurrenceSubscriptionsRepo: Record<string, ReturnType<typeof vi.fn>>;
   let service: GoogleCalendarOAuthService;
 
   const createConfig = (overrides: Record<string, string | undefined> = {}) =>
@@ -73,13 +75,17 @@ describe('GoogleCalendarOAuthService', () => {
       findSyncedFutureEventsForUser: vi.fn().mockResolvedValue([]),
       deleteByUserId: vi.fn().mockResolvedValue(undefined),
     };
+    recurrenceSubscriptionsRepo = {
+      deleteByUserId: vi.fn().mockResolvedValue(undefined),
+    };
 
     service = new GoogleCalendarOAuthService(
       config,
       tokenCrypto,
       apiClient as unknown as GoogleCalendarApiClient,
       connectionsRepo as unknown as GoogleCalendarConnectionsRepository,
-      reminderEventsRepo as unknown as CalendarReminderEventsRepository
+      reminderEventsRepo as unknown as CalendarReminderEventsRepository,
+      recurrenceSubscriptionsRepo as unknown as RecurrenceCalendarSubscriptionsRepository
     );
   });
 
@@ -454,5 +460,27 @@ describe('GoogleCalendarOAuthService', () => {
       'user-1',
       'Nome Alterado no Google'
     );
+  });
+
+  it('disconnect remove assinaturas de recorrência junto com vínculos e conexão', async () => {
+    connectionsRepo.findByUserId.mockResolvedValue({
+      userId: 'user-1',
+      encryptedAccessToken: tokenCrypto.encrypt('valid-access'),
+      encryptedRefreshToken: tokenCrypto.encrypt('valid-refresh'),
+      tokenExpiresAt: new Date(Date.now() + 300_000),
+      calendarId: 'cal-1',
+      calendarName: 'PayTrack — Vencimentos',
+      timeZone: 'America/Sao_Paulo',
+      status: GoogleCalendarConnectionStatus.ACTIVE,
+      lastError: null,
+    });
+
+    await service.disconnect('user-1');
+
+    expect(recurrenceSubscriptionsRepo.deleteByUserId).toHaveBeenCalledWith(
+      'user-1'
+    );
+    expect(reminderEventsRepo.deleteByUserId).toHaveBeenCalledWith('user-1');
+    expect(connectionsRepo.deleteByUserId).toHaveBeenCalledWith('user-1');
   });
 });

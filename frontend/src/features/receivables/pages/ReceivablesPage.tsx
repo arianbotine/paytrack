@@ -39,11 +39,16 @@ import type { AccountFormSubmitOptions } from '../../../shared/components/Accoun
 import { getInstallmentSequenceLength } from '../../../shared/utils/installmentUtils';
 import type { AccountRecurrenceSummary } from '../../../shared/utils/recurrenceUtils';
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
-import { useGoogleCalendarIntegration } from '../../integrations/hooks/useGoogleCalendarIntegration';
+import {
+  useGoogleCalendarIntegration,
+  useSyncRecurrenceCalendarPending,
+  useUnsubscribeRecurrenceCalendar,
+} from '../../integrations/hooks/useGoogleCalendarIntegration';
 import {
   AddAccountCalendarReminderDialog,
   type CalendarTargetAccount,
 } from '../../integrations/components/AddAccountCalendarReminderDialog';
+import { SubscribeRecurrenceCalendarDialog } from '../../integrations/components/SubscribeRecurrenceCalendarDialog';
 
 export const ReceivablesPage: React.FC = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -62,6 +67,21 @@ export const ReceivablesPage: React.FC = () => {
     recurrence: AccountRecurrenceSummary;
     counterpartyName: string;
   } | null>(null);
+  const [recurrenceToSubscribeCalendar, setRecurrenceToSubscribeCalendar] =
+    useState<{
+      recurrence: AccountRecurrenceSummary;
+      counterpartyName: string;
+      eligibleFutureCount: number;
+    } | null>(null);
+  const [recurrenceToUnsubscribeCalendar, setRecurrenceToUnsubscribeCalendar] =
+    useState<{
+      recurrence: AccountRecurrenceSummary;
+      counterpartyName: string;
+    } | null>(null);
+  const unsubscribeRecurrenceCalendarMutation =
+    useUnsubscribeRecurrenceCalendar();
+  const syncRecurrenceCalendarPendingMutation =
+    useSyncRecurrenceCalendarPending();
   const [paymentHistoryDialogOpen, setPaymentHistoryDialogOpen] =
     useState(false);
   const [quickPaymentDialogOpen, setQuickPaymentDialogOpen] = useState(false);
@@ -561,6 +581,28 @@ export const ReceivablesPage: React.FC = () => {
           onDeleteRecurrence={(recurrence, counterpartyName) =>
             setRecurrenceToDelete({ recurrence, counterpartyName })
           }
+          onSubscribeRecurrenceCalendar={(
+            recurrence,
+            counterpartyName,
+            eligibleFutureCount
+          ) =>
+            setRecurrenceToSubscribeCalendar({
+              recurrence,
+              counterpartyName,
+              eligibleFutureCount,
+            })
+          }
+          onUnsubscribeRecurrenceCalendar={(recurrence, counterpartyName) =>
+            setRecurrenceToUnsubscribeCalendar({ recurrence, counterpartyName })
+          }
+          onSyncRecurrenceCalendarPending={recurrenceId =>
+            syncRecurrenceCalendarPendingMutation.mutate(recurrenceId)
+          }
+          syncingRecurrenceId={
+            syncRecurrenceCalendarPendingMutation.isPending
+              ? (syncRecurrenceCalendarPendingMutation.variables ?? null)
+              : null
+          }
         />
 
         <ReceivableFormDialog
@@ -623,6 +665,44 @@ export const ReceivablesPage: React.FC = () => {
           }}
           onCancel={() => setRecurrenceToDelete(null)}
           isLoading={isDeletingRecurrence}
+        />
+
+        <SubscribeRecurrenceCalendarDialog
+          open={Boolean(recurrenceToSubscribeCalendar)}
+          recurrence={recurrenceToSubscribeCalendar?.recurrence ?? null}
+          counterpartyName={
+            recurrenceToSubscribeCalendar?.counterpartyName ?? ''
+          }
+          eligibleFutureCount={
+            recurrenceToSubscribeCalendar?.eligibleFutureCount ?? 0
+          }
+          statusData={calendarStatus}
+          onClose={() => setRecurrenceToSubscribeCalendar(null)}
+        />
+
+        <ConfirmDialog
+          open={Boolean(recurrenceToUnsubscribeCalendar)}
+          title="Cancelar inscrição no Google Calendar"
+          message={
+            recurrenceToUnsubscribeCalendar
+              ? `Deseja cancelar a inscrição dos lembretes de "${recurrenceToUnsubscribeCalendar.counterpartyName}"? Apenas os eventos futuros em aberto serão removidos do seu Google Calendar; os eventos já recebidos ou passados serão preservados no histórico.`
+              : ''
+          }
+          confirmLabel="Cancelar inscrição"
+          loadingLabel="Cancelando inscrição..."
+          confirmColor="warning"
+          onConfirm={() => {
+            if (recurrenceToUnsubscribeCalendar) {
+              unsubscribeRecurrenceCalendarMutation.mutate(
+                recurrenceToUnsubscribeCalendar.recurrence.id,
+                {
+                  onSuccess: () => setRecurrenceToUnsubscribeCalendar(null),
+                }
+              );
+            }
+          }}
+          onCancel={() => setRecurrenceToUnsubscribeCalendar(null)}
+          isLoading={unsubscribeRecurrenceCalendarMutation.isPending}
         />
 
         <ConfirmDialog

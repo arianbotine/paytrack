@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import {
   AccountRecurrencesRepository,
   TransactionManager,
@@ -8,6 +8,7 @@ import {
   RecurrenceEndType,
   RecurrenceStatus,
 } from '../../../infrastructure/database/prisma-client';
+import { CalendarReminderSyncService } from '../../integrations/google-calendar/calendar-reminder-sync.service';
 import { RecurrenceScheduleCalculator } from '../domain/recurrence-schedule.calculator';
 
 export interface RecurrenceSyncResult {
@@ -28,10 +29,14 @@ export interface EnsureRecurrencesOptions {
  */
 @Injectable()
 export class RecurrenceMaterializationService {
+  private readonly logger = new Logger(RecurrenceMaterializationService.name);
+
   constructor(
     private readonly recurrencesRepository: AccountRecurrencesRepository,
     private readonly transactionManager: TransactionManager,
-    private readonly scheduleCalculator: RecurrenceScheduleCalculator
+    private readonly scheduleCalculator: RecurrenceScheduleCalculator,
+    @Optional()
+    private readonly calendarReminderSync?: CalendarReminderSyncService
   ) {}
 
   async ensureUpToDate(
@@ -66,6 +71,15 @@ export class RecurrenceMaterializationService {
       if (seriesGenerated > 0) {
         generatedCount += seriesGenerated;
         updatedSeriesCount += 1;
+        if (this.calendarReminderSync) {
+          void this.calendarReminderSync
+            .propagateNewRecurrenceOccurrences(organizationId, candidate.id)
+            .catch(error => {
+              this.logger.warn(
+                `Falha ao propagar lembretes do Google Calendar para a recorrência ${candidate.id}: ${(error as Error).message}`
+              );
+            });
+        }
       }
     }
 

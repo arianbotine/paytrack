@@ -164,6 +164,49 @@ describe('Recurrences Use Cases', () => {
         NotFoundException
       );
     });
+
+    it('captura eventos futuros do Google Calendar e remove assinaturas ao cancelar série', async () => {
+      const { repo, txManager } = makeMocks({
+        findById: vi.fn().mockResolvedValue({
+          id: 'rec-1',
+          organizationId: 'org-1',
+          accountType: RecurrenceAccountType.PAYABLE,
+          status: RecurrenceStatus.ACTIVE,
+        }),
+      });
+      const eventsRepo = {
+        findFuturePendingEventsByRecurrenceId: vi.fn().mockResolvedValue([
+          { userId: 'user-1', googleEventId: 'g-evt-1' },
+          { userId: 'user-2', googleEventId: 'g-evt-2' },
+        ]),
+      };
+      const subscriptionsRepo = {
+        deleteByRecurrenceId: vi.fn().mockResolvedValue(2),
+      };
+      const calendarSync = {
+        deleteCapturedEvents: vi.fn().mockResolvedValue(undefined),
+      };
+
+      const useCase = new CancelRecurrenceUseCase(
+        repo as never,
+        txManager as never,
+        eventsRepo as never,
+        subscriptionsRepo as never,
+        calendarSync as never
+      );
+
+      await useCase.execute('rec-1', 'org-1');
+
+      expect(subscriptionsRepo.deleteByRecurrenceId).toHaveBeenCalledWith(
+        'org-1',
+        'rec-1',
+        expect.anything()
+      );
+      expect(calendarSync.deleteCapturedEvents).toHaveBeenCalledWith([
+        { userId: 'user-1', googleEventId: 'g-evt-1' },
+        { userId: 'user-2', googleEventId: 'g-evt-2' },
+      ]);
+    });
   });
 
   describe('DeleteRecurrenceUseCase', () => {
@@ -206,6 +249,39 @@ describe('Recurrences Use Cases', () => {
         ConflictException
       );
       expect(repo.deleteSeriesAndAccounts).not.toHaveBeenCalled();
+    });
+
+    it('captura e remove eventos do Google Calendar ao excluir série inteira', async () => {
+      const { repo, txManager } = makeMocks({
+        findById: vi.fn().mockResolvedValue({
+          id: 'rec-1',
+          organizationId: 'org-1',
+          accountType: RecurrenceAccountType.PAYABLE,
+          status: RecurrenceStatus.ACTIVE,
+        }),
+        countSettledAccounts: vi.fn().mockResolvedValue(0),
+      });
+      const eventsRepo = {
+        findEventsByRecurrenceId: vi
+          .fn()
+          .mockResolvedValue([{ userId: 'user-1', googleEventId: 'g-all-1' }]),
+      };
+      const calendarSync = {
+        deleteCapturedEvents: vi.fn().mockResolvedValue(undefined),
+      };
+
+      const useCase = new DeleteRecurrenceUseCase(
+        repo as never,
+        txManager as never,
+        eventsRepo as never,
+        calendarSync as never
+      );
+
+      await useCase.execute('rec-1', 'org-1');
+
+      expect(calendarSync.deleteCapturedEvents).toHaveBeenCalledWith([
+        { userId: 'user-1', googleEventId: 'g-all-1' },
+      ]);
     });
   });
 });

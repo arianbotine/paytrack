@@ -64,6 +64,17 @@ interface ReceivablesTableProps {
     recurrence: AccountRecurrenceSummary,
     counterpartyName: string
   ) => void;
+  onSubscribeRecurrenceCalendar?: (
+    recurrence: AccountRecurrenceSummary,
+    counterpartyName: string,
+    eligibleFutureCount: number
+  ) => void;
+  onUnsubscribeRecurrenceCalendar?: (
+    recurrence: AccountRecurrenceSummary,
+    counterpartyName: string
+  ) => void;
+  onSyncRecurrenceCalendarPending?: (recurrenceId: string) => void;
+  syncingRecurrenceId?: string | null;
 }
 
 export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({

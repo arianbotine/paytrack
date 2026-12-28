@@ -10,11 +10,16 @@ import {
   CalendarReminderEventsRepository,
   OrganizationsRepository,
   ReceivablesRepository,
+  RecurrenceCalendarSubscriptionsRepository,
 } from '../../infrastructure/database';
 import {
+  AccountStatus,
   CalendarAccountType,
+  CalendarSyncStatus,
   RecurrenceAccountType,
+  RecurrenceStatus,
 } from '../../infrastructure/database/prisma-client';
+import { isOverdue } from '../../shared/utils/date.utils';
 import { CreateRecurrenceUseCase } from '../recurrences';
 import {
   CalendarReminderSyncService,
@@ -67,7 +72,9 @@ export class ReceivablesService {
     @Optional()
     private readonly calendarReminderSync?: CalendarReminderSyncService,
     @Optional()
-    private readonly createRecurrenceUseCase?: CreateRecurrenceUseCase
+    private readonly createRecurrenceUseCase?: CreateRecurrenceUseCase,
+    @Optional()
+    private readonly recurrenceSubscriptionsRepo?: RecurrenceCalendarSubscriptionsRepository
   ) {}
 
   async findAll(
@@ -438,21 +445,55 @@ export class ReceivablesService {
     organizationId: string,
     userId: string,
     receivables: Array<{
-      installments?: Array<{ id: string; calendarReminder?: unknown }>;
+      recurrence?: {
+        id: string;
+        status?: string;
+        calendarSubscription?: unknown;
+      } | null;
+      installments?: Array<{
+        id: string;
+        dueDate?: Date | string;
+        status?: string;
+        calendarReminder?: {
+          id: string;
+          syncStatus: string;
+          reminderHour: string;
+          offsetsMinutes: number[];
+          method: string;
+          lastError: string | null;
+        };
+      }>;
     }>
   ): Promise<void> {
     if (!this.calendarReminderEventsRepo) return;
     const installmentIds = receivables.flatMap(
       r => r.installments?.map(i => i.id) ?? []
     );
-    if (installmentIds.length === 0) return;
+    const recurrenceIds = Array.from(
+      new Set(
+        receivables
+          .map(r => r.recurrence?.id)
+          .filter((id): id is string => Boolean(id))
+      )
+    );
 
-    const reminders =
-      await this.calendarReminderEventsRepo.findByUserAndReceivableInstallments(
-        organizationId,
-        userId,
-        installmentIds
-      );
+    const [reminders, subscriptions] = await Promise.all([
+      installmentIds.length > 0
+        ? this.calendarReminderEventsRepo.findByUserAndReceivableInstallments(
+            organizationId,
+            userId,
+            installmentIds
+          )
+        : Promise.resolve([]),
+      recurrenceIds.length > 0 && this.recurrenceSubscriptionsRepo
+        ? this.recurrenceSubscriptionsRepo.findByUserAndRecurrenceIds(
+            organizationId,
+            userId,
+            recurrenceIds
+          )
+        : Promise.resolve([]),
+    ]);
+
     const byInstallmentId = new Map(
       reminders.map(r => [
         r.receivableInstallmentId,
@@ -467,14 +508,59 @@ export class ReceivablesService {
       ])
     );
 
+    const subscriptionByRecurrenceId = new Map(
+      subscriptions.map(sub => [
+        sub.recurrenceId,
+        {
+          id: sub.id,
+          recurrenceId: sub.recurrenceId,
+          reminderHour: sub.reminderHour,
+          offsetsMinutes: sub.offsetsMinutes,
+          method: sub.method,
+          createdAt: sub.createdAt.toISOString(),
+          updatedAt: sub.updatedAt.toISOString(),
+        },
+      ])
+    );
+
+    const proactiveRecurrenceIds = new Set<string>();
+
     for (const receivable of receivables) {
+      const recurrenceId = receivable.recurrence?.id;
+      const subscription = recurrenceId
+        ? subscriptionByRecurrenceId.get(recurrenceId)
+        : undefined;
+      if (receivable.recurrence && subscription) {
+        receivable.recurrence.calendarSubscription = subscription;
+      }
+
       if (!receivable.installments) continue;
       for (const inst of receivable.installments) {
         const reminder = byInstallmentId.get(inst.id);
         if (reminder) {
           inst.calendarReminder = reminder;
         }
+
+        if (
+          recurrenceId &&
+          subscription &&
+          receivable.recurrence?.status === RecurrenceStatus.ACTIVE &&
+          inst.status !== AccountStatus.PAID &&
+          inst.dueDate &&
+          !isOverdue(new Date(inst.dueDate)) &&
+          (!reminder || reminder.syncStatus === CalendarSyncStatus.PENDING)
+        ) {
+          proactiveRecurrenceIds.add(recurrenceId);
+        }
       }
+    }
+
+    if (proactiveRecurrenceIds.size > 0 && this.calendarReminderSync) {
+      this.calendarReminderSync.triggerProactiveRecurrenceCatchUp(
+        organizationId,
+        userId,
+        Array.from(proactiveRecurrenceIds)
+      );
     }
   }
 }

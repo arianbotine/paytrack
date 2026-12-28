@@ -20,3 +20,4 @@ export * from './payment-allocations.repository';
 export * from './google-calendar-connections.repository';
 export * from './calendar-reminder-events.repository';
 export * from './account-recurrences.repository';
+export * from './recurrence-calendar-subscriptions.repository';

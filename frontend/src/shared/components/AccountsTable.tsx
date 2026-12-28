@@ -220,6 +220,17 @@ interface AccountsTableProps<
     recurrence: AccountRecurrenceSummary,
     counterpartyName: string
   ) => void;
+  onSubscribeRecurrenceCalendar?: (
+    recurrence: AccountRecurrenceSummary,
+    counterpartyName: string,
+    eligibleFutureCount: number
+  ) => void;
+  onUnsubscribeRecurrenceCalendar?: (
+    recurrence: AccountRecurrenceSummary,
+    counterpartyName: string
+  ) => void;
+  onSyncRecurrenceCalendarPending?: (recurrenceId: string) => void;
+  syncingRecurrenceId?: string | null;
 }
 
 const MotionTableRow = motion.create(TableRow);
@@ -304,6 +315,10 @@ export function AccountsTable<
   onAddCalendarReminder,
   onCancelRecurrence,
   onDeleteRecurrence,
+  onSubscribeRecurrenceCalendar,
+  onUnsubscribeRecurrenceCalendar,
+  onSyncRecurrenceCalendarPending,
+  syncingRecurrenceId,
 }: AccountsTableProps<TAccount, TInstallment>) {
   const groupedEntries = React.useMemo(
     () => groupAccountsByRecurrence(accounts),
@@ -600,6 +615,15 @@ export function AccountsTable<
                   onDelete={onDelete}
                   onCancelRecurrence={onCancelRecurrence}
                   onDeleteRecurrence={onDeleteRecurrence}
+                  calendarStatus={calendarStatus}
+                  onSubscribeRecurrenceCalendar={onSubscribeRecurrenceCalendar}
+                  onUnsubscribeRecurrenceCalendar={
+                    onUnsubscribeRecurrenceCalendar
+                  }
+                  onSyncRecurrenceCalendarPending={
+                    onSyncRecurrenceCalendarPending
+                  }
+                  syncingRecurrenceId={syncingRecurrenceId}
                 />
               );
             }
@@ -1109,6 +1133,17 @@ export function AccountsTable<
                           onDelete={onDelete}
                           onCancelRecurrence={onCancelRecurrence}
                           onDeleteRecurrence={onDeleteRecurrence}
+                          calendarStatus={calendarStatus}
+                          onSubscribeRecurrenceCalendar={
+                            onSubscribeRecurrenceCalendar
+                          }
+                          onUnsubscribeRecurrenceCalendar={
+                            onUnsubscribeRecurrenceCalendar
+                          }
+                          onSyncRecurrenceCalendarPending={
+                            onSyncRecurrenceCalendarPending
+                          }
+                          syncingRecurrenceId={syncingRecurrenceId}
                         />
                       );
                     }

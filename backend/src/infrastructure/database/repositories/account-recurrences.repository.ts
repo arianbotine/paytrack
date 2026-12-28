@@ -54,6 +54,21 @@ export interface RecurrenceSeriesStats {
   futurePendingCount: number;
 }
 
+export interface RecurrenceOccurrenceForCalendar {
+  accountId: string;
+  installmentId: string;
+  installmentNumber: number;
+  totalInstallments: number;
+  occurrenceIndex: number | null;
+  amount: number;
+  settledAmount: number;
+  dueDate: Date;
+  status: AccountStatus;
+  notes: string | null;
+  counterpartyName: string;
+  categoryName: string | null;
+}
+
 const RECURRENCE_WITH_TAGS_INCLUDE = {
   tags: {
     select: { tagId: true },
@@ -437,5 +452,147 @@ export class AccountRecurrencesRepository {
     }
 
     return statsMap;
+  }
+
+  async findFutureOpenOccurrencesForCalendar(
+    organizationId: string,
+    recurrenceId: string,
+    accountType: RecurrenceAccountType,
+    todayDate: Date,
+    tx?: TransactionContext
+  ): Promise<RecurrenceOccurrenceForCalendar[]> {
+    const db = resolveDbClient(this.prisma, tx);
+
+    if (accountType === RecurrenceAccountType.PAYABLE) {
+      const rows = await db.payable.findMany({
+        where: {
+          organizationId,
+          recurrenceId,
+          status: { not: AccountStatus.PAID },
+          installments: {
+            some: {
+              dueDate: { gte: todayDate },
+              status: { not: AccountStatus.PAID },
+            },
+          },
+        },
+        include: {
+          vendor: { select: { name: true } },
+          category: { select: { name: true } },
+          installments: {
+            where: {
+              dueDate: { gte: todayDate },
+              status: { not: AccountStatus.PAID },
+            },
+            orderBy: { dueDate: 'asc' },
+          },
+        },
+        orderBy: { recurrenceOccurrenceIndex: 'asc' },
+      });
+
+      return rows.flatMap(row =>
+        row.installments.map(inst => ({
+          accountId: row.id,
+          installmentId: inst.id,
+          installmentNumber: inst.installmentNumber,
+          totalInstallments: inst.totalInstallments,
+          occurrenceIndex: row.recurrenceOccurrenceIndex ?? null,
+          amount: Number(inst.amount),
+          settledAmount: Number(inst.paidAmount),
+          dueDate: inst.dueDate,
+          status: inst.status,
+          notes: inst.notes ?? row.notes ?? null,
+          counterpartyName: row.vendor.name,
+          categoryName: row.category?.name ?? null,
+        }))
+      );
+    }
+
+    const rows = await db.receivable.findMany({
+      where: {
+        organizationId,
+        recurrenceId,
+        status: { not: AccountStatus.PAID },
+        installments: {
+          some: {
+            dueDate: { gte: todayDate },
+            status: { not: AccountStatus.PAID },
+          },
+        },
+      },
+      include: {
+        customer: { select: { name: true } },
+        category: { select: { name: true } },
+        installments: {
+          where: {
+            dueDate: { gte: todayDate },
+            status: { not: AccountStatus.PAID },
+          },
+          orderBy: { dueDate: 'asc' },
+        },
+      },
+      orderBy: { recurrenceOccurrenceIndex: 'asc' },
+    });
+
+    return rows.flatMap(row =>
+      row.installments.map(inst => ({
+        accountId: row.id,
+        installmentId: inst.id,
+        installmentNumber: inst.installmentNumber,
+        totalInstallments: inst.totalInstallments,
+        occurrenceIndex: row.recurrenceOccurrenceIndex ?? null,
+        amount: Number(inst.amount),
+        settledAmount: Number(inst.receivedAmount),
+        dueDate: inst.dueDate,
+        status: inst.status,
+        notes: inst.notes ?? row.notes ?? null,
+        counterpartyName: row.customer.name,
+        categoryName: row.category?.name ?? null,
+      }))
+    );
+  }
+
+  async findRecurrenceIdsByInstallmentIds(
+    organizationId: string,
+    accountType: RecurrenceAccountType,
+    installmentIds: string[],
+    tx?: TransactionContext
+  ): Promise<string[]> {
+    if (installmentIds.length === 0) return [];
+    const db = resolveDbClient(this.prisma, tx);
+
+    if (accountType === RecurrenceAccountType.PAYABLE) {
+      const rows = await db.payableInstallment.findMany({
+        where: {
+          organizationId,
+          id: { in: installmentIds },
+          payable: { recurrenceId: { not: null } },
+        },
+        select: { payable: { select: { recurrenceId: true } } },
+      });
+      return Array.from(
+        new Set(
+          rows
+            .map(row => row.payable.recurrenceId)
+            .filter((id): id is string => Boolean(id))
+        )
+      );
+    }
+
+    const rows = await db.receivableInstallment.findMany({
+      where: {
+        organizationId,
+        id: { in: installmentIds },
+        receivable: { recurrenceId: { not: null } },
+      },
+      select: { receivable: { select: { recurrenceId: true } } },
+    });
+    return Array.from(
+      new Set(
+        rows
+          .map(row => row.receivable.recurrenceId)
+          .filter((id): id is string => Boolean(id))
+      )
+    );
   }
 }

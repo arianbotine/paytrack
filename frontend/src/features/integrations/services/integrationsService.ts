@@ -132,6 +132,37 @@ export interface BatchScheduleAccountCalendarRemindersResult {
   results: BatchAccountCalendarReminderItemResult[];
 }
 
+export interface RecurrenceCalendarSubscriptionSummary {
+  id: string;
+  recurrenceId: string;
+  reminderHour: string;
+  offsetsMinutes: number[];
+  method: CalendarReminderMethod;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubscribeRecurrenceCalendarResult {
+  subscription: RecurrenceCalendarSubscriptionSummary;
+  totalEligible: number;
+  synced: number;
+  failed: number;
+  skipped: number;
+  reauthRequired: boolean;
+}
+
+export interface UnsubscribeRecurrenceCalendarResult {
+  unsubscribed: true;
+  removedFutureReminders: number;
+}
+
+export interface SyncRecurrenceCalendarPendingResult {
+  totalProcessed: number;
+  synced: number;
+  failed: number;
+  reauthRequired: boolean;
+}
+
 export const integrationsService = {
   async getGoogleCalendarStatus(): Promise<GoogleCalendarStatusResponse> {
     const response = await api.get<GoogleCalendarStatusResponse>(
@@ -219,6 +250,35 @@ export const integrationsService = {
           ...payload,
         }
       );
+    return response.data;
+  },
+
+  async subscribeRecurrenceCalendar(
+    recurrenceId: string,
+    payload: ScheduleAccountCalendarRemindersPayload
+  ): Promise<SubscribeRecurrenceCalendarResult> {
+    const response = await api.post<SubscribeRecurrenceCalendarResult>(
+      `/integrations/google-calendar/recurrences/${recurrenceId}/subscription`,
+      payload
+    );
+    return response.data;
+  },
+
+  async unsubscribeRecurrenceCalendar(
+    recurrenceId: string
+  ): Promise<UnsubscribeRecurrenceCalendarResult> {
+    const response = await api.delete<UnsubscribeRecurrenceCalendarResult>(
+      `/integrations/google-calendar/recurrences/${recurrenceId}/subscription`
+    );
+    return response.data;
+  },
+
+  async syncRecurrenceCalendarPending(
+    recurrenceId: string
+  ): Promise<SyncRecurrenceCalendarPendingResult> {
+    const response = await api.post<SyncRecurrenceCalendarPendingResult>(
+      `/integrations/google-calendar/recurrences/${recurrenceId}/sync`
+    );
     return response.data;
   },
 };

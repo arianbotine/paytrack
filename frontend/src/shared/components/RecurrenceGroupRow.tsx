@@ -28,12 +28,16 @@ import { alpha } from '@mui/material/styles';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import EventBusyIcon from '@mui/icons-material/EventBusy';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import ExpandLessIcon from '@mui/icons-material/KeyboardArrowUp';
 import ExpandMoreIcon from '@mui/icons-material/KeyboardArrowDown';
 import HistoryIcon from '@mui/icons-material/History';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PaymentIcon from '@mui/icons-material/Payment';
+import SyncIcon from '@mui/icons-material/Sync';
 import { StatusChip } from './StatusChip';
 import { formatCurrency } from '../utils/currencyUtils';
 import { formatLocalDate } from '../utils/dateUtils';
@@ -43,10 +47,84 @@ import {
   RECURRENCE_FREQUENCY_LABELS,
   type AccountRecurrenceSummary,
 } from '../utils/recurrenceUtils';
+import type { GoogleCalendarStatusResponse } from '../../features/integrations/services/integrationsService';
+import { InstallmentCalendarBadge } from '../../features/integrations/components/InstallmentCalendarBadge';
+import {
+  deriveRecurrenceCalendarState,
+  type RecurrenceCalendarState,
+} from '../../features/integrations/utils/accountCalendarState';
 import type {
   TableAccountInstallment,
   TableAccountRecord,
 } from './AccountsTable';
+
+function RecurrenceCalendarStatusChip({
+  state,
+}: Readonly<{ state: RecurrenceCalendarState }>) {
+  if (state.kind === 'hidden' || state.kind === 'unsubscribed') {
+    return null;
+  }
+
+  if (state.kind === 'synced') {
+    return (
+      <Tooltip title="Inscrito nos lembretes do Google Calendar">
+        <Chip
+          icon={<EventAvailableIcon sx={{ fontSize: '0.82rem !important' }} />}
+          label="Google Calendar"
+          size="small"
+          color="success"
+          variant="outlined"
+          sx={{ height: 22, fontSize: '0.68rem', fontWeight: 600 }}
+        />
+      </Tooltip>
+    );
+  }
+
+  if (state.kind === 'pending') {
+    return (
+      <Tooltip title="Sincronizando lembretes pendentes com o Google Calendar">
+        <Chip
+          icon={<SyncIcon sx={{ fontSize: '0.82rem !important' }} />}
+          label="Sincronizando Calendar"
+          size="small"
+          color="info"
+          variant="outlined"
+          sx={{ height: 22, fontSize: '0.68rem', fontWeight: 600 }}
+        />
+      </Tooltip>
+    );
+  }
+
+  if (state.kind === 'error') {
+    return (
+      <Tooltip
+        title={`${state.failedCount} ocorrência(s) com falha no Google Calendar. Use "Sincronizar pendentes" ou expanda para reenviar.`}
+      >
+        <Chip
+          icon={<ErrorOutlineIcon sx={{ fontSize: '0.82rem !important' }} />}
+          label="Falha no Calendar"
+          size="small"
+          color="warning"
+          variant="outlined"
+          sx={{ height: 22, fontSize: '0.68rem', fontWeight: 600 }}
+        />
+      </Tooltip>
+    );
+  }
+
+  return (
+    <Tooltip title="Conexão com o Google Calendar expirada. Reconecte em Integrações.">
+      <Chip
+        icon={<ErrorOutlineIcon sx={{ fontSize: '0.82rem !important' }} />}
+        label="Reconectar Calendar"
+        size="small"
+        color="error"
+        variant="outlined"
+        sx={{ height: 22, fontSize: '0.68rem', fontWeight: 600 }}
+      />
+    </Tooltip>
+  );
+}
 
 export interface RecurrenceGroupProps<
   TAccount extends TableAccountRecord<TInstallment>,
@@ -80,6 +158,18 @@ export interface RecurrenceGroupProps<
     recurrence: AccountRecurrenceSummary,
     counterpartyName: string
   ) => void;
+  calendarStatus?: GoogleCalendarStatusResponse;
+  onSubscribeRecurrenceCalendar?: (
+    recurrence: AccountRecurrenceSummary,
+    counterpartyName: string,
+    eligibleFutureCount: number
+  ) => void;
+  onUnsubscribeRecurrenceCalendar?: (
+    recurrence: AccountRecurrenceSummary,
+    counterpartyName: string
+  ) => void;
+  onSyncRecurrenceCalendarPending?: (recurrenceId: string) => void;
+  syncingRecurrenceId?: string | null;
 }
 
 export function RecurrenceDesktopGroupRow<
@@ -107,6 +197,11 @@ export function RecurrenceDesktopGroupRow<
   onDelete,
   onCancelRecurrence,
   onDeleteRecurrence,
+  calendarStatus,
+  onSubscribeRecurrenceCalendar,
+  onUnsubscribeRecurrenceCalendar,
+  onSyncRecurrenceCalendarPending,
+  syncingRecurrenceId,
 }: Readonly<RecurrenceGroupProps<TAccount, TInstallment>>) {
   const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
 
@@ -128,7 +223,21 @@ export function RecurrenceDesktopGroupRow<
     acc => acc.status !== 'PAID' && acc.installments.some(inst => inst.isOverdue)
   );
 
+  const allInstallments = accounts.flatMap(acc => acc.installments);
+  const calendarState = deriveRecurrenceCalendarState(
+    recurrence,
+    allInstallments,
+    calendarStatus
+  );
+  const isSyncingThisSeries = syncingRecurrenceId === recurrence.id;
+
+  const hasCalendarActions =
+    (calendarState.canSubscribe && Boolean(onSubscribeRecurrenceCalendar)) ||
+    (calendarState.canSyncPending && Boolean(onSyncRecurrenceCalendarPending)) ||
+    (calendarState.canUnsubscribe && Boolean(onUnsubscribeRecurrenceCalendar));
+
   const hasSeriesActions =
+    hasCalendarActions ||
     (canEdit && !isCancelled && Boolean(onCancelRecurrence)) ||
     (canDelete && Boolean(onDeleteRecurrence));
 
@@ -195,6 +304,7 @@ export function RecurrenceDesktopGroupRow<
                   }}
                 />
               )}
+              <RecurrenceCalendarStatusChip state={calendarState} />
             </Box>
 
             <Box
@@ -332,6 +442,61 @@ export function RecurrenceDesktopGroupRow<
                   open={Boolean(menuAnchorEl)}
                   onClose={() => setMenuAnchorEl(null)}
                 >
+                  {calendarState.canSubscribe && onSubscribeRecurrenceCalendar && (
+                    <MenuItem
+                      onClick={() => {
+                        setMenuAnchorEl(null);
+                        onSubscribeRecurrenceCalendar(
+                          recurrence,
+                          counterpartyName,
+                          calendarState.eligibleFutureCount
+                        );
+                      }}
+                    >
+                      <ListItemIcon>
+                        <EventAvailableIcon fontSize="small" color="primary" />
+                      </ListItemIcon>
+                      <ListItemText primary="Ativar lembretes no Google Calendar" />
+                    </MenuItem>
+                  )}
+                  {calendarState.canSyncPending &&
+                    onSyncRecurrenceCalendarPending && (
+                      <MenuItem
+                        disabled={isSyncingThisSeries}
+                        onClick={() => {
+                          setMenuAnchorEl(null);
+                          onSyncRecurrenceCalendarPending(recurrence.id);
+                        }}
+                      >
+                        <ListItemIcon>
+                          <SyncIcon fontSize="small" color="info" />
+                        </ListItemIcon>
+                        <ListItemText
+                          primary={
+                            isSyncingThisSeries
+                              ? 'Sincronizando pendentes...'
+                              : 'Sincronizar pendentes'
+                          }
+                        />
+                      </MenuItem>
+                    )}
+                  {calendarState.canUnsubscribe &&
+                    onUnsubscribeRecurrenceCalendar && (
+                      <MenuItem
+                        onClick={() => {
+                          setMenuAnchorEl(null);
+                          onUnsubscribeRecurrenceCalendar(
+                            recurrence,
+                            counterpartyName
+                          );
+                        }}
+                      >
+                        <ListItemIcon>
+                          <EventBusyIcon fontSize="small" color="action" />
+                        </ListItemIcon>
+                        <ListItemText primary="Cancelar inscrição no Calendar" />
+                      </MenuItem>
+                    )}
                   {canEdit && !isCancelled && onCancelRecurrence && (
                     <MenuItem
                       onClick={() => {
@@ -404,7 +569,61 @@ export function RecurrenceDesktopGroupRow<
                   )}
                 </Stack>
 
-                <Stack direction="row" spacing={1}>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  {calendarState.canSubscribe && onSubscribeRecurrenceCalendar && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="primary"
+                      startIcon={<EventAvailableIcon fontSize="small" />}
+                      onClick={() =>
+                        onSubscribeRecurrenceCalendar(
+                          recurrence,
+                          counterpartyName,
+                          calendarState.eligibleFutureCount
+                        )
+                      }
+                      sx={{ textTransform: 'none' }}
+                    >
+                      Ativar lembretes no Google Calendar
+                    </Button>
+                  )}
+                  {calendarState.canSyncPending &&
+                    onSyncRecurrenceCalendarPending && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="info"
+                        disabled={isSyncingThisSeries}
+                        startIcon={<SyncIcon fontSize="small" />}
+                        onClick={() =>
+                          onSyncRecurrenceCalendarPending(recurrence.id)
+                        }
+                        sx={{ textTransform: 'none' }}
+                      >
+                        {isSyncingThisSeries
+                          ? 'Sincronizando...'
+                          : 'Sincronizar pendentes'}
+                      </Button>
+                    )}
+                  {calendarState.canUnsubscribe &&
+                    onUnsubscribeRecurrenceCalendar && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="inherit"
+                        startIcon={<EventBusyIcon fontSize="small" />}
+                        onClick={() =>
+                          onUnsubscribeRecurrenceCalendar(
+                            recurrence,
+                            counterpartyName
+                          )
+                        }
+                        sx={{ textTransform: 'none' }}
+                      >
+                        Cancelar inscrição no Calendar
+                      </Button>
+                    )}
                   {canEdit && !isCancelled && onCancelRecurrence && (
                     <Button
                       size="small"
@@ -487,7 +706,12 @@ export function RecurrenceDesktopGroupRow<
                           </Typography>
                         </TableCell>
                         <TableCell>
-                          <StatusChip status={account.status} type={mode} />
+                          <Stack direction="row" spacing={0.75} alignItems="center">
+                            <StatusChip status={account.status} type={mode} />
+                            <InstallmentCalendarBadge
+                              reminder={inst?.calendarReminder}
+                            />
+                          </Stack>
                         </TableCell>
                         <TableCell align="right">
                           <Stack
@@ -577,6 +801,11 @@ export function RecurrenceMobileGroupCard<
   onDelete,
   onCancelRecurrence,
   onDeleteRecurrence,
+  calendarStatus,
+  onSubscribeRecurrenceCalendar,
+  onUnsubscribeRecurrenceCalendar,
+  onSyncRecurrenceCalendarPending,
+  syncingRecurrenceId,
 }: Readonly<
   Omit<
     RecurrenceGroupProps<TAccount, TInstallment>,
@@ -597,6 +826,14 @@ export function RecurrenceMobileGroupCard<
     nextOpenAccount?.installments[0]?.dueDate ??
     representative.installments[0]?.dueDate ??
     null;
+
+  const allInstallments = accounts.flatMap(acc => acc.installments);
+  const calendarState = deriveRecurrenceCalendarState(
+    recurrence,
+    allInstallments,
+    calendarStatus
+  );
+  const isSyncingThisSeries = syncingRecurrenceId === recurrence.id;
 
   return (
     <Card variant="outlined" sx={{ borderRadius: 2 }}>
@@ -637,6 +874,7 @@ export function RecurrenceMobileGroupCard<
                     sx={{ height: 22, fontSize: '0.68rem' }}
                   />
                 )}
+                <RecurrenceCalendarStatusChip state={calendarState} />
               </Stack>
             </Box>
 
@@ -683,6 +921,60 @@ export function RecurrenceMobileGroupCard<
         <AccordionDetails sx={{ pt: 0 }}>
           <Stack spacing={1}>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {calendarState.canSubscribe && onSubscribeRecurrenceCalendar && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="primary"
+                  startIcon={<EventAvailableIcon fontSize="small" />}
+                  onClick={() =>
+                    onSubscribeRecurrenceCalendar(
+                      recurrence,
+                      counterpartyName,
+                      calendarState.eligibleFutureCount
+                    )
+                  }
+                  sx={{ minHeight: 44, textTransform: 'none' }}
+                >
+                  Ativar lembretes no Google Calendar
+                </Button>
+              )}
+              {calendarState.canSyncPending &&
+                onSyncRecurrenceCalendarPending && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="info"
+                    disabled={isSyncingThisSeries}
+                    startIcon={<SyncIcon fontSize="small" />}
+                    onClick={() =>
+                      onSyncRecurrenceCalendarPending(recurrence.id)
+                    }
+                    sx={{ minHeight: 44, textTransform: 'none' }}
+                  >
+                    {isSyncingThisSeries
+                      ? 'Sincronizando...'
+                      : 'Sincronizar pendentes'}
+                  </Button>
+                )}
+              {calendarState.canUnsubscribe &&
+                onUnsubscribeRecurrenceCalendar && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="inherit"
+                    startIcon={<EventBusyIcon fontSize="small" />}
+                    onClick={() =>
+                      onUnsubscribeRecurrenceCalendar(
+                        recurrence,
+                        counterpartyName
+                      )
+                    }
+                    sx={{ minHeight: 44, textTransform: 'none' }}
+                  >
+                    Cancelar inscrição no Calendar
+                  </Button>
+                )}
               {canEdit && !isCancelled && onCancelRecurrence && (
                 <Button
                   size="small"
@@ -746,7 +1038,7 @@ export function RecurrenceMobileGroupCard<
                     >
                       {occ} · {dueDate ? formatLocalDate(dueDate) : '—'}
                     </Typography>
-                    <Stack direction="row" spacing={0.75} alignItems="center">
+                    <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
                       <Typography
                         variant="caption"
                         sx={{ fontVariantNumeric: 'tabular-nums' }}
@@ -754,6 +1046,9 @@ export function RecurrenceMobileGroupCard<
                         {formatCurrency(account.amount)}
                       </Typography>
                       <StatusChip status={account.status} type={mode} />
+                      <InstallmentCalendarBadge
+                        reminder={inst?.calendarReminder}
+                      />
                     </Stack>
                   </Box>
 

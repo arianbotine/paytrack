@@ -139,8 +139,9 @@ model Organization {
   payments              Payment[]
   auditLogs             AuditLog[]
   inviteCodes           OrganizationInviteCode[]
-  calendarReminderEvents CalendarReminderEvent[]
-  accountRecurrences    AccountRecurrence[]
+  calendarReminderEvents          CalendarReminderEvent[]
+  accountRecurrences              AccountRecurrence[]
+  recurrenceCalendarSubscriptions RecurrenceCalendarSubscription[]
 
   @@map("organizations")
 }
@@ -165,8 +166,9 @@ model User {
   auditLogs          AuditLog[]
   createdInviteCodes OrganizationInviteCode[] @relation("InviteCodeCreatedBy")
   usedInviteCodes    OrganizationInviteCode[] @relation("InviteCodeUsedBy")
-  googleCalendarConnection UserGoogleCalendarConnection?
-  calendarReminderEvents   CalendarReminderEvent[]
+  googleCalendarConnection        UserGoogleCalendarConnection?
+  calendarReminderEvents          CalendarReminderEvent[]
+  recurrenceCalendarSubscriptions RecurrenceCalendarSubscription[]
 
   @@index([lastOrganizationId])
   @@map("users")
@@ -714,9 +716,10 @@ model AccountRecurrence {
   vendor       Vendor?                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   customer     Customer?              @relation(fields: [customerId], references: [id], onDelete: Cascade)
   category     Category?              @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  tags         AccountRecurrenceTag[]
-  payables     Payable[]
-  receivables  Receivable[]
+  tags                  AccountRecurrenceTag[]
+  payables              Payable[]
+  receivables           Receivable[]
+  calendarSubscriptions RecurrenceCalendarSubscription[]
 
   @@index([organizationId, accountType, status])
   @@index([organizationId, status, endType, nextOccurrenceDate])
@@ -737,4 +740,25 @@ model AccountRecurrenceTag {
   @@index([recurrenceId])
   @@index([tagId])
   @@map("account_recurrence_tags")
+}
+
+model RecurrenceCalendarSubscription {
+  id             String                 @id @default(uuid())
+  organizationId String                 @map("organization_id")
+  recurrenceId   String                 @map("recurrence_id")
+  userId         String                 @map("user_id")
+  reminderHour   String                 @default("09:00") @map("reminder_hour") @db.VarChar(5)
+  offsetsMinutes Int[]                  @default([1440]) @map("offsets_minutes")
+  method         CalendarReminderMethod @default(POPUP)
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  recurrence   AccountRecurrence @relation(fields: [recurrenceId], references: [id], onDelete: Cascade)
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([recurrenceId, userId])
+  @@index([organizationId, userId])
+  @@index([recurrenceId])
+  @@map("recurrence_calendar_subscriptions")
 }

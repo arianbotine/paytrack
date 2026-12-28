@@ -1,23 +1,35 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AccountRecurrencesRepository,
+  CalendarReminderEventsRepository,
   TransactionManager,
 } from '../../../infrastructure/database';
 import { RecurrenceAccountType } from '../../../infrastructure/database/prisma-client';
+import { CalendarReminderSyncService } from '../../integrations/google-calendar/calendar-reminder-sync.service';
 
 @Injectable()
 export class DeleteRecurrenceUseCase {
+  private readonly logger = new Logger(DeleteRecurrenceUseCase.name);
+
   constructor(
     private readonly recurrencesRepository: AccountRecurrencesRepository,
-    private readonly transactionManager: TransactionManager
+    private readonly transactionManager: TransactionManager,
+    @Optional()
+    private readonly calendarReminderEventsRepo?: CalendarReminderEventsRepository,
+    @Optional()
+    private readonly calendarReminderSync?: CalendarReminderSyncService
   ) {}
 
   async execute(id: string, organizationId: string) {
-    return this.transactionManager.run(async tx => {
+    let capturedEvents: Array<{ userId: string; googleEventId: string }> = [];
+
+    const result = await this.transactionManager.run(async tx => {
       const series = await this.recurrencesRepository.findById(
         id,
         organizationId,
@@ -53,6 +65,22 @@ export class DeleteRecurrenceUseCase {
         );
       }
 
+      if (this.calendarReminderEventsRepo) {
+        const events =
+          await this.calendarReminderEventsRepo.findEventsByRecurrenceId(
+            organizationId,
+            id,
+            series.accountType,
+            tx
+          );
+        capturedEvents = events
+          .filter(event => Boolean(event.googleEventId))
+          .map(event => ({
+            userId: event.userId,
+            googleEventId: event.googleEventId!,
+          }));
+      }
+
       const deletedAccountsCount =
         await this.recurrencesRepository.deleteSeriesAndAccounts(
           id,
@@ -63,5 +91,17 @@ export class DeleteRecurrenceUseCase {
 
       return { id, deletedAccountsCount };
     });
+
+    if (capturedEvents.length > 0 && this.calendarReminderSync) {
+      await this.calendarReminderSync
+        .deleteCapturedEvents(capturedEvents)
+        .catch(error => {
+          this.logger.warn(
+            `Falha ao remover eventos do Google Calendar na exclusão da recorrência ${id}: ${(error as Error).message}`
+          );
+        });
+    }
+
+    return result;
   }
 }

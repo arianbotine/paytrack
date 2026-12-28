@@ -272,4 +272,174 @@ test.describe('Contas Recorrentes (Web)', () => {
       )
     ).toBeVisible();
   });
+
+  test('permite inscrever e cancelar inscrição no Google Calendar em série recorrente', async ({
+    page,
+  }) => {
+    await mockAuthAndRefs(page);
+
+    let subscribed = false;
+
+    await page.route('**/api/integrations/google-calendar/status', async route =>
+      fulfillJson(route, {
+        configured: true,
+        connected: true,
+        status: 'ACTIVE',
+        googleEmail: 'financeiro@gmail.com',
+        calendarName: 'PayTrack — Vencimentos',
+        timeZone: 'America/Sao_Paulo',
+        defaultReminderHour: '09:00',
+        defaultOffsetsMinutes: [1440],
+        defaultMethod: 'POPUP',
+        autoEnableOnCreate: false,
+        lastError: null,
+      })
+    );
+
+    await page.route('**/api/payables*', async route => {
+      const rec = {
+        id: 'rec-cal-1',
+        frequency: 'MONTHLY',
+        endType: 'INDEFINITE',
+        anchorDay: 10,
+        startDueDate: '2027-01-10T00:00:00.000Z',
+        status: 'ACTIVE',
+        generatedCount: 1,
+        lastGeneratedDueDate: '2027-02-10T00:00:00.000Z',
+        nextOccurrenceDate: '2027-03-10T00:00:00.000Z',
+        stats: {
+          totalGeneratedCount: 1,
+          paidCount: 0,
+          pendingCount: 1,
+          futurePendingCount: 1,
+        },
+        calendarSubscription: subscribed
+          ? {
+              id: 'sub-1',
+              recurrenceId: 'rec-cal-1',
+              reminderHour: '09:00',
+              offsetsMinutes: [1440],
+              method: 'POPUP',
+              createdAt: '2027-01-01T00:00:00.000Z',
+              updatedAt: '2027-01-01T00:00:00.000Z',
+            }
+          : null,
+      };
+
+      await fulfillJson(route, {
+        data: [
+          {
+            id: 'pay-occ-cal-1',
+            vendor: { id: 'vendor-1', name: 'Imobiliária Central' },
+            category: null,
+            tags: [],
+            amount: 2500,
+            paidAmount: 0,
+            nextUnpaidDueDate: '2027-02-10T00:00:00.000Z',
+            nextUnpaidAmount: 2500,
+            status: 'PENDING',
+            totalInstallments: 1,
+            recurrence: rec,
+            recurrenceOccurrenceIndex: 1,
+            installments: [
+              {
+                id: 'inst-cal-1',
+                installmentNumber: 1,
+                totalInstallments: 1,
+                amount: 2500,
+                paidAmount: 0,
+                dueDate: '2027-02-10T00:00:00.000Z',
+                status: 'PENDING',
+                isOverdue: false,
+                calendarReminder: subscribed
+                  ? {
+                      id: 'rem-1',
+                      syncStatus: 'SYNCED',
+                      reminderHour: '09:00',
+                      offsetsMinutes: [1440],
+                      method: 'POPUP',
+                      lastError: null,
+                    }
+                  : undefined,
+              },
+            ],
+            createdAt: '2027-01-01T00:00:00.000Z',
+          },
+        ],
+        total: 1,
+        summary: {
+          totalAmount: 2500,
+          settledAmount: 0,
+          pendingAmount: 2500,
+          overdueAmount: 0,
+          overdueCount: 0,
+        },
+      });
+    });
+
+    await page.route(
+      '**/api/integrations/google-calendar/recurrences/rec-cal-1/subscription',
+      async route => {
+        if (route.request().method() === 'POST') {
+          subscribed = true;
+          await fulfillJson(route, {
+            subscription: {
+              id: 'sub-1',
+              recurrenceId: 'rec-cal-1',
+              reminderHour: '09:00',
+              offsetsMinutes: [1440],
+              method: 'POPUP',
+              createdAt: '2027-01-01T00:00:00.000Z',
+              updatedAt: '2027-01-01T00:00:00.000Z',
+            },
+            totalEligible: 1,
+            synced: 1,
+            failed: 0,
+            skipped: 0,
+            reauthRequired: false,
+          });
+          return;
+        }
+        subscribed = false;
+        await fulfillJson(route, {
+          unsubscribed: true,
+          removedFutureReminders: 1,
+        });
+      }
+    );
+
+    await page.goto('/payables');
+
+    await page
+      .getByRole('button', {
+        name: 'Expandir contas recorrentes de Imobiliária Central',
+      })
+      .click();
+
+    await page
+      .getByRole('button', { name: 'Ativar lembretes no Google Calendar' })
+      .click();
+
+    await expect(page.getByText('Lembretes da recorrência')).toBeVisible();
+    await page.getByRole('button', { name: 'Ativar lembretes' }).click();
+
+    await expect(
+      page.getByText('Inscrição ativada com 1 lembrete no seu Google Calendar.')
+    ).toBeVisible();
+    await expect(page.getByText('Google Calendar').first()).toBeVisible();
+
+    await page
+      .getByRole('button', { name: 'Cancelar inscrição no Calendar' })
+      .click();
+    await expect(
+      page.getByText('Cancelar inscrição no Google Calendar')
+    ).toBeVisible();
+    await page.getByTestId('confirm-dialog-confirm').click();
+
+    await expect(
+      page.getByText(
+        'Inscrição no Google Calendar cancelada. 1 lembrete futuro em aberto removido.'
+      )
+    ).toBeVisible();
+  });
 });

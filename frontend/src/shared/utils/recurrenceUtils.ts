@@ -1,5 +1,6 @@
 import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import type { RecurrenceCalendarSubscriptionSummary } from '../../features/integrations/services/integrationsService';
 
 export type RecurrenceFrequency =
   | 'WEEKLY'
@@ -48,6 +49,7 @@ export interface AccountRecurrenceSummary {
   lastGeneratedDueDate?: string | null;
   nextOccurrenceDate?: string | null;
   stats?: RecurrenceSeriesStats;
+  calendarSubscription?: RecurrenceCalendarSubscriptionSummary | null;
 }
 
 export interface RecurrenceSyncInfo {

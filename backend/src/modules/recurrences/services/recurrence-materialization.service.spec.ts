@@ -149,4 +149,55 @@ describe('RecurrenceMaterializationService', () => {
 
     expect(result).toEqual({ generatedCount: 0, updatedSeriesCount: 0 });
   });
+
+  it('dispara propagação assíncrona no Google Calendar quando novas ocorrências são materializadas', async () => {
+    const activeSeries = {
+      id: 'rec-cal-1',
+      organizationId: 'org-1',
+      accountType: RecurrenceAccountType.PAYABLE,
+      vendorId: 'vendor-1',
+      customerId: null,
+      categoryId: null,
+      amount: 300,
+      notes: null,
+      frequency: RecurrenceFrequency.MONTHLY,
+      endType: RecurrenceEndType.INDEFINITE,
+      anchorDay: 10,
+      status: RecurrenceStatus.ACTIVE,
+      generatedCount: 1,
+      lastGeneratedDueDate: new Date('2027-01-10T00:00:00.000Z'),
+      nextOccurrenceDate: new Date('2027-02-10T00:00:00.000Z'),
+      tags: [],
+    };
+
+    const repo = {
+      findDueIndefiniteSeries: vi.fn().mockResolvedValue([activeSeries]),
+      lockSeriesRow: vi.fn().mockResolvedValue(undefined),
+      findById: vi.fn().mockResolvedValue(activeSeries),
+      createMaterializedOccurrence: vi.fn().mockResolvedValue(true),
+      updateGenerationPointers: vi.fn().mockResolvedValue(activeSeries),
+    };
+    const txManager = {
+      run: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({})),
+    };
+    const calendarReminderSync = {
+      propagateNewRecurrenceOccurrences: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const service = new RecurrenceMaterializationService(
+      repo as never,
+      txManager as never,
+      new RecurrenceScheduleCalculator(),
+      calendarReminderSync as never
+    );
+
+    const result = await service.ensureUpToDate('org-1', {
+      referenceDate: new Date('2027-01-10T00:00:00.000Z'),
+    });
+
+    expect(result.generatedCount).toBeGreaterThan(0);
+    expect(
+      calendarReminderSync.propagateNewRecurrenceOccurrences
+    ).toHaveBeenCalledWith('org-1', 'rec-cal-1');
+  });
 });

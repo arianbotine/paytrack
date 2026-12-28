@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import {
+  AccountStatus,
   CalendarAccountType,
   CalendarReminderEvent,
   CalendarReminderMethod,
   CalendarSyncStatus,
   Prisma,
+  RecurrenceAccountType,
 } from '../prisma-client';
 import { PrismaService } from '../prisma.service';
 import { resolveDbClient } from '../transaction.manager';
@@ -348,6 +350,124 @@ export class CalendarReminderEventsRepository {
     const db = resolveDbClient(this.prisma, tx);
     await db.calendarReminderEvent.deleteMany({
       where: { userId },
+    });
+  }
+
+  /**
+   * Captura vínculos de eventos do Google Calendar pertencentes a todas as
+   * ocorrências de uma série recorrente (todos os usuários).
+   */
+  async findEventsByRecurrenceId(
+    organizationId: string,
+    recurrenceId: string,
+    accountType: RecurrenceAccountType,
+    tx?: TransactionContext
+  ): Promise<CalendarReminderEvent[]> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.calendarReminderEvent.findMany({
+      where: {
+        organizationId,
+        ...(accountType === RecurrenceAccountType.PAYABLE
+          ? { payableInstallment: { payable: { recurrenceId } } }
+          : { receivableInstallment: { receivable: { recurrenceId } } }),
+      },
+    });
+  }
+
+  /**
+   * Captura vínculos de eventos das ocorrências futuras pendentes que serão
+   * removidas no cancelamento irreversível da série (todos os usuários).
+   */
+  async findFuturePendingEventsByRecurrenceId(
+    organizationId: string,
+    recurrenceId: string,
+    accountType: RecurrenceAccountType,
+    todayDate: Date,
+    tx?: TransactionContext
+  ): Promise<CalendarReminderEvent[]> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.calendarReminderEvent.findMany({
+      where: {
+        organizationId,
+        ...(accountType === RecurrenceAccountType.PAYABLE
+          ? {
+              payableInstallment: {
+                dueDate: { gt: todayDate },
+                status: AccountStatus.PENDING,
+                allocations: { none: {} },
+                payable: {
+                  recurrenceId,
+                  status: AccountStatus.PENDING,
+                },
+              },
+            }
+          : {
+              receivableInstallment: {
+                dueDate: { gt: todayDate },
+                status: AccountStatus.PENDING,
+                allocations: { none: {} },
+                receivable: {
+                  recurrenceId,
+                  status: AccountStatus.PENDING,
+                },
+              },
+            }),
+      },
+    });
+  }
+
+  /**
+   * Busca vínculos de um usuário específicos às ocorrências futuras em aberto
+   * (`dueDate >= todayDate` e `status != PAID`) de uma série recorrente.
+   */
+  async findFutureOpenEventsForUserByRecurrenceId(
+    organizationId: string,
+    userId: string,
+    recurrenceId: string,
+    accountType: RecurrenceAccountType,
+    todayDate: Date,
+    tx?: TransactionContext
+  ): Promise<CalendarReminderEvent[]> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.calendarReminderEvent.findMany({
+      where: {
+        organizationId,
+        userId,
+        ...(accountType === RecurrenceAccountType.PAYABLE
+          ? {
+              payableInstallment: {
+                dueDate: { gte: todayDate },
+                status: { not: AccountStatus.PAID },
+                payable: { recurrenceId },
+              },
+            }
+          : {
+              receivableInstallment: {
+                dueDate: { gte: todayDate },
+                status: { not: AccountStatus.PAID },
+                receivable: { recurrenceId },
+              },
+            }),
+      },
+    });
+  }
+
+  async findByUserAndRecurrenceId(
+    organizationId: string,
+    userId: string,
+    recurrenceId: string,
+    accountType: RecurrenceAccountType,
+    tx?: TransactionContext
+  ): Promise<CalendarReminderEvent[]> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.calendarReminderEvent.findMany({
+      where: {
+        organizationId,
+        userId,
+        ...(accountType === RecurrenceAccountType.PAYABLE
+          ? { payableInstallment: { payable: { recurrenceId } } }
+          : { receivableInstallment: { receivable: { recurrenceId } } }),
+      },
     });
   }
 }

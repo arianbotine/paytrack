@@ -323,3 +323,34 @@ export interface BatchScheduleAccountCalendarRemindersResult {
   reauthRequired: boolean;
   results: BatchAccountCalendarReminderItemResult[];
 }
+
+export interface RecurrenceCalendarSubscriptionSummary {
+  id: string;
+  recurrenceId: string;
+  reminderHour: string;
+  offsetsMinutes: number[];
+  method: CalendarReminderMethod;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubscribeRecurrenceCalendarResult {
+  subscription: RecurrenceCalendarSubscriptionSummary;
+  totalEligible: number;
+  synced: number;
+  failed: number;
+  skipped: number;
+  reauthRequired: boolean;
+}
+
+export interface UnsubscribeRecurrenceCalendarResult {
+  unsubscribed: true;
+  removedFutureReminders: number;
+}
+
+export interface SyncRecurrenceCalendarPendingResult {
+  totalProcessed: number;
+  synced: number;
+  failed: number;
+  reauthRequired: boolean;
+}

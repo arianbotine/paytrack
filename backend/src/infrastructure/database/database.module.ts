@@ -24,6 +24,7 @@ import {
   GoogleCalendarConnectionsRepository,
   CalendarReminderEventsRepository,
   AccountRecurrencesRepository,
+  RecurrenceCalendarSubscriptionsRepository,
 } from './repositories';
 
 const ENTITY_REPOSITORIES = [
@@ -48,6 +49,7 @@ const ENTITY_REPOSITORIES = [
   GoogleCalendarConnectionsRepository,
   CalendarReminderEventsRepository,
   AccountRecurrencesRepository,
+  RecurrenceCalendarSubscriptionsRepository,
 ];
 
 @Global()
