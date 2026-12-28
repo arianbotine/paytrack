@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Box,
   Paper,
@@ -49,6 +50,7 @@ import AddIcon from '@mui/icons-material/Add';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import EventBusyIcon from '@mui/icons-material/EventBusy';
 import { motion, AnimatePresence } from 'framer-motion';
 import { StatusChip } from './StatusChip';
 import { TableSkeleton, MobileAccountCardsSkeleton } from './TableSkeleton';
@@ -67,7 +69,10 @@ import type {
 } from '../../features/integrations/services/integrationsService';
 import { InstallmentCalendarBadge } from '../../features/integrations/components/InstallmentCalendarBadge';
 import { AccountCalendarBadge } from '../../features/integrations/components/AccountCalendarBadge';
-import { deriveAccountCalendarState } from '../../features/integrations/utils/accountCalendarState';
+import {
+  deriveAccountCalendarState,
+  getAccountCalendarMenuAction,
+} from '../../features/integrations/utils/accountCalendarState';
 import {
   groupAccountsByRecurrence,
   type AccountRecurrenceSummary,
@@ -327,6 +332,7 @@ export function AccountsTable<
   const copy = MODE_COPY[mode];
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const navigate = useNavigate();
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [mobileSelectionMode, setMobileSelectionMode] = useState(false);
   const scrolledFocusKeyRef = useRef<string | null>(null);
@@ -658,10 +664,18 @@ export function AccountsTable<
               installments,
               calendarStatus
             );
-            const calendarActionLabel =
-              calendarState.kind === 'partial'
-                ? 'Sincronizar parcelas restantes'
-                : 'Adicionar ao Google Calendar';
+            const calendarMenuAction = getAccountCalendarMenuAction(
+              calendarState,
+              calendarStatus
+            );
+            const calendarActionHandler =
+              calendarMenuAction && !calendarMenuAction.disabled
+                ? calendarMenuAction.action === 'schedule'
+                  ? onAddCalendarReminder
+                    ? () => onAddCalendarReminder(account)
+                    : undefined
+                  : () => navigate('/integrations')
+                : undefined;
 
             return (
               <motion.div
@@ -887,7 +901,16 @@ export function AccountsTable<
                     nextOpenInstallmentNumber={
                       nextOpenInstallment?.installmentNumber
                     }
-                    calendarLabel={calendarActionLabel}
+                    calendarLabel={calendarMenuAction?.label}
+                    calendarHelperText={calendarMenuAction?.helperText}
+                    calendarDisabled={calendarMenuAction?.disabled}
+                    calendarColor={calendarMenuAction?.color}
+                    calendarIconVariant={
+                      calendarMenuAction?.action === 'reconnect' ||
+                      calendarMenuAction?.disabled
+                        ? 'busy'
+                        : 'available'
+                    }
                     onPrimaryPayment={
                       canRegisterPayment
                         ? nextOpenInstallment
@@ -897,11 +920,7 @@ export function AccountsTable<
                             : undefined
                         : undefined
                     }
-                    onAddCalendarReminder={
-                      onAddCalendarReminder && calendarState.canSchedule
-                        ? () => onAddCalendarReminder(account)
-                        : undefined
-                    }
+                    onAddCalendarReminder={calendarActionHandler}
                     onEdit={canEdit ? () => onEdit(account) : undefined}
                     onViewPayments={
                       onViewPayments ? () => onViewPayments(account) : undefined
@@ -1187,11 +1206,14 @@ export function AccountsTable<
                       installments,
                       calendarStatus
                     );
+                    const calendarMenuAction = getAccountCalendarMenuAction(
+                      calendarState,
+                      calendarStatus
+                    );
                     const hasOverflowItems =
                       canEdit ||
                       (Boolean(onViewPayments) && accountSettled > 0) ||
-                      (Boolean(onAddCalendarReminder) &&
-                        calendarState.canSchedule) ||
+                      Boolean(calendarMenuAction) ||
                       (canManageInstallments &&
                         Boolean(onAppendInstallments) &&
                         hasOpenInstallment(account)) ||
@@ -2278,29 +2300,64 @@ export function AccountsTable<
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >
         {rowMenuState &&
-          onAddCalendarReminder &&
           (() => {
             const state = deriveAccountCalendarState(
               rowMenuState.account.installments || [],
               calendarStatus
             );
-            if (!state.canSchedule) return null;
+            const menuAction = getAccountCalendarMenuAction(
+              state,
+              calendarStatus
+            );
+            if (!menuAction) return null;
+            const useBusyIcon =
+              menuAction.action === 'reconnect' || menuAction.disabled;
             return (
               <MenuItem
+                disabled={menuAction.disabled}
+                sx={{
+                  alignItems: menuAction.helperText ? 'flex-start' : 'center',
+                  py: menuAction.helperText ? 1 : undefined,
+                  maxWidth: 320,
+                  '&.Mui-disabled': {
+                    opacity: 0.72,
+                  },
+                }}
                 onClick={() => {
+                  if (menuAction.disabled) return;
                   const target = rowMenuState.account;
                   closeRowMenu();
-                  onAddCalendarReminder(target);
+                  if (menuAction.action === 'schedule') {
+                    onAddCalendarReminder?.(target);
+                  } else if (
+                    menuAction.action === 'connect' ||
+                    menuAction.action === 'reconnect'
+                  ) {
+                    navigate('/integrations');
+                  }
                 }}
               >
-                <ListItemIcon>
-                  <EventAvailableIcon fontSize="small" color="primary" />
+                <ListItemIcon sx={{ mt: menuAction.helperText ? 0.25 : 0 }}>
+                  {useBusyIcon ? (
+                    <EventBusyIcon
+                      fontSize="small"
+                      color={menuAction.color === 'warning' ? 'warning' : 'action'}
+                    />
+                  ) : (
+                    <EventAvailableIcon
+                      fontSize="small"
+                      color={menuAction.color}
+                    />
+                  )}
                 </ListItemIcon>
-                <ListItemText>
-                  {state.kind === 'partial'
-                    ? 'Sincronizar parcelas restantes'
-                    : 'Adicionar ao Google Calendar'}
-                </ListItemText>
+                <ListItemText
+                  primary={menuAction.label}
+                  secondary={menuAction.helperText}
+                  secondaryTypographyProps={{
+                    variant: 'caption',
+                    sx: { whiteSpace: 'normal', lineHeight: 1.35 },
+                  }}
+                />
               </MenuItem>
             );
           })()}

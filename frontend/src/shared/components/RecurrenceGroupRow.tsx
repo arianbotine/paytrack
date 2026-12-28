@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Accordion,
   AccordionDetails,
@@ -51,6 +52,7 @@ import type { GoogleCalendarStatusResponse } from '../../features/integrations/s
 import { InstallmentCalendarBadge } from '../../features/integrations/components/InstallmentCalendarBadge';
 import {
   deriveRecurrenceCalendarState,
+  getRecurrenceCalendarMenuAction,
   type RecurrenceCalendarState,
 } from '../../features/integrations/utils/accountCalendarState';
 import type {
@@ -204,6 +206,7 @@ export function RecurrenceDesktopGroupRow<
   syncingRecurrenceId,
 }: Readonly<RecurrenceGroupProps<TAccount, TInstallment>>) {
   const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
+  const navigate = useNavigate();
 
   const counterpartyName = getCounterpartyName(representative);
   const frequencyLabel = RECURRENCE_FREQUENCY_LABELS[recurrence.frequency];
@@ -229,10 +232,15 @@ export function RecurrenceDesktopGroupRow<
     allInstallments,
     calendarStatus
   );
+  const calendarMenuAction = getRecurrenceCalendarMenuAction(
+    calendarState,
+    recurrence.status,
+    calendarStatus
+  );
   const isSyncingThisSeries = syncingRecurrenceId === recurrence.id;
 
   const hasCalendarActions =
-    (calendarState.canSubscribe && Boolean(onSubscribeRecurrenceCalendar)) ||
+    Boolean(calendarMenuAction) ||
     (calendarState.canSyncPending && Boolean(onSyncRecurrenceCalendarPending)) ||
     (calendarState.canUnsubscribe && Boolean(onUnsubscribeRecurrenceCalendar));
 
@@ -442,21 +450,64 @@ export function RecurrenceDesktopGroupRow<
                   open={Boolean(menuAnchorEl)}
                   onClose={() => setMenuAnchorEl(null)}
                 >
-                  {calendarState.canSubscribe && onSubscribeRecurrenceCalendar && (
+                  {calendarMenuAction && (
                     <MenuItem
+                      disabled={calendarMenuAction.disabled}
+                      sx={{
+                        alignItems: calendarMenuAction.helperText
+                          ? 'flex-start'
+                          : 'center',
+                        py: calendarMenuAction.helperText ? 1 : undefined,
+                        maxWidth: 320,
+                        '&.Mui-disabled': {
+                          opacity: 0.72,
+                        },
+                      }}
                       onClick={() => {
+                        if (calendarMenuAction.disabled) return;
                         setMenuAnchorEl(null);
-                        onSubscribeRecurrenceCalendar(
-                          recurrence,
-                          counterpartyName,
-                          calendarState.eligibleFutureCount
-                        );
+                        if (calendarMenuAction.action === 'subscribe') {
+                          onSubscribeRecurrenceCalendar?.(
+                            recurrence,
+                            counterpartyName,
+                            calendarState.eligibleFutureCount
+                          );
+                        } else if (
+                          calendarMenuAction.action === 'connect' ||
+                          calendarMenuAction.action === 'reconnect'
+                        ) {
+                          navigate('/integrations');
+                        }
                       }}
                     >
-                      <ListItemIcon>
-                        <EventAvailableIcon fontSize="small" color="primary" />
+                      <ListItemIcon
+                        sx={{ mt: calendarMenuAction.helperText ? 0.25 : 0 }}
+                      >
+                        {calendarMenuAction.action === 'reconnect' ||
+                        calendarMenuAction.disabled ? (
+                          <EventBusyIcon
+                            fontSize="small"
+                            color={
+                              calendarMenuAction.color === 'warning'
+                                ? 'warning'
+                                : 'action'
+                            }
+                          />
+                        ) : (
+                          <EventAvailableIcon
+                            fontSize="small"
+                            color={calendarMenuAction.color}
+                          />
+                        )}
                       </ListItemIcon>
-                      <ListItemText primary="Ativar lembretes no Google Calendar" />
+                      <ListItemText
+                        primary={calendarMenuAction.label}
+                        secondary={calendarMenuAction.helperText}
+                        secondaryTypographyProps={{
+                          variant: 'caption',
+                          sx: { whiteSpace: 'normal', lineHeight: 1.35 },
+                        }}
+                      />
                     </MenuItem>
                   )}
                   {calendarState.canSyncPending &&
@@ -570,23 +621,49 @@ export function RecurrenceDesktopGroupRow<
                 </Stack>
 
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  {calendarState.canSubscribe && onSubscribeRecurrenceCalendar && (
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      color="primary"
-                      startIcon={<EventAvailableIcon fontSize="small" />}
-                      onClick={() =>
-                        onSubscribeRecurrenceCalendar(
-                          recurrence,
-                          counterpartyName,
-                          calendarState.eligibleFutureCount
-                        )
-                      }
-                      sx={{ textTransform: 'none' }}
-                    >
-                      Ativar lembretes no Google Calendar
-                    </Button>
+                  {calendarMenuAction && (
+                    <Tooltip title={calendarMenuAction.helperText ?? ''}>
+                      <span>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color={
+                            calendarMenuAction.color === 'warning'
+                              ? 'warning'
+                              : calendarMenuAction.disabled
+                                ? 'inherit'
+                                : 'primary'
+                          }
+                          disabled={calendarMenuAction.disabled}
+                          startIcon={
+                            calendarMenuAction.action === 'reconnect' ||
+                            calendarMenuAction.disabled ? (
+                              <EventBusyIcon fontSize="small" />
+                            ) : (
+                              <EventAvailableIcon fontSize="small" />
+                            )
+                          }
+                          onClick={() => {
+                            if (calendarMenuAction.disabled) return;
+                            if (calendarMenuAction.action === 'subscribe') {
+                              onSubscribeRecurrenceCalendar?.(
+                                recurrence,
+                                counterpartyName,
+                                calendarState.eligibleFutureCount
+                              );
+                            } else if (
+                              calendarMenuAction.action === 'connect' ||
+                              calendarMenuAction.action === 'reconnect'
+                            ) {
+                              navigate('/integrations');
+                            }
+                          }}
+                          sx={{ textTransform: 'none' }}
+                        >
+                          {calendarMenuAction.label}
+                        </Button>
+                      </span>
+                    </Tooltip>
                   )}
                   {calendarState.canSyncPending &&
                     onSyncRecurrenceCalendarPending && (
@@ -813,6 +890,7 @@ export function RecurrenceMobileGroupCard<
   >
 >) {
   const counterpartyName = getCounterpartyName(representative);
+  const navigate = useNavigate();
   const frequencyLabel = RECURRENCE_FREQUENCY_LABELS[recurrence.frequency];
   const horizonLabel = formatRecurrenceHorizonLabel(recurrence);
   const isCancelled = recurrence.status === 'CANCELLED';
@@ -831,6 +909,11 @@ export function RecurrenceMobileGroupCard<
   const calendarState = deriveRecurrenceCalendarState(
     recurrence,
     allInstallments,
+    calendarStatus
+  );
+  const calendarMenuAction = getRecurrenceCalendarMenuAction(
+    calendarState,
+    recurrence.status,
     calendarStatus
   );
   const isSyncingThisSeries = syncingRecurrenceId === recurrence.id;
@@ -921,23 +1004,56 @@ export function RecurrenceMobileGroupCard<
         <AccordionDetails sx={{ pt: 0 }}>
           <Stack spacing={1}>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              {calendarState.canSubscribe && onSubscribeRecurrenceCalendar && (
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color="primary"
-                  startIcon={<EventAvailableIcon fontSize="small" />}
-                  onClick={() =>
-                    onSubscribeRecurrenceCalendar(
-                      recurrence,
-                      counterpartyName,
-                      calendarState.eligibleFutureCount
-                    )
-                  }
-                  sx={{ minHeight: 44, textTransform: 'none' }}
-                >
-                  Ativar lembretes no Google Calendar
-                </Button>
+              {calendarMenuAction && (
+                <Box>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color={
+                      calendarMenuAction.color === 'warning'
+                        ? 'warning'
+                        : calendarMenuAction.disabled
+                          ? 'inherit'
+                          : 'primary'
+                    }
+                    disabled={calendarMenuAction.disabled}
+                    startIcon={
+                      calendarMenuAction.action === 'reconnect' ||
+                      calendarMenuAction.disabled ? (
+                        <EventBusyIcon fontSize="small" />
+                      ) : (
+                        <EventAvailableIcon fontSize="small" />
+                      )
+                    }
+                    onClick={() => {
+                      if (calendarMenuAction.disabled) return;
+                      if (calendarMenuAction.action === 'subscribe') {
+                        onSubscribeRecurrenceCalendar?.(
+                          recurrence,
+                          counterpartyName,
+                          calendarState.eligibleFutureCount
+                        );
+                      } else if (
+                        calendarMenuAction.action === 'connect' ||
+                        calendarMenuAction.action === 'reconnect'
+                      ) {
+                        navigate('/integrations');
+                      }
+                    }}
+                    sx={{ minHeight: 44, textTransform: 'none' }}
+                  >
+                    {calendarMenuAction.label}
+                  </Button>
+                  {calendarMenuAction.helperText && (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ display: 'block', mt: 0.5 }}
+                    >
+                      {calendarMenuAction.helperText}
+                    </Typography>
+                  )}
+                </Box>
               )}
               {calendarState.canSyncPending &&
                 onSyncRecurrenceCalendarPending && (

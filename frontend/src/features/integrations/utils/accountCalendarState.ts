@@ -331,3 +331,191 @@ export function deriveRecurrenceCalendarState(
 
   return hidden;
 }
+
+export type CalendarMenuActionKind =
+  | 'schedule'
+  | 'subscribe'
+  | 'connect'
+  | 'reconnect'
+  | 'none';
+
+export interface CalendarMenuAction {
+  label: string;
+  helperText?: string;
+  disabled: boolean;
+  action: CalendarMenuActionKind;
+  color: 'primary' | 'warning' | 'action';
+}
+
+function pluralize(count: number, singular: string, plural: string): string {
+  return count === 1 ? singular : plural;
+}
+
+/**
+ * Resolve o item de menu do Google Calendar para uma conta comum, garantindo
+ * isonomia de exibição sempre que a integração estiver configurada.
+ */
+export function getAccountCalendarMenuAction(
+  state: AccountCalendarState,
+  calendarStatus?: GoogleCalendarStatusResponse
+): CalendarMenuAction | null {
+  if (!calendarStatus?.configured) {
+    return null;
+  }
+
+  if (calendarStatus.status === 'DISCONNECTED') {
+    return {
+      label: 'Conectar Google Calendar',
+      helperText: 'Conecte sua conta para receber lembretes',
+      disabled: false,
+      action: 'connect',
+      color: 'action',
+    };
+  }
+
+  if (
+    calendarStatus.status === 'REAUTH_REQUIRED' ||
+    state.kind === 'reauth_required'
+  ) {
+    return {
+      label: 'Reconectar Google Calendar',
+      helperText: 'Sua conexão expirou; reconecte em Integrações',
+      disabled: false,
+      action: 'reconnect',
+      color: 'warning',
+    };
+  }
+
+  if (state.kind === 'available') {
+    return {
+      label: 'Adicionar ao Google Calendar',
+      disabled: false,
+      action: 'schedule',
+      color: 'primary',
+    };
+  }
+
+  if (state.kind === 'partial') {
+    const synced = state.syncedCount;
+    const eligible = state.eligibleCount;
+    return {
+      label: 'Sincronizar parcelas restantes',
+      helperText: `${synced} na agenda · ${eligible} ${pluralize(eligible, 'futura elegível', 'futuras elegíveis')}`,
+      disabled: false,
+      action: 'schedule',
+      color: 'primary',
+    };
+  }
+
+  if (state.kind === 'error') {
+    const failed = state.failedCount;
+    const eligible = state.eligibleCount;
+    if (state.canSchedule && eligible > 0) {
+      return {
+        label: 'Sincronizar parcelas restantes',
+        helperText: `${failed} com falha · ${eligible} ${pluralize(eligible, 'futura elegível', 'futuras elegíveis')}`,
+        disabled: false,
+        action: 'schedule',
+        color: 'warning',
+      };
+    }
+    return {
+      label: 'Google Calendar',
+      helperText: `${failed} ${pluralize(failed, 'lembrete com falha', 'lembretes com falha')}. Expanda para reenviar`,
+      disabled: true,
+      action: 'none',
+      color: 'warning',
+    };
+  }
+
+  if (state.kind === 'synced') {
+    return {
+      label: 'Google Calendar',
+      helperText: 'Todas as parcelas futuras já estão na sua agenda',
+      disabled: true,
+      action: 'none',
+      color: 'action',
+    };
+  }
+
+  const paid = state.skippedPaidCount;
+  const overdue = state.skippedOverdueCount;
+  let helperText = 'Nenhuma parcela futura em aberto disponível';
+  if (paid > 0 && overdue > 0) {
+    helperText = `Nenhuma parcela futura (${paid} ${pluralize(paid, 'paga', 'pagas')}, ${overdue} ${pluralize(overdue, 'vencida', 'vencidas')})`;
+  } else if (paid > 0) {
+    helperText = 'Todas as parcelas já estão quitadas';
+  } else if (overdue > 0) {
+    helperText = 'Apenas parcelas a vencer podem ser adicionadas';
+  }
+
+  return {
+    label: 'Adicionar ao Google Calendar',
+    helperText,
+    disabled: true,
+    action: 'none',
+    color: 'action',
+  };
+}
+
+/**
+ * Resolve o item principal de menu do Google Calendar para uma série recorrente
+ * quando ainda não há inscrição ativa ou quando a conexão exige ação.
+ */
+export function getRecurrenceCalendarMenuAction(
+  state: RecurrenceCalendarState,
+  recurrenceStatus: 'ACTIVE' | 'CANCELLED',
+  calendarStatus?: GoogleCalendarStatusResponse
+): CalendarMenuAction | null {
+  if (!calendarStatus?.configured) {
+    return null;
+  }
+
+  if (state.isSubscribed) {
+    return null;
+  }
+
+  if (calendarStatus.status === 'DISCONNECTED') {
+    return {
+      label: 'Conectar Google Calendar',
+      helperText: 'Conecte sua conta para receber lembretes',
+      disabled: false,
+      action: 'connect',
+      color: 'action',
+    };
+  }
+
+  if (
+    calendarStatus.status === 'REAUTH_REQUIRED' ||
+    state.kind === 'reauth_required'
+  ) {
+    return {
+      label: 'Reconectar Google Calendar',
+      helperText: 'Sua conexão expirou; reconecte em Integrações',
+      disabled: false,
+      action: 'reconnect',
+      color: 'warning',
+    };
+  }
+
+  if (recurrenceStatus === 'CANCELLED') {
+    return {
+      label: 'Ativar lembretes no Google Calendar',
+      helperText: 'Séries canceladas não aceitam novos lembretes',
+      disabled: true,
+      action: 'none',
+      color: 'action',
+    };
+  }
+
+  if (state.canSubscribe) {
+    return {
+      label: 'Ativar lembretes no Google Calendar',
+      disabled: false,
+      action: 'subscribe',
+      color: 'primary',
+    };
+  }
+
+  return null;
+}

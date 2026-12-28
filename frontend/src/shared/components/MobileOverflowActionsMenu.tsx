@@ -11,6 +11,7 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import HistoryIcon from '@mui/icons-material/History';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import EventBusyIcon from '@mui/icons-material/EventBusy';
 
 interface MobileOverflowActionsMenuProps {
   ariaLabel: string;
@@ -21,6 +22,10 @@ interface MobileOverflowActionsMenuProps {
   showHistory: boolean;
   showDelete: boolean;
   calendarLabel?: string;
+  calendarHelperText?: string;
+  calendarDisabled?: boolean;
+  calendarColor?: 'primary' | 'warning' | 'action';
+  calendarIconVariant?: 'available' | 'busy';
   onAddCalendarReminder?: () => void;
   onEdit?: () => void;
   onViewPayments?: () => void;
@@ -41,6 +46,10 @@ export const MobileOverflowActionsMenu: React.FC<
   showHistory,
   showDelete,
   calendarLabel,
+  calendarHelperText,
+  calendarDisabled = false,
+  calendarColor = 'primary',
+  calendarIconVariant = 'available',
   onAddCalendarReminder,
   onEdit,
   onViewPayments,
@@ -110,24 +119,49 @@ export const MobileOverflowActionsMenu: React.FC<
           </MenuItem>
         )}
 
-        {onAddCalendarReminder && (
+        {(onAddCalendarReminder || (calendarDisabled && calendarLabel)) && (
           <MenuItem
-            sx={{ minHeight: 44 }}
+            disabled={calendarDisabled}
+            sx={{
+              minHeight: 44,
+              alignItems: calendarHelperText ? 'flex-start' : 'center',
+              py: calendarHelperText ? 1 : undefined,
+              '&.Mui-disabled': {
+                opacity: 0.72,
+              },
+            }}
             onClick={() => {
+              if (calendarDisabled || !onAddCalendarReminder) return;
               handleClose();
               onAddCalendarReminder();
             }}
           >
-            <ListItemIcon>
-              <EventAvailableIcon fontSize="small" color="primary" />
+            <ListItemIcon sx={{ mt: calendarHelperText ? 0.25 : 0 }}>
+              {calendarIconVariant === 'busy' ? (
+                <EventBusyIcon
+                  fontSize="small"
+                  color={calendarColor === 'warning' ? 'warning' : 'action'}
+                />
+              ) : (
+                <EventAvailableIcon fontSize="small" color={calendarColor} />
+              )}
             </ListItemIcon>
-            <ListItemText>
-              {calendarLabel || 'Adicionar ao Google Calendar'}
-            </ListItemText>
+            <ListItemText
+              primary={calendarLabel || 'Adicionar ao Google Calendar'}
+              secondary={calendarHelperText}
+              secondaryTypographyProps={{
+                variant: 'caption',
+                sx: { whiteSpace: 'normal', lineHeight: 1.35 },
+              }}
+            />
           </MenuItem>
         )}
 
-        {showDelete && (showEdit || showHistory || Boolean(onAddCalendarReminder)) && <Divider />}
+        {showDelete &&
+          (showEdit ||
+            showHistory ||
+            Boolean(onAddCalendarReminder) ||
+            Boolean(calendarDisabled && calendarLabel)) && <Divider />}
 
         {showDelete && onDelete && (
           <MenuItem

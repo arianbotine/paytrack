@@ -14,6 +14,10 @@ export interface MobileAccountCardActionsProps {
   totalInstallments: number;
   nextOpenInstallmentNumber?: number | null;
   calendarLabel?: string;
+  calendarHelperText?: string;
+  calendarDisabled?: boolean;
+  calendarColor?: 'primary' | 'warning' | 'action';
+  calendarIconVariant?: 'available' | 'busy';
   onPrimaryPayment?: () => void;
   onAddCalendarReminder?: () => void;
   onEdit?: () => void;
@@ -38,6 +42,10 @@ export const MobileAccountCardActions: React.FC<
   totalInstallments,
   nextOpenInstallmentNumber,
   calendarLabel,
+  calendarHelperText,
+  calendarDisabled = false,
+  calendarColor = 'primary',
+  calendarIconVariant = 'available',
   onPrimaryPayment,
   onAddCalendarReminder,
   onEdit,
@@ -55,13 +63,15 @@ export const MobileAccountCardActions: React.FC<
     !showPaymentAsPrimary &&
     !showHistoryAsPrimary &&
     !showEditAsPrimary &&
+    !calendarDisabled &&
     Boolean(onAddCalendarReminder);
 
   const showEditInMenu = Boolean(onEdit) && !showEditAsPrimary;
   const showHistoryInMenu =
     Boolean(onViewPayments) && settledAmount > 0 && !showHistoryAsPrimary;
-  const showCalendarInMenu =
-    Boolean(onAddCalendarReminder) && !showCalendarAsPrimary;
+  const hasCalendarItem =
+    Boolean(onAddCalendarReminder) || Boolean(calendarDisabled && calendarLabel);
+  const showCalendarInMenu = hasCalendarItem && !showCalendarAsPrimary;
   const showDeleteInMenu = Boolean(onDelete);
   const hasMenuItems =
     showEditInMenu || showHistoryInMenu || showCalendarInMenu || showDeleteInMenu;
@@ -125,7 +135,7 @@ export const MobileAccountCardActions: React.FC<
         <Button
           fullWidth
           variant="outlined"
-          color="primary"
+          color={calendarColor === 'warning' ? 'warning' : 'primary'}
           startIcon={<EventAvailableIcon />}
           onClick={onAddCalendarReminder}
           sx={{ minHeight: 44, fontWeight: 500 }}
@@ -144,6 +154,10 @@ export const MobileAccountCardActions: React.FC<
           showHistory={showHistoryInMenu}
           showDelete={showDeleteInMenu}
           calendarLabel={calendarLabel}
+          calendarHelperText={calendarHelperText}
+          calendarDisabled={calendarDisabled}
+          calendarColor={calendarColor}
+          calendarIconVariant={calendarIconVariant}
           onAddCalendarReminder={
             showCalendarInMenu ? onAddCalendarReminder : undefined
           }
