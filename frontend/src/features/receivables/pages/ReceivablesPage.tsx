@@ -41,6 +41,7 @@ import type { AccountRecurrenceSummary } from '../../../shared/utils/recurrenceU
 import { formatCurrency } from '../../../shared/utils/currencyUtils';
 import {
   useGoogleCalendarIntegration,
+  useRemoveAccountCalendarReminders,
   useSyncRecurrenceCalendarPending,
   useUnsubscribeRecurrenceCalendar,
 } from '../../integrations/hooks/useGoogleCalendarIntegration';
@@ -78,8 +79,14 @@ export const ReceivablesPage: React.FC = () => {
       recurrence: AccountRecurrenceSummary;
       counterpartyName: string;
     } | null>(null);
+  const [accountToRemoveCalendar, setAccountToRemoveCalendar] = useState<{
+    accountId: string;
+    counterpartyName: string;
+    removableCount: number;
+  } | null>(null);
   const unsubscribeRecurrenceCalendarMutation =
     useUnsubscribeRecurrenceCalendar();
+  const removeAccountCalendarMutation = useRemoveAccountCalendarReminders();
   const syncRecurrenceCalendarPendingMutation =
     useSyncRecurrenceCalendarPending();
   const [paymentHistoryDialogOpen, setPaymentHistoryDialogOpen] =
@@ -575,6 +582,17 @@ export const ReceivablesPage: React.FC = () => {
           onAddCalendarReminder={
             isCalendarActive ? handleOpenSingleCalendarDialog : undefined
           }
+          onRemoveCalendarReminder={
+            calendarStatus?.configured &&
+            calendarStatus.status !== 'DISCONNECTED'
+              ? (account, removableCount) =>
+                  setAccountToRemoveCalendar({
+                    accountId: account.id,
+                    counterpartyName: account.customer.name,
+                    removableCount,
+                  })
+              : undefined
+          }
           onCancelRecurrence={(recurrence, counterpartyName) =>
             setRecurrenceToCancel({ recurrence, counterpartyName })
           }
@@ -678,6 +696,38 @@ export const ReceivablesPage: React.FC = () => {
           }
           statusData={calendarStatus}
           onClose={() => setRecurrenceToSubscribeCalendar(null)}
+        />
+
+        <ConfirmDialog
+          open={Boolean(accountToRemoveCalendar)}
+          title="Remover do Google Calendar"
+          message={
+            accountToRemoveCalendar
+              ? `Deseja remover ${
+                  accountToRemoveCalendar.removableCount === 1
+                    ? '1 lembrete futuro em aberto'
+                    : `${accountToRemoveCalendar.removableCount} lembretes futuros em aberto`
+                } de "${accountToRemoveCalendar.counterpartyName}" do seu Google Calendar? Os eventos já recebidos ou passados permanecem no histórico e você pode adicionar novamente quando quiser.`
+              : ''
+          }
+          confirmLabel="Remover lembretes"
+          loadingLabel="Removendo..."
+          confirmColor="warning"
+          onConfirm={() => {
+            if (accountToRemoveCalendar) {
+              removeAccountCalendarMutation.mutate(
+                {
+                  accountType: 'receivable',
+                  accountId: accountToRemoveCalendar.accountId,
+                },
+                {
+                  onSuccess: () => setAccountToRemoveCalendar(null),
+                }
+              );
+            }
+          }}
+          onCancel={() => setAccountToRemoveCalendar(null)}
+          isLoading={removeAccountCalendarMutation.isPending}
         />
 
         <ConfirmDialog

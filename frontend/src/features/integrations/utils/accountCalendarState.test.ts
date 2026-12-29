@@ -4,6 +4,7 @@ import {
   deriveAccountCalendarState,
   deriveRecurrenceCalendarState,
   getAccountCalendarMenuAction,
+  getAccountCalendarRemoveAction,
   getRecurrenceCalendarMenuAction,
 } from './accountCalendarState.ts';
 import type { GoogleCalendarStatusResponse } from '../services/integrationsService.ts';
@@ -197,7 +198,7 @@ describe('getAccountCalendarMenuAction', () => {
     assert.equal(action?.helperText, '1 na agenda · 1 futura elegível');
   });
 
-  it('retorna item desabilitado explicativo quando todas já estão na agenda', () => {
+  it('retorna ação ativa de remoção quando todas as futuras já estão na agenda', () => {
     const state = deriveAccountCalendarState(
       [
         {
@@ -216,10 +217,151 @@ describe('getAccountCalendarMenuAction', () => {
       ],
       activeStatus
     );
+    assert.equal(state.kind, 'synced');
+    assert.equal(state.canRemove, true);
+    assert.equal(state.removableCount, 1);
+
     const action = getAccountCalendarMenuAction(state, activeStatus);
-    assert.equal(action?.disabled, true);
-    assert.equal(action?.action, 'none');
-    assert.equal(action?.helperText, 'Todas as parcelas futuras já estão na sua agenda');
+    assert.equal(action?.disabled, false);
+    assert.equal(action?.action, 'remove');
+    assert.equal(action?.label, 'Remover do Google Calendar');
+    assert.equal(action?.helperText, 'Remove 1 lembrete futuro da sua agenda');
+  });
+
+  it('separa vínculos históricos (pagos ou vencidos) de futuros removíveis', () => {
+    const historicalWithEligible = deriveAccountCalendarState(
+      [
+        {
+          id: 'i1',
+          status: 'PAID',
+          isOverdue: false,
+          calendarReminder: {
+            id: 'r1',
+            syncStatus: 'SYNCED',
+            reminderHour: '09:00',
+            offsetsMinutes: [1440],
+            method: 'POPUP',
+            lastError: null,
+          },
+        },
+        { id: 'i2', status: 'PENDING', isOverdue: false },
+      ],
+      activeStatus
+    );
+    assert.equal(historicalWithEligible.kind, 'available');
+    assert.equal(historicalWithEligible.canRemove, false);
+    assert.equal(historicalWithEligible.removableCount, 0);
+    assert.equal(
+      getAccountCalendarRemoveAction(historicalWithEligible, activeStatus),
+      null
+    );
+
+    const historicalOnly = deriveAccountCalendarState(
+      [
+        {
+          id: 'i1',
+          status: 'PAID',
+          isOverdue: false,
+          calendarReminder: {
+            id: 'r1',
+            syncStatus: 'SYNCED',
+            reminderHour: '09:00',
+            offsetsMinutes: [1440],
+            method: 'POPUP',
+            lastError: null,
+          },
+        },
+        {
+          id: 'i2',
+          status: 'PENDING',
+          isOverdue: true,
+          calendarReminder: {
+            id: 'r2',
+            syncStatus: 'SYNCED',
+            reminderHour: '09:00',
+            offsetsMinutes: [1440],
+            method: 'POPUP',
+            lastError: null,
+          },
+        },
+      ],
+      activeStatus
+    );
+    assert.equal(historicalOnly.kind, 'ineligible');
+    assert.equal(historicalOnly.canRemove, false);
+    assert.equal(
+      getAccountCalendarRemoveAction(historicalOnly, activeStatus),
+      null
+    );
+  });
+
+  it('habilita remoção secundária em partial, error e reauth_required com futuros vinculados', () => {
+    const partialState = deriveAccountCalendarState(
+      [
+        {
+          id: 'i1',
+          status: 'PENDING',
+          isOverdue: false,
+          calendarReminder: {
+            id: 'r1',
+            syncStatus: 'SYNCED',
+            reminderHour: '09:00',
+            offsetsMinutes: [1440],
+            method: 'POPUP',
+            lastError: null,
+          },
+        },
+        {
+          id: 'i2',
+          status: 'PENDING',
+          isOverdue: false,
+          calendarReminder: {
+            id: 'r2',
+            syncStatus: 'SYNCED',
+            reminderHour: '09:00',
+            offsetsMinutes: [1440],
+            method: 'POPUP',
+            lastError: null,
+          },
+        },
+        { id: 'i3', status: 'PENDING', isOverdue: false },
+      ],
+      activeStatus
+    );
+    const partialRemove = getAccountCalendarRemoveAction(
+      partialState,
+      activeStatus
+    );
+    assert.equal(partialRemove?.action, 'remove');
+    assert.equal(
+      partialRemove?.helperText,
+      'Remove 2 lembretes futuros da sua agenda'
+    );
+
+    const reauthStatus = { ...activeStatus, status: 'REAUTH_REQUIRED' as const };
+    const reauthState = deriveAccountCalendarState(
+      [
+        {
+          id: 'i1',
+          status: 'PENDING',
+          isOverdue: false,
+          calendarReminder: {
+            id: 'r1',
+            syncStatus: 'REAUTH_REQUIRED',
+            reminderHour: '09:00',
+            offsetsMinutes: [1440],
+            method: 'POPUP',
+            lastError: 'expired',
+          },
+        },
+      ],
+      reauthStatus
+    );
+    assert.equal(reauthState.canRemove, true);
+    assert.equal(
+      getAccountCalendarRemoveAction(reauthState, reauthStatus)?.action,
+      'remove'
+    );
   });
 
   it('retorna erro desabilitado quando não há parcelas elegíveis para agendar', () => {

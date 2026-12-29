@@ -365,6 +365,11 @@ export interface ScheduleAccountCalendarRemindersResult {
   alreadyLinked: number;
 }
 
+export interface RemoveAccountCalendarRemindersResult {
+  removed: true;
+  removedFutureReminders: number;
+}
+
 export type BatchAccountCalendarReminderItemStatus =
   | 'SYNCED'
   | 'PARTIAL'

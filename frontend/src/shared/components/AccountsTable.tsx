@@ -72,6 +72,7 @@ import { AccountCalendarBadge } from '../../features/integrations/components/Acc
 import {
   deriveAccountCalendarState,
   getAccountCalendarMenuAction,
+  getAccountCalendarRemoveAction,
 } from '../../features/integrations/utils/accountCalendarState';
 import {
   groupAccountsByRecurrence,
@@ -217,6 +218,10 @@ interface AccountsTableProps<
   onToggleBatchSelect?: (item: BatchSelectableItem) => void;
   calendarStatus?: GoogleCalendarStatusResponse;
   onAddCalendarReminder?: (account: TAccount) => void;
+  onRemoveCalendarReminder?: (
+    account: TAccount,
+    removableCount: number
+  ) => void;
   onCancelRecurrence?: (
     recurrence: AccountRecurrenceSummary,
     counterpartyName: string
@@ -318,6 +323,7 @@ export function AccountsTable<
   onToggleBatchSelect,
   calendarStatus,
   onAddCalendarReminder,
+  onRemoveCalendarReminder,
   onCancelRecurrence,
   onDeleteRecurrence,
   onSubscribeRecurrenceCalendar,
@@ -668,13 +674,25 @@ export function AccountsTable<
               calendarState,
               calendarStatus
             );
+            const calendarSecondaryRemoveAction =
+              calendarMenuAction?.action !== 'remove'
+                ? getAccountCalendarRemoveAction(calendarState, calendarStatus)
+                : null;
             const calendarActionHandler =
               calendarMenuAction && !calendarMenuAction.disabled
                 ? calendarMenuAction.action === 'schedule'
                   ? onAddCalendarReminder
                     ? () => onAddCalendarReminder(account)
                     : undefined
-                  : () => navigate('/integrations')
+                  : calendarMenuAction.action === 'remove'
+                    ? onRemoveCalendarReminder
+                      ? () =>
+                          onRemoveCalendarReminder(
+                            account,
+                            calendarState.removableCount
+                          )
+                      : undefined
+                    : () => navigate('/integrations')
                 : undefined;
 
             return (
@@ -907,6 +925,7 @@ export function AccountsTable<
                     calendarColor={calendarMenuAction?.color}
                     calendarIconVariant={
                       calendarMenuAction?.action === 'reconnect' ||
+                      calendarMenuAction?.action === 'remove' ||
                       calendarMenuAction?.disabled
                         ? 'busy'
                         : 'available'
@@ -921,6 +940,19 @@ export function AccountsTable<
                         : undefined
                     }
                     onAddCalendarReminder={calendarActionHandler}
+                    calendarRemoveLabel={calendarSecondaryRemoveAction?.label}
+                    calendarRemoveHelperText={
+                      calendarSecondaryRemoveAction?.helperText
+                    }
+                    onRemoveCalendarReminder={
+                      calendarSecondaryRemoveAction && onRemoveCalendarReminder
+                        ? () =>
+                            onRemoveCalendarReminder(
+                              account,
+                              calendarState.removableCount
+                            )
+                        : undefined
+                    }
                     onEdit={canEdit ? () => onEdit(account) : undefined}
                     onViewPayments={
                       onViewPayments ? () => onViewPayments(account) : undefined
@@ -2309,56 +2341,107 @@ export function AccountsTable<
               state,
               calendarStatus
             );
-            if (!menuAction) return null;
+            const secondaryRemoveAction =
+              menuAction?.action !== 'remove'
+                ? getAccountCalendarRemoveAction(state, calendarStatus)
+                : null;
+            if (!menuAction && !secondaryRemoveAction) return null;
             const useBusyIcon =
-              menuAction.action === 'reconnect' || menuAction.disabled;
+              menuAction?.action === 'reconnect' ||
+              menuAction?.action === 'remove' ||
+              menuAction?.disabled;
             return (
-              <MenuItem
-                disabled={menuAction.disabled}
-                sx={{
-                  alignItems: menuAction.helperText ? 'flex-start' : 'center',
-                  py: menuAction.helperText ? 1 : undefined,
-                  maxWidth: 320,
-                  '&.Mui-disabled': {
-                    opacity: 0.72,
-                  },
-                }}
-                onClick={() => {
-                  if (menuAction.disabled) return;
-                  const target = rowMenuState.account;
-                  closeRowMenu();
-                  if (menuAction.action === 'schedule') {
-                    onAddCalendarReminder?.(target);
-                  } else if (
-                    menuAction.action === 'connect' ||
-                    menuAction.action === 'reconnect'
-                  ) {
-                    navigate('/integrations');
-                  }
-                }}
-              >
-                <ListItemIcon sx={{ mt: menuAction.helperText ? 0.25 : 0 }}>
-                  {useBusyIcon ? (
-                    <EventBusyIcon
-                      fontSize="small"
-                      color={menuAction.color === 'warning' ? 'warning' : 'action'}
+              <>
+                {menuAction && (
+                  <MenuItem
+                    disabled={menuAction.disabled}
+                    sx={{
+                      alignItems: menuAction.helperText
+                        ? 'flex-start'
+                        : 'center',
+                      py: menuAction.helperText ? 1 : undefined,
+                      maxWidth: 320,
+                      '&.Mui-disabled': {
+                        opacity: 0.72,
+                      },
+                    }}
+                    onClick={() => {
+                      if (menuAction.disabled) return;
+                      const target = rowMenuState.account;
+                      closeRowMenu();
+                      if (menuAction.action === 'schedule') {
+                        onAddCalendarReminder?.(target);
+                      } else if (menuAction.action === 'remove') {
+                        onRemoveCalendarReminder?.(
+                          target,
+                          state.removableCount
+                        );
+                      } else if (
+                        menuAction.action === 'connect' ||
+                        menuAction.action === 'reconnect'
+                      ) {
+                        navigate('/integrations');
+                      }
+                    }}
+                  >
+                    <ListItemIcon sx={{ mt: menuAction.helperText ? 0.25 : 0 }}>
+                      {useBusyIcon ? (
+                        <EventBusyIcon
+                          fontSize="small"
+                          color={
+                            menuAction.color === 'warning' ? 'warning' : 'action'
+                          }
+                        />
+                      ) : (
+                        <EventAvailableIcon
+                          fontSize="small"
+                          color={menuAction.color}
+                        />
+                      )}
+                    </ListItemIcon>
+                    <ListItemText
+                      primary={menuAction.label}
+                      secondary={menuAction.helperText}
+                      secondaryTypographyProps={{
+                        variant: 'caption',
+                        sx: { whiteSpace: 'normal', lineHeight: 1.35 },
+                      }}
                     />
-                  ) : (
-                    <EventAvailableIcon
-                      fontSize="small"
-                      color={menuAction.color}
+                  </MenuItem>
+                )}
+                {secondaryRemoveAction && onRemoveCalendarReminder && (
+                  <MenuItem
+                    sx={{
+                      alignItems: secondaryRemoveAction.helperText
+                        ? 'flex-start'
+                        : 'center',
+                      py: secondaryRemoveAction.helperText ? 1 : undefined,
+                      maxWidth: 320,
+                    }}
+                    onClick={() => {
+                      const target = rowMenuState.account;
+                      closeRowMenu();
+                      onRemoveCalendarReminder(target, state.removableCount);
+                    }}
+                  >
+                    <ListItemIcon
+                      sx={{
+                        mt: secondaryRemoveAction.helperText ? 0.25 : 0,
+                      }}
+                    >
+                      <EventBusyIcon fontSize="small" color="warning" />
+                    </ListItemIcon>
+                    <ListItemText
+                      primary={secondaryRemoveAction.label}
+                      secondary={secondaryRemoveAction.helperText}
+                      secondaryTypographyProps={{
+                        variant: 'caption',
+                        sx: { whiteSpace: 'normal', lineHeight: 1.35 },
+                      }}
                     />
-                  )}
-                </ListItemIcon>
-                <ListItemText
-                  primary={menuAction.label}
-                  secondary={menuAction.helperText}
-                  secondaryTypographyProps={{
-                    variant: 'caption',
-                    sx: { whiteSpace: 'normal', lineHeight: 1.35 },
-                  }}
-                />
-              </MenuItem>
+                  </MenuItem>
+                )}
+              </>
             );
           })()}
         {rowMenuState && canEdit && (

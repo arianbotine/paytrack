@@ -27,6 +27,9 @@ interface MobileOverflowActionsMenuProps {
   calendarColor?: 'primary' | 'warning' | 'action';
   calendarIconVariant?: 'available' | 'busy';
   onAddCalendarReminder?: () => void;
+  calendarRemoveLabel?: string;
+  calendarRemoveHelperText?: string;
+  onRemoveCalendarReminder?: () => void;
   onEdit?: () => void;
   onViewPayments?: () => void;
   onDelete?: () => void;
@@ -51,6 +54,9 @@ export const MobileOverflowActionsMenu: React.FC<
   calendarColor = 'primary',
   calendarIconVariant = 'available',
   onAddCalendarReminder,
+  calendarRemoveLabel,
+  calendarRemoveHelperText,
+  onRemoveCalendarReminder,
   onEdit,
   onViewPayments,
   onDelete,
@@ -157,10 +163,37 @@ export const MobileOverflowActionsMenu: React.FC<
           </MenuItem>
         )}
 
+        {onRemoveCalendarReminder && (
+          <MenuItem
+            sx={{
+              minHeight: 44,
+              alignItems: calendarRemoveHelperText ? 'flex-start' : 'center',
+              py: calendarRemoveHelperText ? 1 : undefined,
+            }}
+            onClick={() => {
+              handleClose();
+              onRemoveCalendarReminder();
+            }}
+          >
+            <ListItemIcon sx={{ mt: calendarRemoveHelperText ? 0.25 : 0 }}>
+              <EventBusyIcon fontSize="small" color="warning" />
+            </ListItemIcon>
+            <ListItemText
+              primary={calendarRemoveLabel || 'Remover do Google Calendar'}
+              secondary={calendarRemoveHelperText}
+              secondaryTypographyProps={{
+                variant: 'caption',
+                sx: { whiteSpace: 'normal', lineHeight: 1.35 },
+              }}
+            />
+          </MenuItem>
+        )}
+
         {showDelete &&
           (showEdit ||
             showHistory ||
             Boolean(onAddCalendarReminder) ||
+            Boolean(onRemoveCalendarReminder) ||
             Boolean(calendarDisabled && calendarLabel)) && <Divider />}
 
         {showDelete && onDelete && (

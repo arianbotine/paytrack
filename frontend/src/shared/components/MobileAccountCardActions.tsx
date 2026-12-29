@@ -2,6 +2,7 @@ import React from 'react';
 import { Button, CardActions } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import EventBusyIcon from '@mui/icons-material/EventBusy';
 import HistoryIcon from '@mui/icons-material/History';
 import PaymentIcon from '@mui/icons-material/Payment';
 import { MobileOverflowActionsMenu } from './MobileOverflowActionsMenu';
@@ -20,6 +21,9 @@ export interface MobileAccountCardActionsProps {
   calendarIconVariant?: 'available' | 'busy';
   onPrimaryPayment?: () => void;
   onAddCalendarReminder?: () => void;
+  calendarRemoveLabel?: string;
+  calendarRemoveHelperText?: string;
+  onRemoveCalendarReminder?: () => void;
   onEdit?: () => void;
   onViewPayments?: () => void;
   onDelete?: () => void;
@@ -48,6 +52,9 @@ export const MobileAccountCardActions: React.FC<
   calendarIconVariant = 'available',
   onPrimaryPayment,
   onAddCalendarReminder,
+  calendarRemoveLabel,
+  calendarRemoveHelperText,
+  onRemoveCalendarReminder,
   onEdit,
   onViewPayments,
   onDelete,
@@ -71,7 +78,9 @@ export const MobileAccountCardActions: React.FC<
     Boolean(onViewPayments) && settledAmount > 0 && !showHistoryAsPrimary;
   const hasCalendarItem =
     Boolean(onAddCalendarReminder) || Boolean(calendarDisabled && calendarLabel);
-  const showCalendarInMenu = hasCalendarItem && !showCalendarAsPrimary;
+  const showCalendarInMenu =
+    (hasCalendarItem && !showCalendarAsPrimary) ||
+    Boolean(onRemoveCalendarReminder);
   const showDeleteInMenu = Boolean(onDelete);
   const hasMenuItems =
     showEditInMenu || showHistoryInMenu || showCalendarInMenu || showDeleteInMenu;
@@ -136,7 +145,13 @@ export const MobileAccountCardActions: React.FC<
           fullWidth
           variant="outlined"
           color={calendarColor === 'warning' ? 'warning' : 'primary'}
-          startIcon={<EventAvailableIcon />}
+          startIcon={
+            calendarIconVariant === 'busy' ? (
+              <EventBusyIcon />
+            ) : (
+              <EventAvailableIcon />
+            )
+          }
           onClick={onAddCalendarReminder}
           sx={{ minHeight: 44, fontWeight: 500 }}
         >
@@ -153,14 +168,21 @@ export const MobileAccountCardActions: React.FC<
           showEdit={showEditInMenu}
           showHistory={showHistoryInMenu}
           showDelete={showDeleteInMenu}
-          calendarLabel={calendarLabel}
-          calendarHelperText={calendarHelperText}
-          calendarDisabled={calendarDisabled}
+          calendarLabel={showCalendarAsPrimary ? undefined : calendarLabel}
+          calendarHelperText={
+            showCalendarAsPrimary ? undefined : calendarHelperText
+          }
+          calendarDisabled={showCalendarAsPrimary ? false : calendarDisabled}
           calendarColor={calendarColor}
           calendarIconVariant={calendarIconVariant}
           onAddCalendarReminder={
-            showCalendarInMenu ? onAddCalendarReminder : undefined
+            hasCalendarItem && !showCalendarAsPrimary
+              ? onAddCalendarReminder
+              : undefined
           }
+          calendarRemoveLabel={calendarRemoveLabel}
+          calendarRemoveHelperText={calendarRemoveHelperText}
+          onRemoveCalendarReminder={onRemoveCalendarReminder}
           onEdit={onEdit}
           onViewPayments={onViewPayments}
           onDelete={onDelete}

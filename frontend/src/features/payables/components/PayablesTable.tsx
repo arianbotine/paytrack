@@ -56,6 +56,10 @@ interface PayablesTableProps {
   onToggleBatchSelect?: (item: BatchSelectableItem) => void;
   calendarStatus?: GoogleCalendarStatusResponse;
   onAddCalendarReminder?: (payable: Payable) => void;
+  onRemoveCalendarReminder?: (
+    payable: Payable,
+    removableCount: number
+  ) => void;
   onCancelRecurrence?: (
     recurrence: AccountRecurrenceSummary,
     counterpartyName: string

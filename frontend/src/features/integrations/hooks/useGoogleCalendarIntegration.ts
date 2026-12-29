@@ -164,6 +164,50 @@ export function useScheduleAccountCalendarReminders() {
   });
 }
 
+export function useRemoveAccountCalendarReminders() {
+  const queryClient = useQueryClient();
+  const { showNotification } = useUIStore();
+
+  return useMutation({
+    mutationFn: (params: {
+      accountType: CalendarAccountRouteType;
+      accountId: string;
+    }) =>
+      integrationsService.removeAccountCalendarReminders(
+        params.accountType,
+        params.accountId
+      ),
+    onSuccess: result => {
+      void queryClient.invalidateQueries({ queryKey: ['payables'] });
+      void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({
+        queryKey: GOOGLE_CALENDAR_STATUS_KEY,
+      });
+      if (result.removedFutureReminders > 0) {
+        const count = result.removedFutureReminders;
+        showNotification(
+          count === 1
+            ? '1 lembrete futuro removido do Google Calendar.'
+            : `${count} lembretes futuros removidos do Google Calendar.`,
+          'success'
+        );
+      } else {
+        showNotification(
+          'Nenhum lembrete futuro em aberto para remover.',
+          'info'
+        );
+      }
+    },
+    onError: (error: { response?: { data?: { message?: string } } }) => {
+      showNotification(
+        error?.response?.data?.message ||
+          'Não foi possível remover os lembretes do Google Calendar.',
+        'error'
+      );
+    },
+  });
+}
+
 export function useScheduleAccountCalendarRemindersBatch() {
   const queryClient = useQueryClient();
 

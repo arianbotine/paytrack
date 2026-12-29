@@ -1,0 +1,21 @@
+# Tasks
+
+## 1. Backend — Remoção de lembretes por conta e propagação segura
+
+- [x] 1.1 Adicionar método `findFutureOpenEventsForUserByAccountId` em `backend/src/infrastructure/database/repositories/calendar-reminder-events.repository.ts` (filtrando `organizationId`, `userId`, `accountId` por `PAYABLE`/`RECEIVABLE`, `dueDate >= todayDate` e `status != PAID`) e ajustar `findLatestTemplatesForPayableAllUsers` / `findLatestTemplatesForReceivableAllUsers` para considerar apenas parcelas com `status != PAID`; verificar com `cd backend && npm run build`.
+- [x] 1.2 Adicionar tipo/DTO de resposta `RemoveAccountCalendarRemindersResult` em `backend/src/modules/integrations/google-calendar/dto/google-calendar.dto.ts`, implementar `removeAccountReminders` em `CalendarReminderSyncService` (validando existência/pertencimento da conta à organização ativa, removendo vínculos locais em transação e excluindo eventos no Google via `deleteCapturedEvents` em modo best-effort) e expor `DELETE /integrations/google-calendar/accounts/:accountType/:accountId/reminders` em `GoogleCalendarController`; verificar com `cd backend && npm run build`.
+- [x] 1.3 Adicionar testes unitários em `backend/src/modules/integrations/google-calendar/calendar-reminder-sync.service.spec.ts` cobrindo remoção de futuros em aberto preservando pagos/vencidos, idempotência quando não há vínculos futuros, resiliência com `REAUTH_REQUIRED`/erro na API do Google, isolamento multi-tenant (`404 Not Found`), e não-propagação em `scheduleForAppendedInstallments` quando só restam vínculos `PAID`; verificar executando `cd backend && npm test -- calendar-reminder-sync.service.spec.ts`.
+
+## 2. Frontend — Serviço, hook e máquina de estado da conta
+
+- [x] 2.1 Adicionar `removeAccountCalendarReminders` em `frontend/src/features/integrations/services/integrationsService.ts` e a mutation `useRemoveAccountCalendarReminders` em `frontend/src/features/integrations/hooks/useGoogleCalendarIntegration.ts` (invalidando `['payables']`, `['receivables']` e `['google-calendar', 'status']` e exibindo notificação clara em português); verificar com `cd frontend && npm run build`.
+- [x] 2.2 Atualizar `deriveAccountCalendarState`, `getAccountCalendarMenuAction` e adicionar `getAccountCalendarRemoveAction` em `frontend/src/features/integrations/utils/accountCalendarState.ts` para distinguir vínculos futuros removíveis (`removableCount`, `canRemove`) de histórico pago/vencido e habilitar a ação ativa **"Remover do Google Calendar"** nos estados `synced`, `partial`, `error` e `reauth_required`; atualizar e expandir os testes em `frontend/src/features/integrations/utils/accountCalendarState.test.ts` cobrindo todos os estados e cenários históricos e verificar executando os testes unitários desse arquivo.
+
+## 3. Frontend — Ação no menu `⋮`, cards mobile e diálogo de confirmação
+
+- [x] 3.1 Atualizar `frontend/src/shared/components/AccountsTable.tsx`, `frontend/src/shared/components/MobileAccountCardActions.tsx` e `frontend/src/shared/components/MobileOverflowActionsMenu.tsx` para suportar `onRemoveCalendarReminder`, exibindo **"Remover do Google Calendar"** no menu `⋮` (desktop e mobile web, substituindo o item desabilitado em `synced` e coexistindo com sincronizar/reconectar em `partial`, `error` e `reauth_required`) e como ação primária tátil (`>= 44px`) para `VIEWER` no mobile quando `synced`; verificar com `cd frontend && npm run build`.
+- [x] 3.2 Conectar `onRemoveCalendarReminder` e o `ConfirmDialog` (`confirmColor="warning"`, informando contraparte, quantidade de lembretes futuros e preservação de pagos/passados) em `frontend/src/features/payables/pages/PayablesPage.tsx` e `frontend/src/features/receivables/pages/ReceivablesPage.tsx`, permitindo remover e re-adicionar livremente; verificar com `cd frontend && npm run build`.
+
+## 4. Verificação integrada
+
+- [x] 4.1 Executar a validação completa dos pacotes afetados (`cd backend && npm run build && npm test -- calendar-reminder-sync.service.spec.ts` e `cd frontend && npm run build` + testes de `accountCalendarState.test.ts`) e conferir o fluxo ponta a ponta (desktop e mobile web) de adicionar -> remover -> re-adicionar lembretes em contas únicas e parceladas sem regressão em séries recorrentes.

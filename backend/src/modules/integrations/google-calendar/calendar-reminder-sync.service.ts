@@ -44,6 +44,7 @@ import {
   BatchScheduleAccountCalendarRemindersResult,
   CalendarReminderInputDto,
   GoogleCalendarValidationResponse,
+  RemoveAccountCalendarRemindersResult,
   ScheduleAccountCalendarRemindersDto,
   ScheduleAccountCalendarRemindersResult,
   SubscribeRecurrenceCalendarResult,
@@ -525,6 +526,64 @@ export class CalendarReminderSyncService {
       skippedAccounts,
       reauthRequired,
       results,
+    };
+  }
+
+  async removeAccountReminders(params: {
+    userId: string;
+    organizationId: string;
+    accountType: CalendarAccountType;
+    accountId: string;
+  }): Promise<RemoveAccountCalendarRemindersResult> {
+    const loaded = await this.loadAccountWithInstallments(
+      params.organizationId,
+      params.accountType,
+      params.accountId
+    );
+    if (!loaded) {
+      throw new NotFoundException('Conta não encontrada na organização ativa');
+    }
+
+    const todayDate = getTodayWithoutTime();
+    const futureOpenEvents =
+      await this.reminderEventsRepo.findFutureOpenEventsForUserByAccountId(
+        params.organizationId,
+        params.userId,
+        params.accountId,
+        params.accountType,
+        todayDate
+      );
+
+    if (futureOpenEvents.length === 0) {
+      return {
+        removed: true,
+        removedFutureReminders: 0,
+      };
+    }
+
+    const eventIdsToDelete = futureOpenEvents.map(event => event.id);
+    const capturedRemoteEvents = futureOpenEvents
+      .filter(event => Boolean(event.googleEventId))
+      .map(event => ({
+        userId: event.userId,
+        googleEventId: event.googleEventId!,
+      }));
+
+    if (this.transactionManager) {
+      await this.transactionManager.run(async tx => {
+        await this.reminderEventsRepo.deleteByIds(eventIdsToDelete, tx);
+      });
+    } else {
+      await this.reminderEventsRepo.deleteByIds(eventIdsToDelete);
+    }
+
+    if (capturedRemoteEvents.length > 0) {
+      await this.deleteCapturedEvents(capturedRemoteEvents);
+    }
+
+    return {
+      removed: true,
+      removedFutureReminders: futureOpenEvents.length,
     };
   }
 

@@ -110,6 +110,11 @@ export interface ScheduleAccountCalendarRemindersResult {
   alreadyLinked: number;
 }
 
+export interface RemoveAccountCalendarRemindersResult {
+  removed: true;
+  removedFutureReminders: number;
+}
+
 export type BatchAccountCalendarReminderItemStatus =
   | 'SYNCED'
   | 'PARTIAL'
@@ -235,6 +240,16 @@ export const integrationsService = {
     const response = await api.post<ScheduleAccountCalendarRemindersResult>(
       `/integrations/google-calendar/accounts/${accountType}/${accountId}/reminders`,
       payload
+    );
+    return response.data;
+  },
+
+  async removeAccountCalendarReminders(
+    accountType: CalendarAccountRouteType,
+    accountId: string
+  ): Promise<RemoveAccountCalendarRemindersResult> {
+    const response = await api.delete<RemoveAccountCalendarRemindersResult>(
+      `/integrations/google-calendar/accounts/${accountType}/${accountId}/reminders`
     );
     return response.data;
   },

@@ -29,7 +29,9 @@ export interface AccountCalendarState {
   skippedPaidCount: number;
   skippedOverdueCount: number;
   alreadyLinkedCount: number;
+  removableCount: number;
   canSchedule: boolean;
+  canRemove: boolean;
 }
 
 /**
@@ -49,7 +51,9 @@ export function deriveAccountCalendarState(
     skippedPaidCount: 0,
     skippedOverdueCount: 0,
     alreadyLinkedCount: 0,
+    removableCount: 0,
     canSchedule: false,
+    canRemove: false,
   };
 
   if (
@@ -67,11 +71,19 @@ export function deriveAccountCalendarState(
   let skippedPaidCount = 0;
   let skippedOverdueCount = 0;
   let alreadyLinkedCount = 0;
+  let futureLinkedCount = 0;
+  let removableCount = 0;
 
   for (const inst of installments) {
     const reminder = inst.calendarReminder;
+    const isFutureOpen = inst.status !== 'PAID' && !inst.isOverdue;
+
     if (reminder) {
       alreadyLinkedCount += 1;
+      if (isFutureOpen) {
+        futureLinkedCount += 1;
+        removableCount += 1;
+      }
       if (reminder.syncStatus === 'SYNCED') syncedCount += 1;
       else if (reminder.syncStatus === 'FAILED') failedCount += 1;
       else if (reminder.syncStatus === 'REAUTH_REQUIRED') reauthCount += 1;
@@ -92,6 +104,7 @@ export function deriveAccountCalendarState(
   }
 
   const isActive = calendarStatus.status === 'ACTIVE';
+  const canRemove = removableCount > 0;
 
   if (reauthCount > 0) {
     return {
@@ -103,7 +116,9 @@ export function deriveAccountCalendarState(
       skippedPaidCount,
       skippedOverdueCount,
       alreadyLinkedCount,
+      removableCount,
       canSchedule: false,
+      canRemove,
     };
   }
 
@@ -117,11 +132,13 @@ export function deriveAccountCalendarState(
       skippedPaidCount,
       skippedOverdueCount,
       alreadyLinkedCount,
+      removableCount,
       canSchedule: isActive && eligibleCount > 0,
+      canRemove,
     };
   }
 
-  if (alreadyLinkedCount > 0 && eligibleCount > 0) {
+  if (futureLinkedCount > 0 && eligibleCount > 0) {
     return {
       kind: 'partial',
       eligibleCount,
@@ -131,11 +148,13 @@ export function deriveAccountCalendarState(
       skippedPaidCount,
       skippedOverdueCount,
       alreadyLinkedCount,
+      removableCount,
       canSchedule: isActive,
+      canRemove,
     };
   }
 
-  if (alreadyLinkedCount > 0 && eligibleCount === 0) {
+  if (futureLinkedCount > 0 && eligibleCount === 0) {
     return {
       kind: 'synced',
       eligibleCount,
@@ -145,7 +164,9 @@ export function deriveAccountCalendarState(
       skippedPaidCount,
       skippedOverdueCount,
       alreadyLinkedCount,
+      removableCount,
       canSchedule: false,
+      canRemove,
     };
   }
 
@@ -159,7 +180,9 @@ export function deriveAccountCalendarState(
       skippedPaidCount,
       skippedOverdueCount,
       alreadyLinkedCount,
+      removableCount,
       canSchedule: true,
+      canRemove: false,
     };
   }
 
@@ -172,7 +195,9 @@ export function deriveAccountCalendarState(
     skippedPaidCount,
     skippedOverdueCount,
     alreadyLinkedCount,
+    removableCount,
     canSchedule: false,
+    canRemove: false,
   };
 }
 
@@ -334,6 +359,7 @@ export function deriveRecurrenceCalendarState(
 
 export type CalendarMenuActionKind =
   | 'schedule'
+  | 'remove'
   | 'subscribe'
   | 'connect'
   | 'reconnect'
@@ -349,6 +375,36 @@ export interface CalendarMenuAction {
 
 function pluralize(count: number, singular: string, plural: string): string {
   return count === 1 ? singular : plural;
+}
+
+/**
+ * Resolve a ação secundária (ou direta em `synced`) para remover os lembretes
+ * futuros em aberto de uma conta do Google Calendar do usuário logado.
+ */
+export function getAccountCalendarRemoveAction(
+  state: AccountCalendarState,
+  calendarStatus?: GoogleCalendarStatusResponse
+): CalendarMenuAction | null {
+  if (
+    !calendarStatus?.configured ||
+    calendarStatus.status === 'DISCONNECTED' ||
+    !state.canRemove ||
+    state.removableCount <= 0
+  ) {
+    return null;
+  }
+
+  const count = state.removableCount;
+  return {
+    label: 'Remover do Google Calendar',
+    helperText:
+      count === 1
+        ? 'Remove 1 lembrete futuro da sua agenda'
+        : `Remove ${count} lembretes futuros da sua agenda`,
+    disabled: false,
+    action: 'remove',
+    color: 'warning',
+  };
 }
 
 /**
@@ -429,6 +485,10 @@ export function getAccountCalendarMenuAction(
   }
 
   if (state.kind === 'synced') {
+    const removeAction = getAccountCalendarRemoveAction(state, calendarStatus);
+    if (removeAction) {
+      return removeAction;
+    }
     return {
       label: 'Google Calendar',
       helperText: 'Todas as parcelas futuras já estão na sua agenda',

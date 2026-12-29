@@ -160,6 +160,27 @@ export class GoogleCalendarController {
     });
   }
 
+  @Delete('accounts/:accountType/:accountId/reminders')
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Remove lembretes no Google Calendar de parcelas futuras em aberto de uma conta existente',
+  })
+  async removeAccountReminders(
+    @Param('accountType') accountType: string,
+    @Param('accountId') accountId: string,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('organizationId') organizationId: string
+  ) {
+    return this.syncService.removeAccountReminders({
+      userId,
+      organizationId,
+      accountType: this.parseAccountType(accountType),
+      accountId,
+    });
+  }
+
   @Post('recurrences/:recurrenceId/subscription')
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)

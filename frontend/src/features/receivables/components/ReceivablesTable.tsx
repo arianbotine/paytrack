@@ -56,6 +56,10 @@ interface ReceivablesTableProps {
   onToggleBatchSelect?: (item: BatchSelectableItem) => void;
   calendarStatus?: GoogleCalendarStatusResponse;
   onAddCalendarReminder?: (receivable: Receivable) => void;
+  onRemoveCalendarReminder?: (
+    receivable: Receivable,
+    removableCount: number
+  ) => void;
   onCancelRecurrence?: (
     recurrence: AccountRecurrenceSummary,
     counterpartyName: string

@@ -86,6 +86,7 @@ describe('CalendarReminderSyncService', () => {
       findByPayableInstallmentIds: vi.fn().mockResolvedValue([]),
       findByUserAndPayableInstallments: vi.fn().mockResolvedValue([]),
       findByUserAndReceivableInstallments: vi.fn().mockResolvedValue([]),
+      findFutureOpenEventsForUserByAccountId: vi.fn().mockResolvedValue([]),
       findLatestTemplatesForPayableAllUsers: vi.fn().mockResolvedValue([]),
       findLatestTemplatesForReceivableAllUsers: vi.fn().mockResolvedValue([]),
       findByIdForUserAndOrg: vi.fn().mockResolvedValue(null),
@@ -1170,6 +1171,164 @@ describe('CalendarReminderSyncService', () => {
       );
 
       expect(reminderEventsRepo.create).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('removeAccountReminders', () => {
+    const payableFixture = {
+      id: 'pay-1',
+      organizationId: 'org-1',
+      notes: null,
+      vendor: { name: 'Fornecedor X' },
+      category: { name: 'Energia' },
+      installments: [
+        {
+          id: 'inst-1',
+          installmentNumber: 1,
+          amount: 100,
+          paidAmount: 0,
+          dueDate: new Date('2027-01-20T00:00:00.000Z'),
+          status: AccountStatus.PENDING,
+          notes: null,
+        },
+      ],
+    };
+
+    it('remove apenas vínculos futuros em aberto e exclui eventos no Google preservando histórico', async () => {
+      payablesRepo.findByIdWithCompleteDetails.mockResolvedValue(payableFixture);
+      reminderEventsRepo.findFutureOpenEventsForUserByAccountId.mockResolvedValue([
+        {
+          id: 'rem-future-1',
+          userId: 'user-1',
+          googleEventId: 'g-future-1',
+        },
+        {
+          id: 'rem-future-2',
+          userId: 'user-1',
+          googleEventId: 'g-future-2',
+        },
+      ]);
+
+      const result = await service.removeAccountReminders({
+        userId: 'user-1',
+        organizationId: 'org-1',
+        accountType: CalendarAccountType.PAYABLE,
+        accountId: 'pay-1',
+      });
+
+      expect(result).toEqual({
+        removed: true,
+        removedFutureReminders: 2,
+      });
+      expect(
+        reminderEventsRepo.findFutureOpenEventsForUserByAccountId
+      ).toHaveBeenCalledWith(
+        'org-1',
+        'user-1',
+        'pay-1',
+        CalendarAccountType.PAYABLE,
+        expect.any(Date)
+      );
+      expect(reminderEventsRepo.deleteByIds).toHaveBeenCalledWith([
+        'rem-future-1',
+        'rem-future-2',
+      ]);
+      expect(apiClient.deleteEvent).toHaveBeenCalledTimes(2);
+    });
+
+    it('é idempotente quando não há lembretes futuros em aberto vinculados', async () => {
+      payablesRepo.findByIdWithCompleteDetails.mockResolvedValue(payableFixture);
+      reminderEventsRepo.findFutureOpenEventsForUserByAccountId.mockResolvedValue([]);
+
+      const result = await service.removeAccountReminders({
+        userId: 'user-1',
+        organizationId: 'org-1',
+        accountType: CalendarAccountType.PAYABLE,
+        accountId: 'pay-1',
+      });
+
+      expect(result).toEqual({
+        removed: true,
+        removedFutureReminders: 0,
+      });
+      expect(reminderEventsRepo.deleteByIds).not.toHaveBeenCalled();
+      expect(apiClient.deleteEvent).not.toHaveBeenCalled();
+    });
+
+    it('remove vínculos locais mesmo com conexão em REAUTH_REQUIRED ou erro na API do Google', async () => {
+      payablesRepo.findByIdWithCompleteDetails.mockResolvedValue(payableFixture);
+      reminderEventsRepo.findFutureOpenEventsForUserByAccountId.mockResolvedValue([
+        {
+          id: 'rem-reauth-1',
+          userId: 'user-1',
+          googleEventId: 'g-reauth-1',
+        },
+      ]);
+      connectionsRepo.findByUserIds.mockResolvedValue([
+        {
+          ...baseConnection,
+          status: GoogleCalendarConnectionStatus.REAUTH_REQUIRED,
+        },
+      ]);
+      oauthService.ensureValidAccessToken.mockRejectedValue(
+        new GoogleCalendarApiError('invalid_grant', 401, true)
+      );
+
+      const result = await service.removeAccountReminders({
+        userId: 'user-1',
+        organizationId: 'org-1',
+        accountType: CalendarAccountType.PAYABLE,
+        accountId: 'pay-1',
+      });
+
+      expect(result).toEqual({
+        removed: true,
+        removedFutureReminders: 1,
+      });
+      expect(reminderEventsRepo.deleteByIds).toHaveBeenCalledWith(['rem-reauth-1']);
+    });
+
+    it('rejeita com 404 quando a conta não pertence à organização ativa', async () => {
+      payablesRepo.findByIdWithCompleteDetails.mockResolvedValue(null);
+
+      await expect(
+        service.removeAccountReminders({
+          userId: 'user-1',
+          organizationId: 'org-outra',
+          accountType: CalendarAccountType.PAYABLE,
+          accountId: 'pay-1',
+        })
+      ).rejects.toThrow(NotFoundException);
+
+      expect(reminderEventsRepo.deleteByIds).not.toHaveBeenCalled();
+    });
+
+    it('scheduleForAppendedInstallments não propaga quando não há template em aberto', async () => {
+      reminderEventsRepo.findLatestTemplatesForPayableAllUsers.mockResolvedValue([]);
+
+      await service.scheduleForAppendedInstallments({
+        account: {
+          organizationId: 'org-1',
+          organizationName: 'Empresa Alpha',
+          accountId: 'pay-1',
+          accountType: CalendarAccountType.PAYABLE,
+          counterpartyName: 'Fornecedor X',
+        },
+        installments: [
+          {
+            id: 'inst-new',
+            installmentNumber: 3,
+            totalInstallments: 3,
+            amount: 200,
+            settledAmount: 0,
+            dueDate: new Date('2027-03-20T00:00:00.000Z'),
+            status: AccountStatus.PENDING,
+          },
+        ],
+      });
+
+      expect(reminderEventsRepo.create).not.toHaveBeenCalled();
+      expect(apiClient.insertEvent).not.toHaveBeenCalled();
     });
   });
 });

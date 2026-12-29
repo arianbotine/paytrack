@@ -212,7 +212,10 @@ export class CalendarReminderEventsRepository {
     return db.calendarReminderEvent.findMany({
       where: {
         organizationId,
-        payableInstallment: { payableId },
+        payableInstallment: {
+          payableId,
+          status: { not: AccountStatus.PAID },
+        },
       },
       orderBy: { createdAt: 'desc' },
       distinct: ['userId'],
@@ -231,7 +234,10 @@ export class CalendarReminderEventsRepository {
     return db.calendarReminderEvent.findMany({
       where: {
         organizationId,
-        receivableInstallment: { receivableId },
+        receivableInstallment: {
+          receivableId,
+          status: { not: AccountStatus.PAID },
+        },
       },
       orderBy: { createdAt: 'desc' },
       distinct: ['userId'],
@@ -410,6 +416,42 @@ export class CalendarReminderEventsRepository {
                   recurrenceId,
                   status: AccountStatus.PENDING,
                 },
+              },
+            }),
+      },
+    });
+  }
+
+  /**
+   * Busca vínculos de um usuário específicos às parcelas futuras em aberto
+   * (`dueDate >= todayDate` e `status != PAID`) de uma conta única ou parcelada.
+   */
+  async findFutureOpenEventsForUserByAccountId(
+    organizationId: string,
+    userId: string,
+    accountId: string,
+    accountType: CalendarAccountType,
+    todayDate: Date,
+    tx?: TransactionContext
+  ): Promise<CalendarReminderEvent[]> {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.calendarReminderEvent.findMany({
+      where: {
+        organizationId,
+        userId,
+        ...(accountType === CalendarAccountType.PAYABLE
+          ? {
+              payableInstallment: {
+                payableId: accountId,
+                dueDate: { gte: todayDate },
+                status: { not: AccountStatus.PAID },
+              },
+            }
+          : {
+              receivableInstallment: {
+                receivableId: accountId,
+                dueDate: { gte: todayDate },
+                status: { not: AccountStatus.PAID },
               },
             }),
       },
