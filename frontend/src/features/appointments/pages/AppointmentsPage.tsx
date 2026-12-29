@@ -8,13 +8,13 @@ import {
   Stack,
   ToggleButton,
   ToggleButtonGroup,
-  Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import AddIcon from '@mui/icons-material/Add';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import TuneIcon from '@mui/icons-material/Tune';
 import {
   addDays,
@@ -63,6 +63,8 @@ import {
 import { AppointmentFormDialog } from '../components/AppointmentFormDialog';
 import { AppointmentDetailDrawer } from '../components/AppointmentDetailDrawer';
 import { AvailabilityDialog } from '../components/AvailabilityDialog';
+import { PeriodDatePicker } from '../components/PeriodDatePicker';
+import { NextAvailableSlotsPopover } from '../components/NextAvailableSlotsPopover';
 import type {
   Appointment,
   AppointmentStatus,
@@ -109,10 +111,13 @@ export function AppointmentsPage() {
   const [slotPrefill, setSlotPrefill] = useState<{
     date?: string;
     startTime?: string;
+    durationMinutes?: number;
   }>({});
   const [outsideWarning, setOutsideWarning] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [availabilityOpen, setAvailabilityOpen] = useState(false);
+  const [nextSlotsAnchorEl, setNextSlotsAnchorEl] =
+    useState<HTMLElement | null>(null);
   const [receivableAppointment, setReceivableAppointment] =
     useState<Appointment | null>(null);
 
@@ -200,10 +205,14 @@ export function AppointmentsPage() {
     return format(currentDate, "EEEE, dd 'de' MMM yyyy", { locale: ptBR });
   }, [activeView, currentDate]);
 
-  const handleOpenCreate = (date?: string, startTime?: string) => {
+  const handleOpenCreate = (
+    date?: string,
+    startTime?: string,
+    durationMinutes?: number
+  ) => {
     setEditingAppointment(null);
     setRescheduleSource(null);
-    setSlotPrefill({ date, startTime });
+    setSlotPrefill({ date, startTime, durationMinutes });
     setOutsideWarning(null);
     setFormError(null);
     setFormOpen(true);
@@ -353,7 +362,14 @@ export function AppointmentsPage() {
         spacing={1.5}
         sx={{ mb: 2 }}
       >
-        <Stack direction="row" spacing={1} alignItems="center">
+        <Stack
+          direction="row"
+          spacing={0.75}
+          alignItems="center"
+          flexWrap="wrap"
+          useFlexGap
+          sx={{ minWidth: 0 }}
+        >
           <IconButton
             size="small"
             aria-label="Período anterior"
@@ -375,41 +391,73 @@ export function AppointmentsPage() {
           >
             <ChevronRightIcon />
           </IconButton>
-          <Typography
-            variant="subtitle1"
-            fontWeight={600}
-            sx={{ ml: 1, textTransform: 'capitalize' }}
-            noWrap
-          >
-            {periodLabel}
-          </Typography>
+          <PeriodDatePicker
+            currentDate={currentDate}
+            periodLabel={periodLabel}
+            highlightWeek={activeView === 'week'}
+            onSelectDate={d => setCurrentDate(d)}
+          />
         </Stack>
 
-        {isMobile ? (
-          <ToggleButtonGroup
-            value={mobileView}
-            exclusive
-            size="small"
-            fullWidth
-            onChange={(_, val) => val && setMobileView(val)}
-          >
-            <ToggleButton value="day">Dia</ToggleButton>
-            <ToggleButton value="list">Lista</ToggleButton>
-          </ToggleButtonGroup>
-        ) : (
-          <ToggleButtonGroup
-            value={desktopView}
-            exclusive
-            size="small"
-            onChange={(_, val) => val && setDesktopView(val)}
-          >
-            <ToggleButton value="day">Dia</ToggleButton>
-            <ToggleButton value="week">Semana</ToggleButton>
-            <ToggleButton value="month">Mês</ToggleButton>
-            <ToggleButton value="list">Lista</ToggleButton>
-          </ToggleButtonGroup>
-        )}
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1}
+          alignItems={{ xs: 'stretch', sm: 'center' }}
+        >
+          {canManageAppointments && (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<EventAvailableIcon fontSize="small" />}
+              onClick={e => setNextSlotsAnchorEl(e.currentTarget)}
+              aria-haspopup="dialog"
+              aria-expanded={Boolean(nextSlotsAnchorEl)}
+              sx={{ whiteSpace: 'nowrap' }}
+            >
+              Próximo horário
+            </Button>
+          )}
+
+          {isMobile ? (
+            <ToggleButtonGroup
+              value={mobileView}
+              exclusive
+              size="small"
+              fullWidth
+              onChange={(_, val) => val && setMobileView(val)}
+            >
+              <ToggleButton value="day">Dia</ToggleButton>
+              <ToggleButton value="list">Lista</ToggleButton>
+            </ToggleButtonGroup>
+          ) : (
+            <ToggleButtonGroup
+              value={desktopView}
+              exclusive
+              size="small"
+              onChange={(_, val) => val && setDesktopView(val)}
+            >
+              <ToggleButton value="day">Dia</ToggleButton>
+              <ToggleButton value="week">Semana</ToggleButton>
+              <ToggleButton value="month">Mês</ToggleButton>
+              <ToggleButton value="list">Lista</ToggleButton>
+            </ToggleButtonGroup>
+          )}
+        </Stack>
       </Stack>
+
+      {canManageAppointments && (
+        <NextAvailableSlotsPopover
+          open={Boolean(nextSlotsAnchorEl)}
+          anchorEl={nextSlotsAnchorEl}
+          hasRulesConfigured={(rulesData?.rules.length ?? 0) > 0}
+          defaultDurationMinutes={rulesData?.defaultDurationMinutes ?? 60}
+          onSelectSlot={(date, startTime, durationMinutes) =>
+            handleOpenCreate(date, startTime, durationMinutes)
+          }
+          onOpenAvailability={() => setAvailabilityOpen(true)}
+          onClose={() => setNextSlotsAnchorEl(null)}
+        />
+      )}
 
       {loadingAppointments ? (
         <Stack spacing={1.5}>
@@ -492,6 +540,7 @@ export function AppointmentsPage() {
         rescheduleSource={rescheduleSource}
         initialDate={slotPrefill.date}
         initialStartTime={slotPrefill.startTime}
+        initialDurationMinutes={slotPrefill.durationMinutes}
         defaultDurationMinutes={rulesData?.defaultDurationMinutes ?? 60}
         customers={customers}
         isSubmitting={createAppointment.isPending || updateAppointment.isPending}

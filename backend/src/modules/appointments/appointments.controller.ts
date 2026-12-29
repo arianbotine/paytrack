@@ -20,6 +20,7 @@ import {
   AvailabilityQueryDto,
   CreateAppointmentDto,
   CreateSchedulingBlockDto,
+  NextAvailabilityQueryDto,
   SchedulingBlockFilterDto,
   UpdateAppointmentDto,
   UpdateAppointmentStatusDto,
@@ -88,6 +89,20 @@ export class AppointmentsController {
     @Query() query: AvailabilityQueryDto
   ) {
     return this.appointmentsService.getAvailableSlots(organizationId, query);
+  }
+
+  @Get('availability/next')
+  @ApiOperation({
+    summary: 'Consultar os próximos horários livres futuros da organização',
+  })
+  getNextAvailableSlots(
+    @CurrentUser('organizationId') organizationId: string,
+    @Query() query: NextAvailabilityQueryDto
+  ) {
+    return this.appointmentsService.getNextAvailableSlots(
+      organizationId,
+      query
+    );
   }
 
   @Get()

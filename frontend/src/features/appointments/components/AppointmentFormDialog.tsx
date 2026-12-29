@@ -20,10 +20,15 @@ import {
   useTheme,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { format } from 'date-fns';
 import type { Customer } from '@/features/receivables/types';
-import { useAvailableSlots } from '../hooks/useAppointments';
+import {
+  useAvailableSlots,
+  useNextAvailableSlots,
+} from '../hooks/useAppointments';
+import { groupNextSlotsByDate } from '../utils/nextSlots';
 import type {
   Appointment,
   CreateAppointmentPayload,
@@ -36,6 +41,7 @@ interface AppointmentFormDialogProps {
   rescheduleSource?: Appointment | null;
   initialDate?: string;
   initialStartTime?: string;
+  initialDurationMinutes?: number;
   defaultDurationMinutes?: number;
   customers: Customer[];
   isSubmitting: boolean;
@@ -124,6 +130,7 @@ export function AppointmentFormDialog({
   rescheduleSource = null,
   initialDate,
   initialStartTime,
+  initialDurationMinutes,
   defaultDurationMinutes = 60,
   customers,
   isSubmitting,
@@ -137,6 +144,7 @@ export function AppointmentFormDialog({
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const isEditing = Boolean(appointment);
   const isReschedulingAsNew = !isEditing && Boolean(rescheduleSource);
+  const showRescheduleNextSlots = isEditing || isReschedulingAsNew;
 
   const [customerId, setCustomerId] = useState('');
   const [date, setDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
@@ -153,6 +161,7 @@ export function AppointmentFormDialog({
   const [notes, setNotes] = useState('');
   const [allowOutsideAvailability, setAllowOutsideAvailability] =
     useState(false);
+  const [nextSlotsExpanded, setNextSlotsExpanded] = useState(false);
   const feedbackAnchorRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -166,6 +175,7 @@ export function AppointmentFormDialog({
   useEffect(() => {
     if (!open) return;
     onClearWarnings?.();
+    setNextSlotsExpanded(false);
 
     if (appointment) {
       const start = new Date(appointment.startsAt);
@@ -209,7 +219,10 @@ export function AppointmentFormDialog({
       const nextStart = initialStartTime || '09:00';
       const clampedDefault = Math.min(
         MAX_DURATION_MINUTES,
-        Math.max(MIN_DURATION_MINUTES, defaultDurationMinutes)
+        Math.max(
+          MIN_DURATION_MINUTES,
+          initialDurationMinutes ?? defaultDurationMinutes
+        )
       );
       setCustomerId('');
       setDate(initialDate || format(new Date(), 'yyyy-MM-dd'));
@@ -226,6 +239,7 @@ export function AppointmentFormDialog({
     rescheduleSource,
     initialDate,
     initialStartTime,
+    initialDurationMinutes,
     defaultDurationMinutes,
   ]);
 
@@ -248,6 +262,29 @@ export function AppointmentFormDialog({
   const { data: availability, isLoading: loadingSlots } = useAvailableSlots(
     { date, durationMinutes: debouncedDurationMinutes },
     open && Boolean(date) && isValidDuration(debouncedDurationMinutes)
+  );
+
+  const {
+    data: nextAvailability,
+    isLoading: loadingNextSlots,
+    isError: nextSlotsError,
+    refetch: refetchNextSlots,
+  } = useNextAvailableSlots(
+    {
+      durationMinutes: debouncedDurationMinutes,
+      limit: 5,
+      horizonDays: 60,
+      excludeAppointmentId: isEditing ? appointment?.id : undefined,
+    },
+    open &&
+      showRescheduleNextSlots &&
+      nextSlotsExpanded &&
+      isValidDuration(debouncedDurationMinutes)
+  );
+
+  const groupedNextSlots = useMemo(
+    () => groupNextSlotsByDate(nextAvailability?.slots ?? []),
+    [nextAvailability?.slots]
   );
 
   const selectedCustomer = useMemo(
@@ -349,6 +386,19 @@ export function AppointmentFormDialog({
   const handleSlotPick = (slotStartsAt: string) => {
     const picked = new Date(slotStartsAt);
     const nextStart = format(picked, 'HH:mm');
+    setStartTime(nextStart);
+    const activeDuration = isValidDuration(parsedDuration)
+      ? parsedDuration
+      : debouncedDurationMinutes;
+    setEndTime(computeEndTime(nextStart, activeDuration));
+    setAllowOutsideAvailability(false);
+    onClearWarnings?.();
+  };
+
+  const handleNextSlotPick = (slotDate: string, slotStartsAt: string) => {
+    const picked = new Date(slotStartsAt);
+    const nextStart = format(picked, 'HH:mm');
+    setDate(slotDate);
     setStartTime(nextStart);
     const activeDuration = isValidDuration(parsedDuration)
       ? parsedDuration
@@ -472,6 +522,131 @@ export function AppointmentFormDialog({
               )}
               noOptionsText="Nenhum cliente encontrado"
             />
+
+            {showRescheduleNextSlots && (
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  bgcolor: 'background.default',
+                }}
+              >
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  alignItems={{ xs: 'stretch', sm: 'center' }}
+                  justifyContent="space-between"
+                  spacing={1}
+                >
+                  <Box>
+                    <Typography
+                      variant="caption"
+                      fontWeight={600}
+                      color="text.primary"
+                      sx={{ display: 'block' }}
+                    >
+                      Remarcação rápida
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Encontre os próximos horários livres para{' '}
+                      {debouncedDurationMinutes} min
+                    </Typography>
+                  </Box>
+                  <Button
+                    size="small"
+                    variant={nextSlotsExpanded ? 'text' : 'outlined'}
+                    startIcon={<EventAvailableIcon fontSize="small" />}
+                    onClick={() => {
+                      if (nextSlotsExpanded) {
+                        refetchNextSlots();
+                      } else {
+                        setNextSlotsExpanded(true);
+                      }
+                    }}
+                    disabled={!isValidDuration(debouncedDurationMinutes)}
+                    sx={{ whiteSpace: 'nowrap' }}
+                  >
+                    {nextSlotsExpanded
+                      ? 'Atualizar horários'
+                      : 'Buscar próximos horários'}
+                  </Button>
+                </Stack>
+
+                {nextSlotsExpanded && (
+                  <Box sx={{ mt: 1.5 }}>
+                    {loadingNextSlots ? (
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <CircularProgress size={16} />
+                        <Typography variant="body2" color="text.secondary">
+                          Buscando próximos horários livres...
+                        </Typography>
+                      </Stack>
+                    ) : nextSlotsError ? (
+                      <Alert severity="error">
+                        Não foi possível consultar os próximos horários livres.
+                      </Alert>
+                    ) : groupedNextSlots.length === 0 ? (
+                      <Typography variant="body2" color="text.secondary">
+                        Nenhum horário livre encontrado nos próximos{' '}
+                        {nextAvailability?.horizonDays ?? 60} dias para esta
+                        duração.
+                      </Typography>
+                    ) : (
+                      <Stack spacing={1.25}>
+                        {groupedNextSlots.map(group => (
+                          <Box key={group.date}>
+                            <Typography
+                              variant="caption"
+                              fontWeight={600}
+                              color="text.secondary"
+                              sx={{ display: 'block', mb: 0.5 }}
+                            >
+                              {group.label}
+                            </Typography>
+                            <Box
+                              sx={{
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                gap: 0.75,
+                              }}
+                            >
+                              {group.slots.map(slot => {
+                                const timeLabel = format(
+                                  new Date(slot.startsAt),
+                                  'HH:mm'
+                                );
+                                const isSelected =
+                                  slot.date === date && timeLabel === startTime;
+                                return (
+                                  <Chip
+                                    key={slot.startsAt}
+                                    label={timeLabel}
+                                    size="small"
+                                    color={isSelected ? 'primary' : 'default'}
+                                    variant={isSelected ? 'filled' : 'outlined'}
+                                    onClick={() =>
+                                      handleNextSlotPick(
+                                        slot.date,
+                                        slot.startsAt
+                                      )
+                                    }
+                                    sx={{
+                                      fontVariantNumeric: 'tabular-nums',
+                                      minHeight: isMobile ? 36 : 26,
+                                    }}
+                                  />
+                                );
+                              })}
+                            </Box>
+                          </Box>
+                        ))}
+                      </Stack>
+                    )}
+                  </Box>
+                )}
+              </Box>
+            )}
 
             <Box
               sx={{

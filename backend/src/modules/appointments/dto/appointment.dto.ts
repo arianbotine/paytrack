@@ -109,6 +109,42 @@ export class AvailabilityQueryDto {
   durationMinutes?: number;
 }
 
+export class NextAvailabilityQueryDto {
+  @ApiPropertyOptional({ example: 60, minimum: 5, maximum: 480 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(5)
+  @Max(480)
+  @IsOptional()
+  durationMinutes?: number;
+
+  @ApiPropertyOptional({ example: 5, minimum: 1, maximum: 10 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  @IsOptional()
+  limit?: number;
+
+  @ApiPropertyOptional({ example: '2026-12-29T18:00:00.000Z' })
+  @IsDateString({}, { message: 'Parâmetro from inválido' })
+  @IsOptional()
+  from?: string;
+
+  @ApiPropertyOptional({ example: 60, minimum: 1, maximum: 90 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  @IsOptional()
+  horizonDays?: number;
+
+  @ApiPropertyOptional({ example: 'uuid-do-agendamento' })
+  @IsUUID('4', { message: 'Identificador de agendamento inválido' })
+  @IsOptional()
+  excludeAppointmentId?: string;
+}
+
 export class CreateAppointmentDto {
   @ApiProperty({ example: 'uuid-do-cliente' })
   @IsUUID('4', { message: 'Cliente inválido' })

@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import {
   computeAvailableSlots,
   evaluateSlotAvailability,
+  findNextAvailableSlots,
   getDayRangeUtc,
   validateAvailabilityRules,
   zonedLocalToUtc,
@@ -142,5 +143,84 @@ describe('availability.utils', () => {
       blocks: [],
     });
     expect(outside.withinRules).toBe(false);
+  });
+
+  it('finds next available slots filtering past times on the current day and skipping blocked days', () => {
+    const rules = [
+      { dayOfWeek: 2, startTime: '08:00', endTime: '11:00' },
+      { dayOfWeek: 3, startTime: '08:00', endTime: '12:00' },
+      { dayOfWeek: 4, startTime: '08:00', endTime: '12:00' },
+    ];
+    const anchorUtc = zonedLocalToUtc(2026, 12, 29, 9, 30, timeZone);
+
+    const slots = findNextAvailableSlots({
+      anchorUtc,
+      durationMinutes: 60,
+      stepMinutes: 60,
+      limit: 3,
+      horizonDays: 10,
+      timeZone,
+      rules,
+      blocks: [
+        {
+          startsAt: zonedLocalToUtc(2026, 12, 30, 0, 0, timeZone),
+          endsAt: zonedLocalToUtc(2026, 12, 31, 0, 0, timeZone),
+        },
+      ],
+      activeAppointments: [],
+    });
+
+    expect(slots).toEqual([
+      {
+        date: '2026-12-29',
+        startsAt: '2026-12-29T13:00:00.000Z',
+        endsAt: '2026-12-29T14:00:00.000Z',
+      },
+      {
+        date: '2026-12-31',
+        startsAt: '2026-12-31T11:00:00.000Z',
+        endsAt: '2026-12-31T12:00:00.000Z',
+      },
+      {
+        date: '2026-12-31',
+        startsAt: '2026-12-31T12:00:00.000Z',
+        endsAt: '2026-12-31T13:00:00.000Z',
+      },
+    ]);
+  });
+
+  it('returns empty array when no rules exist or entire horizon is blocked', () => {
+    const anchorUtc = zonedLocalToUtc(2026, 12, 29, 9, 0, timeZone);
+
+    expect(
+      findNextAvailableSlots({
+        anchorUtc,
+        durationMinutes: 60,
+        limit: 5,
+        horizonDays: 14,
+        timeZone,
+        rules: [],
+        blocks: [],
+        activeAppointments: [],
+      })
+    ).toEqual([]);
+
+    expect(
+      findNextAvailableSlots({
+        anchorUtc,
+        durationMinutes: 60,
+        limit: 5,
+        horizonDays: 3,
+        timeZone,
+        rules: [{ dayOfWeek: 2, startTime: '08:00', endTime: '12:00' }],
+        blocks: [
+          {
+            startsAt: zonedLocalToUtc(2026, 12, 29, 0, 0, timeZone),
+            endsAt: zonedLocalToUtc(2027, 1, 2, 0, 0, timeZone),
+          },
+        ],
+        activeAppointments: [],
+      })
+    ).toEqual([]);
   });
 });

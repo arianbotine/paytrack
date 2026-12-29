@@ -7,6 +7,8 @@ import type {
   AvailabilitySlotsResponse,
   CreateAppointmentPayload,
   CreateSchedulingBlockPayload,
+  NextAvailabilitySlotsResponse,
+  NextAvailableSlotsParams,
   SchedulingBlock,
   UpdateAppointmentPayload,
   UpdateAppointmentStatusPayload,
@@ -109,6 +111,16 @@ export const appointmentsService = {
   }): Promise<AvailabilitySlotsResponse> {
     const response = await api.get<AvailabilitySlotsResponse>(
       '/appointments/availability',
+      { params }
+    );
+    return response.data;
+  },
+
+  async getNextAvailableSlots(
+    params?: NextAvailableSlotsParams
+  ): Promise<NextAvailabilitySlotsResponse> {
+    const response = await api.get<NextAvailabilitySlotsResponse>(
+      '/appointments/availability/next',
       { params }
     );
     return response.data;

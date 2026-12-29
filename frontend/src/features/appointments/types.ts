@@ -73,6 +73,28 @@ export interface AvailabilitySlotsResponse {
   slots: AvailableSlot[];
 }
 
+export interface NextAvailableSlot {
+  date: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+export interface NextAvailabilitySlotsResponse {
+  timeZone: string;
+  durationMinutes: number;
+  horizonDays: number;
+  searchedFrom: string;
+  slots: NextAvailableSlot[];
+}
+
+export interface NextAvailableSlotsParams {
+  durationMinutes?: number;
+  limit?: number;
+  from?: string;
+  horizonDays?: number;
+  excludeAppointmentId?: string;
+}
+
 export interface CreateAppointmentPayload {
   customerId: string;
   startsAt: string;

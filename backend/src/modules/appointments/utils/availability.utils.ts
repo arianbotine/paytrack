@@ -11,6 +11,12 @@ export interface AvailabilityRuleWindow {
   endTime: string;
 }
 
+export interface NextAvailableSlot {
+  date: string;
+  startsAt: string;
+  endsAt: string;
+}
+
 export interface ZonedDateParts {
   year: number;
   month: number;
@@ -345,4 +351,73 @@ export function evaluateSlotAvailability(params: {
     withinRules,
     blockedBy: conflictingBlock,
   };
+}
+
+/**
+ * Busca os próximos horários livres futuros a partir de `anchorUtc`, iterando dia a dia
+ * no fuso horário da organização até atingir `limit` ou esgotar `horizonDays`.
+ */
+export function findNextAvailableSlots(params: {
+  anchorUtc: Date;
+  durationMinutes: number;
+  limit: number;
+  horizonDays: number;
+  stepMinutes?: number;
+  timeZone: string;
+  rules: AvailabilityRuleWindow[];
+  blocks: TimeInterval[];
+  activeAppointments: TimeInterval[];
+}): NextAvailableSlot[] {
+  const {
+    anchorUtc,
+    durationMinutes,
+    limit,
+    horizonDays,
+    stepMinutes,
+    timeZone,
+    rules,
+    blocks,
+    activeAppointments,
+  } = params;
+
+  if (rules.length === 0 || limit <= 0 || horizonDays <= 0) {
+    return [];
+  }
+
+  const anchorMs = anchorUtc.getTime();
+  const anchorLocal = getZonedDateParts(anchorUtc, timeZone);
+  const results: NextAvailableSlot[] = [];
+
+  for (let offset = 0; offset < horizonDays && results.length < limit; offset++) {
+    const cursorDate = new Date(
+      Date.UTC(anchorLocal.year, anchorLocal.month - 1, anchorLocal.day + offset)
+    );
+    const dateStr = `${cursorDate.getUTCFullYear()}-${String(cursorDate.getUTCMonth() + 1).padStart(2, '0')}-${String(cursorDate.getUTCDate()).padStart(2, '0')}`;
+
+    const daySlots = computeAvailableSlots({
+      date: dateStr,
+      durationMinutes,
+      stepMinutes,
+      timeZone,
+      rules,
+      blocks,
+      activeAppointments,
+    });
+
+    for (const slot of daySlots) {
+      if (new Date(slot.startsAt).getTime() <= anchorMs) {
+        continue;
+      }
+      results.push({
+        date: dateStr,
+        startsAt: slot.startsAt,
+        endsAt: slot.endsAt,
+      });
+      if (results.length >= limit) {
+        break;
+      }
+    }
+  }
+
+  return results;
 }

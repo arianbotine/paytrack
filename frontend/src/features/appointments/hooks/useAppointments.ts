@@ -5,6 +5,7 @@ import type {
   AvailabilityRule,
   CreateAppointmentPayload,
   CreateSchedulingBlockPayload,
+  NextAvailableSlotsParams,
   UpdateAppointmentPayload,
   UpdateAppointmentStatusPayload,
 } from '../types';
@@ -43,6 +44,18 @@ export function useAvailableSlots(
     queryKey: ['appointments', 'available-slots', params],
     queryFn: () => appointmentsService.getAvailableSlots(params),
     enabled: enabled && Boolean(params.date),
+  });
+}
+
+export function useNextAvailableSlots(
+  params: NextAvailableSlotsParams,
+  enabled = false
+) {
+  return useQuery({
+    queryKey: ['appointments', 'next-available-slots', params],
+    queryFn: () => appointmentsService.getNextAvailableSlots(params),
+    enabled,
+    staleTime: 0,
   });
 }
 

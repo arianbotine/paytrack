@@ -16,7 +16,10 @@ import {
   TransactionManager,
 } from '../../infrastructure/database';
 import { AppointmentsService } from './appointments.service';
-import { AvailabilityQueryDto } from './dto/appointment.dto';
+import {
+  AvailabilityQueryDto,
+  NextAvailabilityQueryDto,
+} from './dto/appointment.dto';
 import { SchedulingEnabledGuard } from './scheduling-enabled.guard';
 
 describe('SchedulingEnabledGuard', () => {
@@ -305,5 +308,59 @@ describe('AppointmentsService', () => {
       new Date(response.slots[0].endsAt).getTime() -
       new Date(response.slots[0].startsAt).getTime();
     expect(firstDurationMs).toBe(10 * 60_000);
+  });
+
+  it('queries next available slots with single horizon query and supports excludeAppointmentId', async () => {
+    const validDto = plainToInstance(NextAvailabilityQueryDto, {
+      durationMinutes: 45,
+      limit: 3,
+      horizonDays: 14,
+      excludeAppointmentId: '550e8400-e29b-41d4-a716-446655440000',
+    });
+    expect(await validate(validDto)).toHaveLength(0);
+
+    const invalidLimitDto = plainToInstance(NextAvailabilityQueryDto, {
+      limit: 11,
+    });
+    expect(await validate(invalidLimitDto)).not.toHaveLength(0);
+
+    const response = await service.getNextAvailableSlots('org-1', {
+      durationMinutes: 60,
+      limit: 3,
+      horizonDays: 14,
+      from: '2099-01-06T10:00:00.000Z',
+      excludeAppointmentId: '550e8400-e29b-41d4-a716-446655440000',
+    });
+
+    expect(prismaMock.schedulingBlock.findMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.appointment.findMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.appointment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          organizationId: 'org-1',
+          id: { not: '550e8400-e29b-41d4-a716-446655440000' },
+        }),
+      })
+    );
+    expect(response.durationMinutes).toBe(60);
+    expect(response.horizonDays).toBe(14);
+    expect(response.slots).toHaveLength(3);
+    expect(
+      response.slots.every(
+        slot => new Date(slot.startsAt).getTime() > new Date('2099-01-06T10:00:00.000Z').getTime()
+      )
+    ).toBe(true);
+  });
+
+  it('returns empty next available slots when organization has no weekly rules', async () => {
+    prismaMock.schedulingAvailabilityRule.findMany.mockResolvedValueOnce([]);
+
+    const response = await service.getNextAvailableSlots('org-1', {
+      limit: 5,
+      horizonDays: 30,
+    });
+
+    expect(response.durationMinutes).toBe(60);
+    expect(response.slots).toEqual([]);
   });
 });

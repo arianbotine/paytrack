@@ -23,6 +23,7 @@ import {
   AvailabilityQueryDto,
   CreateAppointmentDto,
   CreateSchedulingBlockDto,
+  NextAvailabilityQueryDto,
   SchedulingBlockFilterDto,
   UpdateAppointmentDto,
   UpdateAppointmentStatusDto,
@@ -31,7 +32,9 @@ import {
 import {
   computeAvailableSlots,
   evaluateSlotAvailability,
+  findNextAvailableSlots,
   getDayRangeUtc,
+  getZonedDateParts,
   validateAvailabilityRules,
   validateTimeZone,
 } from './utils/availability.utils';
@@ -243,6 +246,85 @@ export class AppointmentsService {
       date: query.date,
       timeZone,
       durationMinutes,
+      slots,
+    };
+  }
+
+  /**
+   * Busca os próximos horários livres futuros da organização dentro de um horizonte limitado.
+   *
+   * Executa uma única consulta de bloqueios e agendamentos ativos para evitar round-trips por dia.
+   */
+  async getNextAvailableSlots(
+    organizationId: string,
+    query: NextAvailabilityQueryDto
+  ) {
+    const organization =
+      await this.organizationsRepository.findById(organizationId);
+    if (!organization) {
+      throw new NotFoundException('Organização não encontrada');
+    }
+
+    const timeZone = organization.schedulingTimeZone;
+    const durationMinutes =
+      query.durationMinutes ?? organization.schedulingDefaultDurationMinutes;
+    const limit = query.limit ?? 5;
+    const horizonDays = query.horizonDays ?? 60;
+    const now = new Date();
+    const requestedFrom = query.from ? new Date(query.from) : now;
+    const anchorUtc = requestedFrom.getTime() > now.getTime() ? requestedFrom : now;
+
+    const anchorLocal = getZonedDateParts(anchorUtc, timeZone);
+    const startDateStr = `${anchorLocal.year}-${String(anchorLocal.month).padStart(2, '0')}-${String(anchorLocal.day).padStart(2, '0')}`;
+    const lastDayUtc = new Date(
+      Date.UTC(anchorLocal.year, anchorLocal.month - 1, anchorLocal.day + horizonDays - 1)
+    );
+    const endDateStr = `${lastDayUtc.getUTCFullYear()}-${String(lastDayUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(lastDayUtc.getUTCDate()).padStart(2, '0')}`;
+
+    const rangeStartUtc = getDayRangeUtc(startDateStr, timeZone).startUtc;
+    const rangeEndUtc = getDayRangeUtc(endDateStr, timeZone).endUtc;
+
+    const [rules, blocks, activeAppointments] = await Promise.all([
+      this.prisma.schedulingAvailabilityRule.findMany({
+        where: { organizationId },
+      }),
+      this.prisma.schedulingBlock.findMany({
+        where: {
+          organizationId,
+          startsAt: { lt: rangeEndUtc },
+          endsAt: { gt: rangeStartUtc },
+        },
+      }),
+      this.prisma.appointment.findMany({
+        where: {
+          organizationId,
+          status: { in: ACTIVE_APPOINTMENT_STATUSES },
+          startsAt: { lt: rangeEndUtc },
+          endsAt: { gt: rangeStartUtc },
+          ...(query.excludeAppointmentId
+            ? { id: { not: query.excludeAppointmentId } }
+            : {}),
+        },
+        select: { startsAt: true, endsAt: true },
+      }),
+    ]);
+
+    const slots = findNextAvailableSlots({
+      anchorUtc,
+      durationMinutes,
+      limit,
+      horizonDays,
+      timeZone,
+      rules,
+      blocks,
+      activeAppointments,
+    });
+
+    return {
+      timeZone,
+      durationMinutes,
+      horizonDays,
+      searchedFrom: anchorUtc.toISOString(),
       slots,
     };
   }
