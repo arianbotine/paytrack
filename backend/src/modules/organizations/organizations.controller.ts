@@ -34,9 +34,10 @@ export class OrganizationsController {
   @ApiOperation({ summary: 'Atualizar dados da organização' })
   async update(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('role') role: UserRole,
     @Body() updateDto: UpdateOrganizationDto
   ) {
-    return this.organizationsService.update(organizationId, updateDto);
+    return this.organizationsService.update(organizationId, updateDto, role);
   }
 }
 

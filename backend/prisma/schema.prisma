@@ -107,6 +107,14 @@ enum RecurrenceStatus {
   CANCELLED
 }
 
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
 // ==================== MODELS ====================
 
 model Organization {
@@ -121,6 +129,9 @@ model Organization {
   notificationLeadDays      Int      @default(7) @map("notification_lead_days")
   notificationPollingSeconds Int      @default(60) @map("notification_polling_seconds")
   showOverdueNotifications  Boolean  @default(true) @map("show_overdue_notifications")
+  schedulingEnabled                Boolean @default(false) @map("scheduling_enabled")
+  schedulingDefaultDurationMinutes Int     @default(60) @map("scheduling_default_duration_minutes")
+  schedulingTimeZone               String  @default("America/Sao_Paulo") @map("scheduling_time_zone") @db.VarChar(64)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -142,6 +153,9 @@ model Organization {
   calendarReminderEvents          CalendarReminderEvent[]
   accountRecurrences              AccountRecurrence[]
   recurrenceCalendarSubscriptions RecurrenceCalendarSubscription[]
+  schedulingAvailabilityRules     SchedulingAvailabilityRule[]
+  schedulingBlocks                SchedulingBlock[]
+  appointments                    Appointment[]
 
   @@map("organizations")
 }
@@ -277,6 +291,7 @@ model Customer {
   organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   receivables        Receivable[]
   accountRecurrences AccountRecurrence[]
+  appointments       Appointment[]
 
   @@index([organizationId])
   @@map("customers")
@@ -433,6 +448,9 @@ model Receivable {
   recurrenceId              String? @map("recurrence_id")
   recurrenceOccurrenceIndex Int?    @map("recurrence_occurrence_index")
 
+  // Appointment traceability (1:1)
+  appointmentId String? @unique @map("appointment_id")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -441,6 +459,7 @@ model Receivable {
   customer     Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
   category     Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   recurrence   AccountRecurrence?      @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
+  appointment  Appointment?            @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   tags         ReceivableTag[]
   installments ReceivableInstallment[]
 
@@ -448,6 +467,7 @@ model Receivable {
   @@index([organizationId, status])
   @@index([organizationId, createdAt])
   @@index([organizationId, recurrenceId])
+  @@index([organizationId, appointmentId])
   @@index([customerId])
   @@index([categoryId])
   @@index([organizationId, categoryId])
@@ -762,4 +782,59 @@ model RecurrenceCalendarSubscription {
   @@index([organizationId, userId])
   @@index([recurrenceId])
   @@map("recurrence_calendar_subscriptions")
+}
+
+model SchedulingAvailabilityRule {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  dayOfWeek      Int      @map("day_of_week")
+  startTime      String   @map("start_time") @db.VarChar(5)
+  endTime        String   @map("end_time") @db.VarChar(5)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, dayOfWeek])
+  @@map("scheduling_availability_rules")
+}
+
+model SchedulingBlock {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  startsAt       DateTime @map("starts_at")
+  endsAt         DateTime @map("ends_at")
+  allDay         Boolean  @default(false) @map("all_day")
+  reason         String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, startsAt, endsAt])
+  @@map("scheduling_blocks")
+}
+
+model Appointment {
+  id             String            @id @default(uuid())
+  organizationId String            @map("organization_id")
+  customerId     String            @map("customer_id")
+  startsAt       DateTime          @map("starts_at")
+  endsAt         DateTime          @map("ends_at")
+  status         AppointmentStatus @default(SCHEDULED)
+  notes          String?
+  isOverbook     Boolean           @default(false) @map("is_overbook")
+  cancelledAt    DateTime?         @map("cancelled_at")
+  cancelReason   String?           @map("cancel_reason")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  receivable   Receivable?
+
+  @@index([organizationId, startsAt, endsAt])
+  @@index([organizationId, status, startsAt])
+  @@index([customerId])
+  @@map("appointments")
 }

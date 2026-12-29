@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { format } from 'date-fns';
 import type {
   Receivable,
   ReceivableFormData,
@@ -19,10 +20,19 @@ import {
 } from '../hooks/useReceivables';
 import type { CalendarReminderSubmissionError } from '../../integrations/components/CalendarReminderSection';
 
+export interface InitialAppointmentForReceivable {
+  id: string;
+  customerId: string;
+  startsAt: string;
+  endsAt: string;
+  notes?: string | null;
+}
+
 interface ReceivableFormDialogProps {
   open: boolean;
   receivable: Receivable | null;
   duplicateFrom?: Receivable | null;
+  initialAppointment?: InitialAppointmentForReceivable | null;
   canCreateCounterparty?: boolean;
   customers: Customer[];
   categories: Category[];
@@ -42,6 +52,7 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
   open,
   receivable,
   duplicateFrom = null,
+  initialAppointment = null,
   canCreateCounterparty = true,
   customers,
   categories,
@@ -69,16 +80,37 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
   }, [receivable]);
 
   const initialDuplicateData = useMemo<DuplicateAccountData | null>(() => {
-    if (!duplicateFrom) return null;
-    return {
-      amount: duplicateFrom.amount,
-      counterpartyId: duplicateFrom.customer.id,
-      categoryId: duplicateFrom.category?.id,
-      tagIds: duplicateFrom.tags.map(t => t.tag.id),
-      notes: duplicateFrom.notes,
-      installmentCount: duplicateFrom.totalInstallments,
-    };
-  }, [duplicateFrom]);
+    if (duplicateFrom) {
+      return {
+        amount: duplicateFrom.amount,
+        counterpartyId: duplicateFrom.customer.id,
+        categoryId: duplicateFrom.category?.id,
+        tagIds: duplicateFrom.tags.map(t => t.tag.id),
+        notes: duplicateFrom.notes,
+        installmentCount: duplicateFrom.totalInstallments,
+      };
+    }
+
+    if (initialAppointment) {
+      const startDate = new Date(initialAppointment.startsAt);
+      const formattedDateTime = format(startDate, "dd/MM/yyyy 'às' HH:mm");
+      const baseNote = `Atendimento em ${formattedDateTime}`;
+      const combinedNotes = initialAppointment.notes
+        ? `${baseNote} — ${initialAppointment.notes}`
+        : baseNote;
+
+      return {
+        amount: 0,
+        firstDueDate: format(startDate, 'yyyy-MM-dd'),
+        counterpartyId: initialAppointment.customerId,
+        tagIds: [],
+        notes: combinedNotes,
+        installmentCount: 1,
+      };
+    }
+
+    return null;
+  }, [duplicateFrom, initialAppointment]);
 
   const handleSubmit = (
     data: AccountFormPayload,
@@ -103,6 +135,7 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
       {
         ...rest,
         customerId: counterpartyId,
+        ...(initialAppointment ? { appointmentId: initialAppointment.id } : {}),
       } as ReceivableFormData,
       options
     );

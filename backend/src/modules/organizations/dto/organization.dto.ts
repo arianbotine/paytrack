@@ -84,6 +84,35 @@ export class CreateOrganizationDto {
   @IsBoolean()
   @IsOptional()
   showOverdueNotifications?: boolean;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Ativa o módulo de agendamentos de clientes (alterável apenas por OWNER)',
+  })
+  @IsBoolean()
+  @IsOptional()
+  schedulingEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    example: 60,
+    minimum: 15,
+    maximum: 480,
+    description: 'Duração padrão de atendimento em minutos',
+  })
+  @IsInt()
+  @Min(15)
+  @Max(480)
+  @IsOptional()
+  schedulingDefaultDurationMinutes?: number;
+
+  @ApiPropertyOptional({
+    example: 'America/Sao_Paulo',
+    description: 'Fuso horário IANA da agenda da organização',
+  })
+  @IsString()
+  @IsOptional()
+  schedulingTimeZone?: string;
 }
 
 export class UpdateOrganizationDto extends PartialType(CreateOrganizationDto) {}

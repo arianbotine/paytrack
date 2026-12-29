@@ -46,10 +46,12 @@ import BusinessIcon from '@mui/icons-material/Business';
 import LockIcon from '@mui/icons-material/Lock';
 import SettingsIcon from '@mui/icons-material/Settings';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import MoreIcon from '@mui/icons-material/MoreHoriz';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useUIStore } from '@/lib/stores/uiStore';
 import { useGoogleCalendarIntegration } from '@/features/integrations/hooks/useGoogleCalendarIntegration';
+import { useOrganizationSettings } from '@/features/organization/hooks/useOrganizationSettings';
 import { api } from '@/lib/api';
 import { preloadRoute } from '@/lib/routing/routeModules';
 import { OrganizationSwitcher } from '../OrganizationSwitcher';
@@ -65,6 +67,12 @@ const menuItems = [
   { text: 'Contas a Pagar', icon: <PayablesIcon />, path: '/payables' },
   { text: 'Contas a Receber', icon: <ReceivablesIcon />, path: '/receivables' },
   { text: 'Pagamentos', icon: <PaymentsIcon />, path: '/payments' },
+  {
+    text: 'Agenda',
+    icon: <CalendarMonthIcon />,
+    path: '/appointments',
+    feature: 'scheduling' as const,
+  },
   {
     text: 'Cadastro em Lote',
     icon: <CloudUploadIcon />,
@@ -108,6 +116,7 @@ const routeTitles: Record<string, string> = {
   '/payables': 'Contas a Pagar',
   '/receivables': 'Contas a Receber',
   '/payments': 'Pagamentos',
+  '/appointments': 'Agenda',
   '/batch-import': 'Cadastro em Lote',
   '/customers': 'Clientes',
   '/vendors': 'Fornecedores',
@@ -140,6 +149,9 @@ export function MainLayout() {
   const { sidebarOpen, toggleSidebar, themeMode, toggleThemeMode } =
     useUIStore();
   const { data: calendarStatus } = useGoogleCalendarIntegration(Boolean(user));
+  const { data: orgSettings } = useOrganizationSettings(
+    Boolean(user?.currentOrganization)
+  );
   const needsCalendarReauth = calendarStatus?.status === 'REAUTH_REQUIRED';
 
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
@@ -211,6 +223,9 @@ export function MainLayout() {
   };
 
   const filteredMenuItems = menuItems.filter(item => {
+    if ('feature' in item && item.feature === 'scheduling') {
+      return Boolean(orgSettings?.schedulingEnabled);
+    }
     if ('roles' in item && item.roles) {
       return item.roles.includes(user?.currentOrganization?.role || '');
     }

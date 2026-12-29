@@ -16,6 +16,9 @@ export interface CreateOrganizationData {
   notificationLeadDays?: number;
   notificationPollingSeconds?: number;
   showOverdueNotifications?: boolean;
+  schedulingEnabled?: boolean;
+  schedulingDefaultDurationMinutes?: number;
+  schedulingTimeZone?: string;
 }
 
 export interface UpdateOrganizationData {
@@ -29,6 +32,9 @@ export interface UpdateOrganizationData {
   notificationLeadDays?: number;
   notificationPollingSeconds?: number;
   showOverdueNotifications?: boolean;
+  schedulingEnabled?: boolean;
+  schedulingDefaultDurationMinutes?: number;
+  schedulingTimeZone?: string;
 }
 
 export type OrganizationSummary = {

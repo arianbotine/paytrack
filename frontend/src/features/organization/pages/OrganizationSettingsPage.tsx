@@ -5,13 +5,15 @@ import {
   Button,
   Card,
   CardContent,
+  Divider,
   FormControlLabel,
+  FormHelperText,
   Stack,
   Switch,
   TextField,
   Typography,
 } from '@mui/material';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -19,22 +21,16 @@ import { api } from '@/lib/api';
 import { useUIStore } from '@/lib/stores/uiStore';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { PageHeader } from '@/shared/components/PageHeader';
+import { useOrganizationSettings } from '../hooks/useOrganizationSettings';
 
 const settingsSchema = z.object({
   notificationLeadDays: z.coerce.number().int().min(1).max(60),
   notificationPollingSeconds: z.coerce.number().int().min(15).max(300),
   showOverdueNotifications: z.boolean(),
+  schedulingEnabled: z.boolean(),
 });
 
 type SettingsFormData = z.infer<typeof settingsSchema>;
-
-interface OrganizationSettingsResponse {
-  id: string;
-  name: string;
-  notificationLeadDays: number;
-  notificationPollingSeconds: number;
-  showOverdueNotifications: boolean;
-}
 
 export function OrganizationSettingsPage() {
   const queryClient = useQueryClient();
@@ -42,6 +38,7 @@ export function OrganizationSettingsPage() {
   const role = useAuthStore(state => state.user?.currentOrganization?.role);
 
   const canEdit = role === 'OWNER' || role === 'ADMIN';
+  const canToggleScheduling = role === 'OWNER';
 
   const {
     control,
@@ -54,16 +51,11 @@ export function OrganizationSettingsPage() {
       notificationLeadDays: 7,
       notificationPollingSeconds: 60,
       showOverdueNotifications: true,
+      schedulingEnabled: false,
     },
   });
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['organization', 'settings'],
-    queryFn: async (): Promise<OrganizationSettingsResponse> => {
-      const response = await api.get('/organization');
-      return response.data;
-    },
-  });
+  const { data, isLoading } = useOrganizationSettings();
 
   useEffect(() => {
     if (!data) return;
@@ -72,34 +64,45 @@ export function OrganizationSettingsPage() {
       notificationLeadDays: data.notificationLeadDays,
       notificationPollingSeconds: data.notificationPollingSeconds,
       showOverdueNotifications: data.showOverdueNotifications,
+      schedulingEnabled: Boolean(data.schedulingEnabled),
     });
   }, [data, reset]);
 
   const mutation = useMutation({
-    mutationFn: (payload: SettingsFormData) =>
+    mutationFn: (payload: Partial<SettingsFormData>) =>
       api.patch('/organization', payload),
     onSuccess: () => {
-      showNotification('Configurações de notificação atualizadas!', 'success');
+      showNotification('Configurações da organização atualizadas!', 'success');
       queryClient.invalidateQueries({ queryKey: ['organization'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
     onError: (error: any) => {
       const message =
         error?.response?.data?.message ||
-        'Erro ao atualizar configurações de notificação';
+        'Erro ao atualizar configurações da organização';
       showNotification(message, 'error');
     },
   });
 
   const onSubmit = (formData: SettingsFormData) => {
-    mutation.mutate(formData);
+    const payload: Partial<SettingsFormData> = {
+      notificationLeadDays: formData.notificationLeadDays,
+      notificationPollingSeconds: formData.notificationPollingSeconds,
+      showOverdueNotifications: formData.showOverdueNotifications,
+    };
+
+    if (canToggleScheduling) {
+      payload.schedulingEnabled = formData.schedulingEnabled;
+    }
+
+    mutation.mutate(payload);
   };
 
   return (
     <Box>
       <PageHeader
         title="Configurações da Organização"
-        subtitle="Defina como os alertas de contas a pagar e receber devem funcionar"
+        subtitle="Defina alertas de vencimento e recursos ativos da organização"
       />
 
       <Card sx={{ maxWidth: 760 }}>
@@ -117,6 +120,10 @@ export function OrganizationSettingsPage() {
           ) : (
             <form onSubmit={handleSubmit(onSubmit)}>
               <Stack spacing={3}>
+                <Typography variant="subtitle1" fontWeight={600}>
+                  Alertas de Vencimento
+                </Typography>
+
                 <Controller
                   name="notificationLeadDays"
                   control={control}
@@ -173,6 +180,52 @@ export function OrganizationSettingsPage() {
                     />
                   )}
                 />
+
+                <Divider />
+
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+                    Módulo de Agendamentos
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ mb: 1.5 }}
+                  >
+                    Habilita a Agenda de atendimentos com clientes cadastrados,
+                    controle de horários disponíveis, bloqueios e criação
+                    vinculada de contas a receber. Desativar este módulo não
+                    altera contas a receber já criadas.
+                  </Typography>
+
+                  <Controller
+                    name="schedulingEnabled"
+                    control={control}
+                    render={({ field }) => (
+                      <Box>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              checked={field.value}
+                              onChange={(_, checked) => field.onChange(checked)}
+                              disabled={!canToggleScheduling}
+                              inputProps={{
+                                'aria-label': 'Ativar módulo de agendamentos',
+                              }}
+                            />
+                          }
+                          label="Ativar módulo de agendamentos"
+                        />
+                        {!canToggleScheduling && canEdit && (
+                          <FormHelperText sx={{ mt: 0 }}>
+                            Apenas o proprietário (OWNER) da organização pode
+                            ativar ou desativar o módulo de agendamentos.
+                          </FormHelperText>
+                        )}
+                      </Box>
+                    )}
+                  />
+                </Box>
 
                 <Stack direction="row" justifyContent="flex-end">
                   <Button

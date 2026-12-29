@@ -51,7 +51,10 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
+import { format } from 'date-fns';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useOrganizationSettings } from '../../features/organization/hooks/useOrganizationSettings';
 import { StatusChip } from './StatusChip';
 import { TableSkeleton, MobileAccountCardsSkeleton } from './TableSkeleton';
 import { EmptyState } from './EmptyState';
@@ -117,6 +120,67 @@ export interface TableAccountRecord<
   installments: TInstallment[];
   recurrence?: AccountRecurrenceSummary | null;
   recurrenceOccurrenceIndex?: number | null;
+  appointment?: {
+    id: string;
+    startsAt: string;
+    endsAt: string;
+    status: string;
+  } | null;
+}
+
+function AccountAppointmentOriginBadge({
+  appointment,
+  schedulingEnabled,
+  onNavigate,
+}: Readonly<{
+  appointment?: {
+    id: string;
+    startsAt: string;
+    endsAt: string;
+    status: string;
+  } | null;
+  schedulingEnabled: boolean;
+  onNavigate: (path: string) => void;
+}>) {
+  if (!appointment) return null;
+
+  const startDate = new Date(appointment.startsAt);
+  const formatted = format(startDate, "dd/MM/yyyy 'às' HH:mm");
+  const targetPath = `/appointments?appointmentId=${appointment.id}&date=${format(
+    startDate,
+    'yyyy-MM-dd'
+  )}`;
+
+  return (
+    <Tooltip
+      title={
+        schedulingEnabled
+          ? `Originada do agendamento em ${formatted} — clique para abrir`
+          : `Originada do agendamento em ${formatted}`
+      }
+    >
+      <Chip
+        icon={<CalendarMonthIcon sx={{ fontSize: 14 }} />}
+        label="Agendamento"
+        size="small"
+        color="primary"
+        variant="outlined"
+        onClick={
+          schedulingEnabled
+            ? e => {
+                e.stopPropagation();
+                onNavigate(targetPath);
+              }
+            : undefined
+        }
+        sx={{
+          height: 22,
+          fontSize: '0.7rem',
+          cursor: schedulingEnabled ? 'pointer' : 'default',
+        }}
+      />
+    </Tooltip>
+  );
 }
 
 interface InlineEditActionButtonsProps {
@@ -339,6 +403,8 @@ export function AccountsTable<
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const navigate = useNavigate();
+  const { data: orgSettings } = useOrganizationSettings();
+  const schedulingEnabled = Boolean(orgSettings?.schedulingEnabled);
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [mobileSelectionMode, setMobileSelectionMode] = useState(false);
   const scrolledFocusKeyRef = useRef<string | null>(null);
@@ -772,7 +838,14 @@ export function AccountsTable<
                             {counterpartyName}
                           </Typography>
                         </Box>
-                        <AccountCalendarBadge state={calendarState} />
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                          <AccountAppointmentOriginBadge
+                            appointment={account.appointment}
+                            schedulingEnabled={schedulingEnabled}
+                            onNavigate={navigate}
+                          />
+                          <AccountCalendarBadge state={calendarState} />
+                        </Box>
                       </Box>
                     }
                     subheader={
@@ -1326,6 +1399,11 @@ export function AccountsTable<
                                 <Typography fontWeight="600" fontSize="0.9rem">
                                   {getCounterpartyName(account)}
                                 </Typography>
+                                <AccountAppointmentOriginBadge
+                                  appointment={account.appointment}
+                                  schedulingEnabled={schedulingEnabled}
+                                  onNavigate={navigate}
+                                />
                                 <AccountCalendarBadge state={calendarState} />
                               </Box>
 

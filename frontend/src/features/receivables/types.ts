@@ -52,6 +52,13 @@ export interface ReceivableInstallment {
   };
 }
 
+export interface ReceivableAppointmentSummary {
+  id: string;
+  startsAt: string;
+  endsAt: string;
+  status: string;
+}
+
 export interface Receivable {
   id: string;
   amount: number;
@@ -67,6 +74,8 @@ export interface Receivable {
   installments: ReceivableInstallment[];
   recurrence?: AccountRecurrenceSummary | null;
   recurrenceOccurrenceIndex?: number | null;
+  appointmentId?: string | null;
+  appointment?: ReceivableAppointmentSummary | null;
   createdAt: string;
 }
 
@@ -96,6 +105,7 @@ export const receivableSchema = z.object({
 });
 
 export type ReceivableFormData = z.infer<typeof receivableSchema> & {
+  appointmentId?: string;
   calendarReminder?: CalendarReminderInput;
   recurrence?: RecurrenceInput;
 };

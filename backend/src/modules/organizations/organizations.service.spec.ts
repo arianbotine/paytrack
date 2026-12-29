@@ -1,5 +1,6 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Mock } from 'vitest';
+import { UserRole } from '../../infrastructure/database/prisma-client';
 import { OrganizationsRepository } from '../../infrastructure/database';
 import { OrganizationsService } from './organizations.service';
 
@@ -88,5 +89,62 @@ describe('OrganizationsService', () => {
     await expect(
       service.create({ name: 'Duplicada', document: '12345678000199' })
     ).rejects.toThrow(ConflictException);
+  });
+
+  it('allows OWNER to enable and disable schedulingEnabled', async () => {
+    organizationsRepository.findById.mockResolvedValue({
+      id: 'org-1',
+      name: 'Clínica Equilíbrio',
+      document: null,
+      schedulingEnabled: false,
+    });
+    organizationsRepository.update.mockResolvedValue({
+      id: 'org-1',
+      schedulingEnabled: true,
+    });
+
+    const result = await service.update(
+      'org-1',
+      { schedulingEnabled: true },
+      UserRole.OWNER
+    );
+
+    expect(result.schedulingEnabled).toBe(true);
+    expect(organizationsRepository.update).toHaveBeenCalledWith(
+      'org-1',
+      expect.objectContaining({ schedulingEnabled: true })
+    );
+  });
+
+  it('rejects ADMIN attempting to change schedulingEnabled', async () => {
+    await expect(
+      service.update('org-1', { schedulingEnabled: true }, UserRole.ADMIN)
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(organizationsRepository.update).not.toHaveBeenCalled();
+  });
+
+  it('allows ADMIN to update notification settings when schedulingEnabled is omitted', async () => {
+    organizationsRepository.findById.mockResolvedValue({
+      id: 'org-1',
+      name: 'Clínica Equilíbrio',
+      document: '12345678000199',
+      schedulingEnabled: false,
+    });
+    organizationsRepository.update.mockResolvedValue({
+      id: 'org-1',
+      notificationLeadDays: 10,
+    });
+
+    const result = await service.update(
+      'org-1',
+      { notificationLeadDays: 10 },
+      UserRole.ADMIN
+    );
+
+    expect(result.notificationLeadDays).toBe(10);
+    expect(organizationsRepository.update).toHaveBeenCalledWith('org-1', {
+      notificationLeadDays: 10,
+    });
   });
 });

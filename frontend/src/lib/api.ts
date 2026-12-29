@@ -53,13 +53,20 @@ api.interceptors.response.use(
       error.response?.data?.message || 'Erro ao processar requisição';
 
     const isSilentRequest = Boolean(error.config?._silent);
+    const isInteractiveOverbookConfirmation =
+      status === 422 && error.response?.data?.code === 'OUTSIDE_AVAILABILITY';
 
     const isColdServer =
       (!error.response &&
         (error.code === 'ERR_NETWORK' || error.code === 'ECONNABORTED')) ||
       [502, 503, 504].includes(status);
 
-    if (status !== 401 && !isColdServer && !isSilentRequest) {
+    if (
+      status !== 401 &&
+      !isColdServer &&
+      !isSilentRequest &&
+      !isInteractiveOverbookConfirmation
+    ) {
       const errorMessage = Array.isArray(message) ? message[0] : message;
       useUIStore.getState().showNotification(errorMessage, 'error');
     }

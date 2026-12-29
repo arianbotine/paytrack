@@ -33,10 +33,18 @@ const RECEIVABLE_RECURRENCE_SELECT = {
   nextOccurrenceDate: true,
 } as const;
 
+const RECEIVABLE_APPOINTMENT_SELECT = {
+  id: true,
+  startsAt: true,
+  endsAt: true,
+  status: true,
+} as const;
+
 const RECEIVABLE_LIST_INCLUDE = {
   customer: { select: { id: true, name: true } },
   category: { select: { id: true, name: true, color: true } },
   recurrence: { select: RECEIVABLE_RECURRENCE_SELECT },
+  appointment: { select: RECEIVABLE_APPOINTMENT_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },
@@ -72,6 +80,7 @@ const RECEIVABLE_SINGLE_INCLUDE = {
   customer: { select: { id: true, name: true } },
   category: { select: { id: true, name: true, color: true } },
   recurrence: { select: RECEIVABLE_RECURRENCE_SELECT },
+  appointment: { select: RECEIVABLE_APPOINTMENT_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },
@@ -100,6 +109,7 @@ const RECEIVABLE_SINGLE_INCLUDE = {
 const RECEIVABLE_RELATIONS_INCLUDE = {
   customer: { select: { id: true, name: true } },
   category: { select: { id: true, name: true, color: true } },
+  appointment: { select: RECEIVABLE_APPOINTMENT_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },
@@ -113,6 +123,7 @@ const RECEIVABLE_RELATIONS_INCLUDE = {
 const RECEIVABLE_WITH_INSTALLMENT_TAGS_INCLUDE = {
   customer: { select: { id: true, name: true } },
   category: { select: { id: true, name: true, color: true } },
+  appointment: { select: RECEIVABLE_APPOINTMENT_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },
@@ -187,6 +198,7 @@ export interface CreateReceivableData {
   organizationId: string;
   customerId: string;
   categoryId?: string | null;
+  appointmentId?: string | null;
   amount: Prisma.Decimal;
   notes?: string | null;
   totalInstallments?: number;
@@ -404,6 +416,23 @@ export class ReceivablesRepository {
     );
   }
 
+  async findAppointmentForLink(
+    appointmentId: string,
+    organizationId: string,
+    tx?: TransactionContext
+  ) {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.appointment.findFirst({
+      where: { id: appointmentId, organizationId },
+      select: {
+        id: true,
+        customerId: true,
+        status: true,
+        receivable: { select: { id: true } },
+      },
+    });
+  }
+
   async create(
     data: CreateReceivableData,
     tagIds?: string[],
@@ -415,6 +444,7 @@ export class ReceivablesRepository {
         organizationId: data.organizationId,
         customerId: data.customerId,
         categoryId: data.categoryId,
+        appointmentId: data.appointmentId ?? null,
         amount: data.amount,
         notes: data.notes,
         totalInstallments: data.totalInstallments,

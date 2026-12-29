@@ -1,5 +1,14 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { AccountStatus } from '../../../infrastructure/database/prisma-client';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import {
+  AccountStatus,
+  Prisma,
+} from '../../../infrastructure/database/prisma-client';
+import { PRISMA_ERROR_CODES } from '../../../shared/constants';
 import {
   CreateReceivableInstallmentData,
   ReceivableInstallmentsRepository,
@@ -68,19 +77,60 @@ export class CreateReceivableUseCase {
         tx
       );
 
-      const receivable = await this.receivablesRepository.create(
-        {
-          organizationId,
-          customerId: baseData.customerId,
-          categoryId: baseData.categoryId,
-          amount: MoneyUtils.toDecimal(baseData.amount),
-          notes: baseData.notes,
-          totalInstallments: installmentCount,
-          status: AccountStatus.PENDING,
-        },
-        tagIds,
-        tx
-      );
+      if (baseData.appointmentId) {
+        const appointment =
+          await this.receivablesRepository.findAppointmentForLink(
+            baseData.appointmentId,
+            organizationId,
+            tx
+          );
+
+        if (!appointment) {
+          throw new BadRequestException(
+            'Agendamento não encontrado nesta organização'
+          );
+        }
+
+        if (appointment.customerId !== baseData.customerId) {
+          throw new BadRequestException(
+            'O cliente da conta a receber deve ser o mesmo do agendamento vinculado'
+          );
+        }
+
+        if (appointment.receivable) {
+          throw new ConflictException(
+            'Este agendamento já possui uma conta a receber vinculada'
+          );
+        }
+      }
+
+      let receivable;
+      try {
+        receivable = await this.receivablesRepository.create(
+          {
+            organizationId,
+            customerId: baseData.customerId,
+            categoryId: baseData.categoryId,
+            appointmentId: baseData.appointmentId ?? null,
+            amount: MoneyUtils.toDecimal(baseData.amount),
+            notes: baseData.notes,
+            totalInstallments: installmentCount,
+            status: AccountStatus.PENDING,
+          },
+          tagIds,
+          tx
+        );
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === PRISMA_ERROR_CODES.UNIQUE_CONSTRAINT
+        ) {
+          throw new ConflictException(
+            'Este agendamento já possui uma conta a receber vinculada'
+          );
+        }
+        throw error;
+      }
 
       const installmentsData = generateInstallments(
         baseData.amount,

@@ -20,6 +20,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { SystemSettingsModule } from './modules/system-settings';
 import { GoogleCalendarModule } from './modules/integrations/google-calendar';
 import { RecurrencesModule } from './modules/recurrences';
+import { AppointmentsModule } from './modules/appointments';
 import { SerializationInterceptor } from './shared/interceptors/serialization.interceptor';
 import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interceptor';
 
@@ -55,6 +56,7 @@ import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interc
     SystemSettingsModule,
     GoogleCalendarModule,
     RecurrencesModule,
+    AppointmentsModule,
   ],
   providers: [
     {

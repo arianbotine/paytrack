@@ -8,6 +8,7 @@ import {
 import { useAuthBootstrap } from './lib/hooks/useAuthBootstrap';
 import { useServerKeepAlive } from './lib/hooks/useServerKeepAlive';
 import { useOrganizationChangeHandler } from './lib/hooks/useOrganizationChangeHandler';
+import { useOrganizationSettings } from './features/organization/hooks/useOrganizationSettings';
 import { MainLayout } from './shared/components/Layout/MainLayout';
 import { AdminLayout } from './shared/components/Layout/AdminLayout';
 import { GlobalNotification } from './shared/components/GlobalNotification';
@@ -21,6 +22,7 @@ import {
   AdminOrganizationsPage,
   AdminSystemSettingsPage,
   AdminUsersPage,
+  AppointmentsPage,
   BatchImportPage,
   CategoriesPage,
   ChangePasswordPage,
@@ -110,6 +112,22 @@ function AdminRoute({ children }: Readonly<{ children: React.ReactNode }>) {
   return <>{children}</>;
 }
 
+function SchedulingRoute({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  const { data: orgSettings, isLoading } = useOrganizationSettings();
+
+  if (isLoading) {
+    return <LoadingOverlay open />;
+  }
+
+  if (!orgSettings?.schedulingEnabled) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return <>{children}</>;
+}
+
 function App() {
   const location = useLocation();
   const topLevelBoundaryKey = getTopLevelBoundaryKey(location.pathname);
@@ -180,6 +198,14 @@ function App() {
             <Route path="payables" element={<PayablesPage />} />
             <Route path="receivables" element={<ReceivablesPage />} />
             <Route path="payments" element={<PaymentsPage />} />
+            <Route
+              path="appointments"
+              element={
+                <SchedulingRoute>
+                  <AppointmentsPage />
+                </SchedulingRoute>
+              }
+            />
             <Route path="batch-import" element={<BatchImportPage />} />
             <Route path="customers" element={<CustomersPage />} />
             <Route path="vendors" element={<VendorsPage />} />

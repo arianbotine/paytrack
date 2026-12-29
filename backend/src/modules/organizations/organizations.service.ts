@@ -1,8 +1,10 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { UserRole } from '../../infrastructure/database/prisma-client';
 import { OrganizationsRepository } from '../../infrastructure/database';
 import {
   CreateOrganizationDto,
@@ -25,7 +27,21 @@ export class OrganizationsService {
     return organization;
   }
 
-  async update(id: string, updateDto: UpdateOrganizationDto) {
+  async update(
+    id: string,
+    updateDto: UpdateOrganizationDto,
+    actorRole?: UserRole
+  ) {
+    if (
+      updateDto.schedulingEnabled !== undefined &&
+      actorRole !== undefined &&
+      actorRole !== UserRole.OWNER
+    ) {
+      throw new ForbiddenException(
+        'Apenas proprietários podem ativar ou desativar o módulo de agendamentos'
+      );
+    }
+
     const currentOrg = await this.findOne(id);
 
     if (
@@ -45,7 +61,9 @@ export class OrganizationsService {
 
     return this.organizationsRepository.update(id, {
       ...updateDto,
-      document: updateDto.document?.trim() || null,
+      ...(updateDto.document !== undefined
+        ? { document: updateDto.document?.trim() || null }
+        : {}),
     });
   }
 

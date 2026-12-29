@@ -1,0 +1,309 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import type { ExecutionContext } from '@nestjs/common';
+import type { Mock } from 'vitest';
+import { validate } from 'class-validator';
+import { plainToInstance } from 'class-transformer';
+import { AppointmentStatus } from '../../infrastructure/database/prisma-client';
+import {
+  OrganizationsRepository,
+  PrismaService,
+  TenantOwnershipValidator,
+  TransactionManager,
+} from '../../infrastructure/database';
+import { AppointmentsService } from './appointments.service';
+import { AvailabilityQueryDto } from './dto/appointment.dto';
+import { SchedulingEnabledGuard } from './scheduling-enabled.guard';
+
+describe('SchedulingEnabledGuard', () => {
+  it('blocks access when schedulingEnabled is false', async () => {
+    const organizationsRepository = {
+      findById: vi.fn().mockResolvedValue({
+        id: 'org-1',
+        schedulingEnabled: false,
+      }),
+    };
+    const guard = new SchedulingEnabledGuard(
+      organizationsRepository as unknown as OrganizationsRepository
+    );
+
+    const context = {
+      switchToHttp: () => ({
+        getRequest: () => ({ user: { organizationId: 'org-1' } }),
+      }),
+    } as unknown as ExecutionContext;
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      ForbiddenException
+    );
+  });
+
+  it('allows access when schedulingEnabled is true', async () => {
+    const organizationsRepository = {
+      findById: vi.fn().mockResolvedValue({
+        id: 'org-1',
+        schedulingEnabled: true,
+      }),
+    };
+    const guard = new SchedulingEnabledGuard(
+      organizationsRepository as unknown as OrganizationsRepository
+    );
+
+    const context = {
+      switchToHttp: () => ({
+        getRequest: () => ({ user: { organizationId: 'org-1' } }),
+      }),
+    } as unknown as ExecutionContext;
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+  });
+});
+
+describe('AppointmentsService', () => {
+  let prismaMock: {
+    organization: { findUnique: Mock; update: Mock };
+    schedulingAvailabilityRule: {
+      findMany: Mock;
+      deleteMany: Mock;
+      createMany: Mock;
+    };
+    schedulingBlock: {
+      findMany: Mock;
+      findFirst: Mock;
+      create: Mock;
+      delete: Mock;
+    };
+    appointment: {
+      findMany: Mock;
+      findFirst: Mock;
+      create: Mock;
+      update: Mock;
+    };
+  };
+  let organizationsRepository: { findById: Mock };
+  let transactionManager: { run: Mock };
+  let ownershipValidator: { ensureCustomerBelongsToOrg: Mock };
+  let service: AppointmentsService;
+
+  beforeEach(() => {
+    prismaMock = {
+      organization: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ schedulingTimeZone: 'America/Sao_Paulo' }),
+        update: vi.fn(),
+      },
+      schedulingAvailabilityRule: {
+        findMany: vi.fn().mockResolvedValue([
+          { dayOfWeek: 2, startTime: '08:00', endTime: '12:00' },
+          { dayOfWeek: 2, startTime: '14:00', endTime: '18:00' },
+        ]),
+        deleteMany: vi.fn(),
+        createMany: vi.fn(),
+      },
+      schedulingBlock: {
+        findMany: vi.fn().mockResolvedValue([]),
+        findFirst: vi.fn(),
+        create: vi.fn(),
+        delete: vi.fn(),
+      },
+      appointment: {
+        findMany: vi.fn().mockResolvedValue([]),
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn(),
+        update: vi.fn(),
+      },
+    };
+
+    organizationsRepository = {
+      findById: vi.fn().mockResolvedValue({
+        id: 'org-1',
+        schedulingEnabled: true,
+        schedulingDefaultDurationMinutes: 60,
+        schedulingTimeZone: 'America/Sao_Paulo',
+      }),
+    };
+
+    transactionManager = {
+      run: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb(prismaMock)
+      ),
+    };
+
+    ownershipValidator = {
+      ensureCustomerBelongsToOrg: vi.fn().mockResolvedValue(undefined),
+    };
+
+    service = new AppointmentsService(
+      prismaMock as unknown as PrismaService,
+      organizationsRepository as unknown as OrganizationsRepository,
+      transactionManager as unknown as TransactionManager,
+      ownershipValidator as unknown as TenantOwnershipValidator
+    );
+  });
+
+  it('rejects overlapping active appointments with 409 Conflict even when allowOutsideAvailability is true', async () => {
+    prismaMock.appointment.findFirst.mockResolvedValueOnce({
+      id: 'appt-existing',
+      customer: { name: 'Maria Silva' },
+    });
+
+    await expect(
+      service.createAppointment('org-1', {
+        customerId: 'cust-1',
+        startsAt: '2026-12-29T11:00:00.000Z',
+        endsAt: '2026-12-29T12:00:00.000Z',
+        allowOutsideAvailability: true,
+      })
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('requires explicit overbook confirmation outside weekly rules and marks isOverbook when confirmed', async () => {
+    await expect(
+      service.createAppointment('org-1', {
+        customerId: 'cust-1',
+        startsAt: '2026-12-29T15:30:00.000Z',
+        endsAt: '2026-12-29T16:30:00.000Z',
+      })
+    ).rejects.toThrow(UnprocessableEntityException);
+
+    prismaMock.appointment.create.mockResolvedValueOnce({
+      id: 'appt-overbook',
+      organizationId: 'org-1',
+      customerId: 'cust-1',
+      startsAt: new Date('2026-12-29T15:30:00.000Z'),
+      endsAt: new Date('2026-12-29T16:30:00.000Z'),
+      status: AppointmentStatus.SCHEDULED,
+      isOverbook: true,
+      customer: { id: 'cust-1', name: 'Roberto Lima' },
+      receivable: null,
+    });
+
+    const created = await service.createAppointment('org-1', {
+      customerId: 'cust-1',
+      startsAt: '2026-12-29T15:30:00.000Z',
+      endsAt: '2026-12-29T16:30:00.000Z',
+      allowOutsideAvailability: true,
+    });
+
+    expect(created.isOverbook).toBe(true);
+    expect(prismaMock.appointment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ isOverbook: true }),
+      })
+    );
+  });
+
+  it('cancels an appointment with reason without deleting linked receivable', async () => {
+    prismaMock.appointment.findFirst.mockResolvedValueOnce({
+      id: 'appt-1',
+      organizationId: 'org-1',
+      status: AppointmentStatus.CONFIRMED,
+      startsAt: new Date('2026-12-29T11:00:00.000Z'),
+      endsAt: new Date('2026-12-29T12:00:00.000Z'),
+    });
+    prismaMock.appointment.update.mockResolvedValueOnce({
+      id: 'appt-1',
+      organizationId: 'org-1',
+      status: AppointmentStatus.CANCELLED,
+      cancelReason: 'Imprevisto do cliente',
+      cancelledAt: new Date(),
+      customer: { id: 'cust-1', name: 'Maria Silva' },
+      receivable: {
+        id: 'rec-1',
+        amount: 250,
+        receivedAmount: 0,
+        status: 'PENDING',
+        totalInstallments: 1,
+      },
+    });
+
+    const result = await service.updateStatus('org-1', 'appt-1', {
+      status: AppointmentStatus.CANCELLED,
+      cancelReason: 'Imprevisto do cliente',
+    });
+
+    expect(result.status).toBe(AppointmentStatus.CANCELLED);
+    expect(result.cancelReason).toBe('Imprevisto do cliente');
+    expect(result.receivable?.id).toBe('rec-1');
+  });
+
+  it('rejects marking NO_SHOW for a future appointment', async () => {
+    const futureStart = new Date(Date.now() + 60 * 60 * 1000);
+    const futureEnd = new Date(Date.now() + 2 * 60 * 60 * 1000);
+
+    prismaMock.appointment.findFirst.mockResolvedValueOnce({
+      id: 'appt-future',
+      organizationId: 'org-1',
+      status: AppointmentStatus.SCHEDULED,
+      startsAt: futureStart,
+      endsAt: futureEnd,
+    });
+
+    await expect(
+      service.updateStatus('org-1', 'appt-future', {
+        status: AppointmentStatus.NO_SHOW,
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    expect(prismaMock.appointment.update).not.toHaveBeenCalled();
+  });
+
+  it('allows marking NO_SHOW when appointment start time has arrived', async () => {
+    const pastStart = new Date(Date.now() - 10 * 60 * 1000);
+    const pastEnd = new Date(Date.now() + 50 * 60 * 1000);
+
+    prismaMock.appointment.findFirst.mockResolvedValueOnce({
+      id: 'appt-started',
+      organizationId: 'org-1',
+      status: AppointmentStatus.CONFIRMED,
+      startsAt: pastStart,
+      endsAt: pastEnd,
+    });
+    prismaMock.appointment.update.mockResolvedValueOnce({
+      id: 'appt-started',
+      organizationId: 'org-1',
+      status: AppointmentStatus.NO_SHOW,
+      cancelledAt: null,
+      cancelReason: null,
+      customer: { id: 'cust-1', name: 'Maria Silva' },
+      receivable: null,
+    });
+
+    const result = await service.updateStatus('org-1', 'appt-started', {
+      status: AppointmentStatus.NO_SHOW,
+    });
+
+    expect(result.status).toBe(AppointmentStatus.NO_SHOW);
+  });
+
+  it('computes available slots for custom short durations starting at 5 minutes', async () => {
+    const validDto = plainToInstance(AvailabilityQueryDto, {
+      date: '2026-12-29',
+      durationMinutes: 5,
+    });
+    const invalidDto = plainToInstance(AvailabilityQueryDto, {
+      date: '2026-12-29',
+      durationMinutes: 4,
+    });
+
+    expect(await validate(validDto)).toHaveLength(0);
+    expect(await validate(invalidDto)).not.toHaveLength(0);
+
+    const response = await service.getAvailableSlots('org-1', {
+      date: '2026-12-29',
+      durationMinutes: 10,
+    });
+
+    expect(response.durationMinutes).toBe(10);
+    expect(response.slots.length).toBeGreaterThan(0);
+    const firstDurationMs =
+      new Date(response.slots[0].endsAt).getTime() -
+      new Date(response.slots[0].startsAt).getTime();
+    expect(firstDurationMs).toBe(10 * 60_000);
+  });
+});

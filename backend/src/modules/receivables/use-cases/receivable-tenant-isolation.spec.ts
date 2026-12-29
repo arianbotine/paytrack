@@ -1,4 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { AppointmentStatus } from '../../../infrastructure/database/prisma-client';
 import {
   CategoriesRepository,
   CustomersRepository,
@@ -42,12 +43,20 @@ describe('Receivables multi-tenant FK ownership validation', () => {
   });
 
   describe('CreateReceivableUseCase', () => {
-    let receivablesRepository: { create: ReturnType<typeof vi.fn> };
+    let receivablesRepository: {
+      create: ReturnType<typeof vi.fn>;
+      findAppointmentForLink: ReturnType<typeof vi.fn>;
+      findByIdWithRelations: ReturnType<typeof vi.fn>;
+    };
     let installmentsRepository: { createMany: ReturnType<typeof vi.fn> };
     let useCase: CreateReceivableUseCase;
 
     beforeEach(() => {
-      receivablesRepository = { create: vi.fn() };
+      receivablesRepository = {
+        create: vi.fn(),
+        findAppointmentForLink: vi.fn(),
+        findByIdWithRelations: vi.fn(),
+      };
       installmentsRepository = { createMany: vi.fn() };
       useCase = new CreateReceivableUseCase(
         receivablesRepository as unknown as ReceivablesRepository,
@@ -110,6 +119,97 @@ describe('Receivables multi-tenant FK ownership validation', () => {
       ).rejects.toThrow(BadRequestException);
 
       expect(receivablesRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects appointmentId belonging to another organization or already linked', async () => {
+      customersRepository.findById.mockResolvedValue({ id: 'customer-a' });
+      receivablesRepository.findAppointmentForLink.mockResolvedValueOnce(null);
+
+      await expect(
+        useCase.execute('org-a', {
+          customerId: 'customer-a',
+          appointmentId: 'appt-other-org',
+          amount: 200,
+          installmentCount: 1,
+          dueDates: ['2026-12-29'],
+        })
+      ).rejects.toThrow(BadRequestException);
+
+      receivablesRepository.findAppointmentForLink.mockResolvedValueOnce({
+        id: 'appt-linked',
+        customerId: 'customer-a',
+        status: AppointmentStatus.COMPLETED,
+        receivable: { id: 'rec-existing' },
+      });
+
+      await expect(
+        useCase.execute('org-a', {
+          customerId: 'customer-a',
+          appointmentId: 'appt-linked',
+          amount: 200,
+          installmentCount: 1,
+          dueDates: ['2026-12-29'],
+        })
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('allows linking appointmentId for CANCELLED appointment when unlinked and matching customer', async () => {
+      customersRepository.findById.mockResolvedValue({ id: 'customer-a' });
+      receivablesRepository.findAppointmentForLink.mockResolvedValueOnce({
+        id: 'appt-cancelled',
+        customerId: 'customer-a',
+        status: AppointmentStatus.CANCELLED,
+        receivable: null,
+      });
+      receivablesRepository.create.mockResolvedValueOnce({ id: 'rec-cancel-fee' });
+      receivablesRepository.findByIdWithRelations.mockResolvedValueOnce({
+        id: 'rec-cancel-fee',
+        amount: 80,
+        receivedAmount: 0,
+        appointmentId: 'appt-cancelled',
+      });
+
+      const created = await useCase.execute('org-a', {
+        customerId: 'customer-a',
+        appointmentId: 'appt-cancelled',
+        amount: 80,
+        installmentCount: 1,
+        dueDates: ['2026-12-29'],
+      });
+
+      expect(created.appointmentId).toBe('appt-cancelled');
+    });
+
+    it('links appointmentId when valid and unlinked', async () => {
+      customersRepository.findById.mockResolvedValue({ id: 'customer-a' });
+      receivablesRepository.findAppointmentForLink.mockResolvedValueOnce({
+        id: 'appt-1',
+        customerId: 'customer-a',
+        status: AppointmentStatus.COMPLETED,
+        receivable: null,
+      });
+      receivablesRepository.create.mockResolvedValueOnce({ id: 'rec-1' });
+      receivablesRepository.findByIdWithRelations.mockResolvedValueOnce({
+        id: 'rec-1',
+        amount: 250,
+        receivedAmount: 0,
+        appointmentId: 'appt-1',
+      });
+
+      const created = await useCase.execute('org-a', {
+        customerId: 'customer-a',
+        appointmentId: 'appt-1',
+        amount: 250,
+        installmentCount: 1,
+        dueDates: ['2026-12-29'],
+      });
+
+      expect(receivablesRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ appointmentId: 'appt-1' }),
+        undefined,
+        tx
+      );
+      expect(created.appointmentId).toBe('appt-1');
     });
   });
 

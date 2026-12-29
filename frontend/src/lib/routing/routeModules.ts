@@ -156,11 +156,18 @@ export const IntegrationsPage = lazyWithRetry(() =>
   }))
 );
 
+export const AppointmentsPage = lazyWithRetry(() =>
+  import('@/features/appointments/pages/AppointmentsPage').then(m => ({
+    default: m.AppointmentsPage,
+  }))
+);
+
 const routeModuleByPath: Record<string, LazyRouteComponent<any>> = {
   '/dashboard': DashboardPage,
   '/payables': PayablesPage,
   '/receivables': ReceivablesPage,
   '/payments': PaymentsPage,
+  '/appointments': AppointmentsPage,
   '/reports': ReportsPage,
   '/reports/payments': PaymentsReportPage,
   '/reports/installment-items': InstallmentItemsReportPage,

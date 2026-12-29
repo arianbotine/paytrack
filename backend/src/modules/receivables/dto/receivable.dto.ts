@@ -23,10 +23,22 @@ export class CreateReceivableDto extends BaseCreateAccountDto {
   @ApiProperty({ example: 'uuid-do-cliente' })
   @IsUUID()
   customerId!: string;
+
+  @ApiPropertyOptional({
+    example: 'uuid-do-agendamento',
+    description: 'Agendamento vinculado 1:1 para rastreabilidade',
+  })
+  @IsUUID()
+  @IsOptional()
+  appointmentId?: string;
 }
 
 export class UpdateReceivableDto extends PartialType(
-  OmitType(CreateReceivableDto, ['installmentCount', 'dueDates'] as const)
+  OmitType(CreateReceivableDto, [
+    'installmentCount',
+    'dueDates',
+    'appointmentId',
+  ] as const)
 ) {}
 
 export class ReceivableFilterDto extends BaseAccountFilterDto {
