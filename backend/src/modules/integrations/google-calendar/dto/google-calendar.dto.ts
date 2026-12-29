@@ -26,8 +26,61 @@ export const MAX_GOOGLE_CALENDAR_REMINDER_OVERRIDES = 5;
 export const MAX_BATCH_ACCOUNT_CALENDAR_REMINDERS = 50;
 export const MAX_GOOGLE_CALENDAR_NAME_LENGTH = 120;
 
+export const GOOGLE_CALENDAR_COLOR_PALETTE = [
+  '#D50000',
+  '#E67C73',
+  '#F4511E',
+  '#F6BF26',
+  '#33B679',
+  '#0B8043',
+  '#039BE5',
+  '#3F51B5',
+  '#7986CB',
+  '#8E24AA',
+  '#616161',
+  '#AD1457',
+  '#D81B60',
+  '#EF6C00',
+  '#F09300',
+  '#E4C441',
+  '#C0CA33',
+  '#7CB342',
+  '#009688',
+  '#4285F4',
+  '#B39DDB',
+  '#9E69AF',
+  '#A79B8E',
+  '#795548',
+] as const;
+
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
+
+const normalizeCalendarColor = ({ value }: { value: unknown }) => {
+  if (value === null || value === undefined) return value;
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim().toUpperCase();
+  return trimmed === '' ? null : trimmed;
+};
+
+@ValidatorConstraint({ name: 'isValidGoogleCalendarColor', async: false })
+export class IsValidGoogleCalendarColorConstraint
+  implements ValidatorConstraintInterface
+{
+  validate(value: unknown): boolean {
+    if (value === null || value === undefined) {
+      return true;
+    }
+    return (
+      typeof value === 'string' &&
+      (GOOGLE_CALENDAR_COLOR_PALETTE as readonly string[]).includes(value)
+    );
+  }
+
+  defaultMessage(): string {
+    return 'A cor selecionada não pertence à paleta oficial do Google Calendar';
+  }
+}
 
 @ValidatorConstraint({ name: 'isValidIanaTimeZone', async: false })
 export class IsValidIanaTimeZoneConstraint
@@ -129,6 +182,17 @@ export class UpdateGoogleCalendarPreferencesDto {
   @IsOptional()
   @IsBoolean()
   autoEnableOnCreate?: boolean;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: '#8E24AA',
+    description:
+      'Etiqueta visual de cor da paleta de 24 cores de agenda do Google Calendar (ou null para padrão do sistema)',
+  })
+  @IsOptional()
+  @Transform(normalizeCalendarColor)
+  @Validate(IsValidGoogleCalendarColorConstraint)
+  calendarColor?: string | null;
 }
 
 export class DisconnectGoogleCalendarDto {
@@ -220,6 +284,7 @@ export interface GoogleCalendarStatusResponse {
   status: 'DISCONNECTED' | 'ACTIVE' | 'REAUTH_REQUIRED';
   googleEmail: string | null;
   calendarName: string | null;
+  calendarColor: string | null;
   timeZone: string;
   defaultReminderHour: string;
   defaultOffsetsMinutes: number[];

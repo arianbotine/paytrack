@@ -1,12 +1,14 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Box,
   Button,
   Chip,
   CircularProgress,
   IconButton,
   Stack,
   Tooltip,
+  alpha,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
@@ -14,24 +16,50 @@ import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import type { CalendarReminderSummary } from '../services/integrationsService';
-import { useRetryCalendarReminder } from '../hooks/useGoogleCalendarIntegration';
+import {
+  useGoogleCalendarIntegration,
+  useRetryCalendarReminder,
+} from '../hooks/useGoogleCalendarIntegration';
+import { normalizeGoogleCalendarColor } from '../utils/googleCalendarColors';
+import { CalendarColorDot } from './CalendarColorDot';
 import { formatReminderOffset } from './ReminderOffsetsSelector';
 
 interface InstallmentCalendarBadgeProps {
   reminder?: CalendarReminderSummary;
+  calendarColor?: string | null;
+  calendarName?: string | null;
 }
 
 export const InstallmentCalendarBadge: React.FC<
   InstallmentCalendarBadgeProps
-> = ({ reminder }) => {
+> = ({
+  reminder,
+  calendarColor: calendarColorProp,
+  calendarName: calendarNameProp,
+}) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const navigate = useNavigate();
   const retryMutation = useRetryCalendarReminder();
+  const { data: statusData } = useGoogleCalendarIntegration(
+    Boolean(reminder) &&
+      calendarColorProp === undefined &&
+      calendarNameProp === undefined
+  );
 
   if (!reminder) {
     return null;
   }
+
+  const resolvedColor = normalizeGoogleCalendarColor(
+    calendarColorProp !== undefined
+      ? calendarColorProp
+      : statusData?.calendarColor
+  );
+  const resolvedCalendarName =
+    calendarNameProp !== undefined
+      ? calendarNameProp
+      : statusData?.calendarName || 'Google Calendar';
 
   const offsetsSummary = reminder.offsetsMinutes
     .map(formatReminderOffset)
@@ -39,6 +67,33 @@ export const InstallmentCalendarBadge: React.FC<
 
   if (reminder.syncStatus === 'SYNCED') {
     if (isMobile) {
+      if (resolvedColor) {
+        return (
+          <Chip
+            icon={
+              <CalendarColorDot
+                color={resolvedColor}
+                size={8}
+                sx={{ ml: 0.6, mr: -0.25 }}
+              />
+            }
+            label="Na agenda"
+            size="small"
+            variant="outlined"
+            aria-label={`Lembrete sincronizado na agenda ${resolvedCalendarName}`}
+            sx={{
+              height: 22,
+              fontSize: '0.7rem',
+              fontWeight: 600,
+              flexShrink: 0,
+              color: 'text.primary',
+              borderColor: alpha(resolvedColor, 0.45),
+              bgcolor: alpha(resolvedColor, 0.12),
+            }}
+          />
+        );
+      }
+
       return (
         <Chip
           icon={<EventAvailableIcon sx={{ fontSize: 14 }} />}
@@ -52,10 +107,36 @@ export const InstallmentCalendarBadge: React.FC<
       );
     }
 
+    const syncedTitle = `${resolvedCalendarName} (${offsetsSummary} às ${reminder.reminderHour})`;
+
+    if (resolvedColor) {
+      return (
+        <Tooltip title={syncedTitle}>
+          <Box
+            component="span"
+            aria-label={`Lembrete sincronizado na agenda ${resolvedCalendarName}`}
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 0.35,
+              px: 0.55,
+              py: 0.15,
+              borderRadius: 999,
+              border: 1,
+              borderColor: alpha(resolvedColor, 0.45),
+              bgcolor: alpha(resolvedColor, 0.12),
+              flexShrink: 0,
+            }}
+          >
+            <CalendarColorDot color={resolvedColor} size={7} />
+            <EventAvailableIcon sx={{ fontSize: 14, color: 'text.primary' }} />
+          </Box>
+        </Tooltip>
+      );
+    }
+
     return (
-      <Tooltip
-        title={`Lembrete no Google Calendar (${offsetsSummary} às ${reminder.reminderHour})`}
-      >
+      <Tooltip title={syncedTitle}>
         <EventAvailableIcon
           aria-label="Lembrete sincronizado no Google Calendar"
           sx={{ fontSize: 16, color: 'success.main', flexShrink: 0 }}

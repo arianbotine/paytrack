@@ -25,6 +25,7 @@ import {
   ReminderOffsetsSelector,
   formatReminderOffset,
 } from './ReminderOffsetsSelector';
+import { CalendarColorDot } from './CalendarColorDot';
 
 export interface CalendarReminderFormState {
   enabled: boolean;
@@ -252,10 +253,14 @@ export const CalendarReminderSection: React.FC<
           }
           label={
             <Stack direction="row" spacing={0.75} alignItems="center">
-              <EventAvailableIcon
-                fontSize="small"
-                color={effectiveEnabled ? 'primary' : 'action'}
-              />
+              {statusData.calendarColor ? (
+                <CalendarColorDot color={statusData.calendarColor} size={9} />
+              ) : (
+                <EventAvailableIcon
+                  fontSize="small"
+                  color={effectiveEnabled ? 'primary' : 'action'}
+                />
+              )}
               <Typography variant="body2" fontWeight={500}>
                 Lembrete no Google Calendar
               </Typography>

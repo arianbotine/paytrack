@@ -19,6 +19,7 @@ export interface GoogleCalendarStatusResponse {
   status: GoogleCalendarConnectionStatus;
   googleEmail: string | null;
   calendarName: string | null;
+  calendarColor: string | null;
   timeZone: string;
   defaultReminderHour: string;
   defaultOffsetsMinutes: number[];
@@ -29,6 +30,7 @@ export interface GoogleCalendarStatusResponse {
 
 export interface UpdateGoogleCalendarPreferencesPayload {
   calendarName?: string;
+  calendarColor?: string | null;
   timeZone?: string;
   defaultReminderHour?: string;
   defaultOffsetsMinutes?: number[];

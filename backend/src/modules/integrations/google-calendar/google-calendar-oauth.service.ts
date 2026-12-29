@@ -95,6 +95,7 @@ export class GoogleCalendarOAuthService {
         status: 'DISCONNECTED',
         googleEmail: null,
         calendarName: null,
+        calendarColor: null,
         timeZone: 'America/Sao_Paulo',
         defaultReminderHour: '09:00',
         defaultOffsetsMinutes: [1440],
@@ -110,6 +111,7 @@ export class GoogleCalendarOAuthService {
       status: connection.status,
       googleEmail: connection.googleEmail,
       calendarName: connection.calendarName || DEDICATED_CALENDAR_SUMMARY,
+      calendarColor: connection.calendarColor ?? null,
       timeZone: connection.timeZone,
       defaultReminderHour: connection.defaultReminderHour,
       defaultOffsetsMinutes: connection.defaultOffsetsMinutes,
@@ -296,6 +298,9 @@ export class GoogleCalendarOAuthService {
     await this.connectionsRepo.updatePreferences(userId, {
       ...(normalizedCalendarName !== undefined
         ? { calendarName: normalizedCalendarName }
+        : {}),
+      ...(dto.calendarColor !== undefined
+        ? { calendarColor: dto.calendarColor }
         : {}),
       ...(dto.timeZone !== undefined ? { timeZone: dto.timeZone } : {}),
       ...(dto.defaultReminderHour !== undefined

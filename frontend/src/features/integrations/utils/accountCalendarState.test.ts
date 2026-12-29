@@ -14,6 +14,7 @@ const activeStatus: GoogleCalendarStatusResponse = {
   status: 'ACTIVE',
   googleEmail: 'user@gmail.com',
   calendarName: 'PayTrack — Vencimentos',
+  calendarColor: null,
   timeZone: 'America/Sao_Paulo',
   defaultReminderHour: '09:00',
   defaultOffsetsMinutes: [1440],

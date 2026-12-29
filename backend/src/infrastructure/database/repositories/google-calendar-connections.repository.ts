@@ -22,6 +22,7 @@ export interface UpsertGoogleCalendarConnectionData {
 
 export interface UpdateGoogleCalendarPreferencesData {
   calendarName?: string;
+  calendarColor?: string | null;
   timeZone?: string;
   defaultReminderHour?: string;
   defaultOffsetsMinutes?: number[];

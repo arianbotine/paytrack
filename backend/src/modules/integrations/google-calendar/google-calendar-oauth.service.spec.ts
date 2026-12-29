@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ConfigService } from '@nestjs/config';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { randomBytes } from 'node:crypto';
+import {
+  GOOGLE_CALENDAR_COLOR_PALETTE,
+  UpdateGoogleCalendarPreferencesDto,
+} from './dto/google-calendar.dto';
 import {
   CalendarReminderMethod,
   GoogleCalendarConnectionStatus,
@@ -482,5 +488,86 @@ describe('GoogleCalendarOAuthService', () => {
     );
     expect(reminderEventsRepo.deleteByUserId).toHaveBeenCalledWith('user-1');
     expect(connectionsRepo.deleteByUserId).toHaveBeenCalledWith('user-1');
+  });
+
+  it('getStatus retorna calendarColor null quando desconectado e o valor persistido quando conectado', async () => {
+    const disconnected = await service.getStatus('user-1');
+    expect(disconnected.calendarColor).toBeNull();
+
+    connectionsRepo.findByUserId.mockResolvedValue({
+      userId: 'user-1',
+      googleEmail: 'usuario@gmail.com',
+      calendarName: 'PayTrack — Vencimentos',
+      calendarColor: '#8E24AA',
+      timeZone: 'America/Sao_Paulo',
+      defaultReminderHour: '09:00',
+      defaultOffsetsMinutes: [1440],
+      defaultMethod: CalendarReminderMethod.POPUP,
+      autoEnableOnCreate: false,
+      status: GoogleCalendarConnectionStatus.ACTIVE,
+      lastError: null,
+    });
+
+    const connected = await service.getStatus('user-1');
+    expect(connected.calendarColor).toBe('#8E24AA');
+  });
+
+  it('updatePreferences persiste e limpa calendarColor sem chamar a Google Calendar API', async () => {
+    connectionsRepo.findByUserId.mockResolvedValue({
+      userId: 'user-1',
+      googleEmail: 'usuario@gmail.com',
+      calendarName: 'PayTrack — Vencimentos',
+      calendarColor: null,
+      timeZone: 'America/Sao_Paulo',
+      defaultReminderHour: '09:00',
+      defaultOffsetsMinutes: [1440],
+      defaultMethod: CalendarReminderMethod.POPUP,
+      autoEnableOnCreate: false,
+      status: GoogleCalendarConnectionStatus.ACTIVE,
+      lastError: null,
+    });
+
+    await service.updatePreferences('user-1', { calendarColor: '#8E24AA' });
+    expect(connectionsRepo.updatePreferences).toHaveBeenCalledWith('user-1', {
+      calendarColor: '#8E24AA',
+    });
+    expect(apiClient.updateCalendar).not.toHaveBeenCalled();
+
+    await service.updatePreferences('user-1', { calendarColor: null });
+    expect(connectionsRepo.updatePreferences).toHaveBeenLastCalledWith(
+      'user-1',
+      { calendarColor: null }
+    );
+    expect(apiClient.updateCalendar).not.toHaveBeenCalled();
+  });
+
+  it('UpdateGoogleCalendarPreferencesDto valida paleta de 24 cores, normaliza hex e rejeita cor inválida', async () => {
+    const validLower = plainToInstance(UpdateGoogleCalendarPreferencesDto, {
+      calendarColor: '  #8e24aa ',
+    });
+    expect(validLower.calendarColor).toBe('#8E24AA');
+    expect(await validate(validLower)).toHaveLength(0);
+
+    const validNull = plainToInstance(UpdateGoogleCalendarPreferencesDto, {
+      calendarColor: null,
+    });
+    expect(await validate(validNull)).toHaveLength(0);
+
+    const validEmpty = plainToInstance(UpdateGoogleCalendarPreferencesDto, {
+      calendarColor: '',
+    });
+    expect(validEmpty.calendarColor).toBeNull();
+    expect(await validate(validEmpty)).toHaveLength(0);
+
+    const invalidColor = plainToInstance(UpdateGoogleCalendarPreferencesDto, {
+      calendarColor: '#123456',
+    });
+    const errors = await validate(invalidColor);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].constraints?.isValidGoogleCalendarColor).toContain(
+      'paleta oficial do Google Calendar'
+    );
+
+    expect(GOOGLE_CALENDAR_COLOR_PALETTE).toHaveLength(24);
   });
 });

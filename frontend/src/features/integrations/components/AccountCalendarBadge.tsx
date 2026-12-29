@@ -1,12 +1,24 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Chip, Tooltip, useMediaQuery, useTheme } from '@mui/material';
+import {
+  Box,
+  Chip,
+  Tooltip,
+  alpha,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import type { AccountCalendarState } from '../utils/accountCalendarState';
+import { useGoogleCalendarIntegration } from '../hooks/useGoogleCalendarIntegration';
+import { normalizeGoogleCalendarColor } from '../utils/googleCalendarColors';
+import { CalendarColorDot } from './CalendarColorDot';
 
 interface AccountCalendarBadgeProps {
   state: AccountCalendarState;
+  calendarColor?: string | null;
+  calendarName?: string | null;
 }
 
 /**
@@ -16,19 +28,61 @@ interface AccountCalendarBadgeProps {
  */
 export const AccountCalendarBadge: React.FC<AccountCalendarBadgeProps> = ({
   state,
+  calendarColor: calendarColorProp,
+  calendarName: calendarNameProp,
 }) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const navigate = useNavigate();
+  const { data: statusData } = useGoogleCalendarIntegration(
+    calendarColorProp === undefined && calendarNameProp === undefined
+  );
+
+  const resolvedColor = normalizeGoogleCalendarColor(
+    calendarColorProp !== undefined
+      ? calendarColorProp
+      : statusData?.calendarColor
+  );
+  const resolvedCalendarName =
+    calendarNameProp !== undefined
+      ? calendarNameProp
+      : statusData?.calendarName || 'Google Calendar';
 
   if (state.kind === 'synced') {
     const count = state.syncedCount || state.alreadyLinkedCount;
     const label =
       count === 1
-        ? 'No seu Google Calendar (1 parcela)'
-        : `No seu Google Calendar (${count} parcelas)`;
+        ? `${resolvedCalendarName} (1 parcela)`
+        : `${resolvedCalendarName} (${count} parcelas)`;
 
     if (isMobile) {
+      if (resolvedColor) {
+        return (
+          <Chip
+            icon={
+              <CalendarColorDot
+                color={resolvedColor}
+                size={9}
+                sx={{ ml: 0.75, mr: -0.25 }}
+              />
+            }
+            label="Na agenda"
+            size="small"
+            variant="outlined"
+            aria-label={`Conta integrada à agenda ${resolvedCalendarName}`}
+            sx={{
+              height: 24,
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              flexShrink: 0,
+              color: 'text.primary',
+              borderColor: alpha(resolvedColor, 0.45),
+              bgcolor: alpha(resolvedColor, 0.12),
+            }}
+          />
+        );
+      }
+
       return (
         <Chip
           icon={<EventAvailableIcon sx={{ fontSize: 15 }} />}
@@ -39,6 +93,32 @@ export const AccountCalendarBadge: React.FC<AccountCalendarBadgeProps> = ({
           aria-label="Conta integrada ao Google Calendar"
           sx={{ height: 24, fontSize: '0.72rem', fontWeight: 600, flexShrink: 0 }}
         />
+      );
+    }
+
+    if (resolvedColor) {
+      return (
+        <Tooltip title={label}>
+          <Box
+            component="span"
+            aria-label={`Conta integrada à agenda ${resolvedCalendarName}`}
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 0.4,
+              px: 0.6,
+              py: 0.2,
+              borderRadius: 999,
+              border: 1,
+              borderColor: alpha(resolvedColor, 0.45),
+              bgcolor: alpha(resolvedColor, 0.12),
+              flexShrink: 0,
+            }}
+          >
+            <CalendarColorDot color={resolvedColor} size={8} />
+            <EventAvailableIcon sx={{ fontSize: 14, color: 'text.primary' }} />
+          </Box>
+        </Tooltip>
       );
     }
 
@@ -53,7 +133,37 @@ export const AccountCalendarBadge: React.FC<AccountCalendarBadgeProps> = ({
   }
 
   if (state.kind === 'partial') {
+    const partialTitle = `${resolvedCalendarName} — parcialmente integrada (${state.syncedCount} sincronizada${state.syncedCount === 1 ? '' : 's'}, ${state.eligibleCount} futura${state.eligibleCount === 1 ? '' : 's'} pendente${state.eligibleCount === 1 ? '' : 's'})`;
+
     if (isMobile) {
+      if (resolvedColor) {
+        return (
+          <Chip
+            icon={
+              <CalendarColorDot
+                color={resolvedColor}
+                size={9}
+                sx={{ ml: 0.75, mr: -0.25 }}
+              />
+            }
+            label="Parcial"
+            size="small"
+            variant="outlined"
+            aria-label={`Conta parcialmente integrada à agenda ${resolvedCalendarName}`}
+            sx={{
+              height: 24,
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              flexShrink: 0,
+              color: 'text.primary',
+              borderStyle: 'dashed',
+              borderColor: alpha(resolvedColor, 0.6),
+              bgcolor: alpha(resolvedColor, 0.08),
+            }}
+          />
+        );
+      }
+
       return (
         <Chip
           icon={<EventAvailableIcon sx={{ fontSize: 15 }} />}
@@ -67,10 +177,34 @@ export const AccountCalendarBadge: React.FC<AccountCalendarBadgeProps> = ({
       );
     }
 
+    if (resolvedColor) {
+      return (
+        <Tooltip title={partialTitle}>
+          <Box
+            component="span"
+            aria-label={`Conta parcialmente integrada à agenda ${resolvedCalendarName}`}
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 0.4,
+              px: 0.6,
+              py: 0.2,
+              borderRadius: 999,
+              border: '1px dashed',
+              borderColor: alpha(resolvedColor, 0.6),
+              bgcolor: alpha(resolvedColor, 0.08),
+              flexShrink: 0,
+            }}
+          >
+            <CalendarColorDot color={resolvedColor} size={8} />
+            <EventAvailableIcon sx={{ fontSize: 14, color: 'text.primary' }} />
+          </Box>
+        </Tooltip>
+      );
+    }
+
     return (
-      <Tooltip
-        title={`Parcialmente integrada (${state.syncedCount} sincronizada${state.syncedCount === 1 ? '' : 's'}, ${state.eligibleCount} futura${state.eligibleCount === 1 ? '' : 's'} pendente${state.eligibleCount === 1 ? '' : 's'})`}
-      >
+      <Tooltip title={partialTitle}>
         <EventAvailableIcon
           aria-label="Conta parcialmente integrada ao Google Calendar"
           sx={{ fontSize: 16, color: 'info.main', flexShrink: 0 }}

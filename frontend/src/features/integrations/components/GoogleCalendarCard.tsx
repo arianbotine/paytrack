@@ -49,6 +49,9 @@ import {
 } from '../hooks/useGoogleCalendarIntegration';
 import { ReminderOffsetsSelector } from './ReminderOffsetsSelector';
 import { ReminderChannelToggle } from './ReminderChannelToggle';
+import { CalendarColorDot } from './CalendarColorDot';
+import { GoogleCalendarColorPicker } from './GoogleCalendarColorPicker';
+import { getGoogleCalendarColorLabel } from '../utils/googleCalendarColors';
 import { buildFriendlyTimeZoneOptions } from '../utils/timeZoneLabels';
 import { useUIStore } from '@/lib/stores/uiStore';
 
@@ -77,6 +80,7 @@ export const GoogleCalendarCard: React.FC = () => {
   const [connecting, setConnecting] = useState(false);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [showCustomNameOnConnect, setShowCustomNameOnConnect] = useState(false);
+  const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [validationDetails, setValidationDetails] =
     useState<GoogleCalendarValidationDetails | null>(null);
@@ -85,6 +89,7 @@ export const GoogleCalendarCard: React.FC = () => {
     DEFAULT_CALENDAR_NAME
   );
   const [calendarName, setCalendarName] = useState(DEFAULT_CALENDAR_NAME);
+  const [calendarColor, setCalendarColor] = useState<string | null>(null);
   const [timeZone, setTimeZone] = useState(browserTimeZone);
   const [defaultReminderHour, setDefaultReminderHour] = useState('09:00');
   const [defaultOffsetsMinutes, setDefaultOffsetsMinutes] = useState<number[]>([
@@ -99,6 +104,7 @@ export const GoogleCalendarCard: React.FC = () => {
   useEffect(() => {
     if (!data) return;
     setCalendarName(data.calendarName || DEFAULT_CALENDAR_NAME);
+    setCalendarColor(data.calendarColor ?? null);
     setTimeZone(data.timeZone || browserTimeZone);
     setDefaultReminderHour(data.defaultReminderHour || '09:00');
     setDefaultOffsetsMinutes(
@@ -165,6 +171,7 @@ export const GoogleCalendarCard: React.FC = () => {
       JSON.stringify(data.defaultOffsetsMinutes);
     return (
       trimmedCalendarName !== (data.calendarName || DEFAULT_CALENDAR_NAME) ||
+      calendarColor !== (data.calendarColor ?? null) ||
       timeZone !== data.timeZone ||
       defaultReminderHour !== data.defaultReminderHour ||
       defaultMethod !== data.defaultMethod ||
@@ -174,6 +181,7 @@ export const GoogleCalendarCard: React.FC = () => {
   }, [
     data,
     trimmedCalendarName,
+    calendarColor,
     timeZone,
     defaultReminderHour,
     defaultOffsetsMinutes,
@@ -211,6 +219,7 @@ export const GoogleCalendarCard: React.FC = () => {
     if (isPreferencesNameInvalid) return;
     updatePreferences.mutate({
       calendarName: trimmedCalendarName,
+      calendarColor,
       timeZone,
       defaultReminderHour,
       defaultOffsetsMinutes,
@@ -223,6 +232,7 @@ export const GoogleCalendarCard: React.FC = () => {
     disconnectMutation.mutate(undefined, {
       onSuccess: () => {
         setDisconnectOpen(false);
+        setColorPickerOpen(false);
         setAdvancedOpen(false);
         setValidationDetails(null);
         autoValidatedRef.current = false;
@@ -261,6 +271,7 @@ export const GoogleCalendarCard: React.FC = () => {
   }
 
   const managedCalendarName = data.calendarName || DEFAULT_CALENDAR_NAME;
+  const activeColorLabel = getGoogleCalendarColorLabel(calendarColor);
   const isValidating = validateMutation.isPending;
 
   const statusChip =
@@ -521,27 +532,89 @@ export const GoogleCalendarCard: React.FC = () => {
                   </Alert>
                 )}
 
-              <Stack
-                direction="row"
-                spacing={1}
-                alignItems="center"
-                flexWrap="wrap"
-                useFlexGap
-              >
-                <Typography variant="body2" color="text.secondary">
-                  Agenda usada:
-                </Typography>
-                <Chip
-                  icon={<VerifiedOutlinedIcon sx={{ fontSize: 15 }} />}
-                  label={managedCalendarName}
-                  size="small"
-                  variant="outlined"
-                  sx={{ fontWeight: 600 }}
-                />
-              </Stack>
-
               <form onSubmit={handleSavePreferences}>
                 <Stack spacing={2.5}>
+                  <Box
+                    sx={{
+                      p: 1.75,
+                      borderRadius: 2.5,
+                      border: 1,
+                      borderColor: 'divider',
+                      bgcolor: 'background.default',
+                    }}
+                  >
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      spacing={1.25}
+                      alignItems={{ xs: 'flex-start', sm: 'center' }}
+                      justifyContent="space-between"
+                    >
+                      <Stack
+                        direction="row"
+                        spacing={1.25}
+                        alignItems="center"
+                        sx={{ minWidth: 0 }}
+                      >
+                        {calendarColor ? (
+                          <CalendarColorDot color={calendarColor} size={14} />
+                        ) : (
+                          <VerifiedOutlinedIcon
+                            sx={{ fontSize: 18, color: 'text.secondary', flexShrink: 0 }}
+                          />
+                        )}
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography
+                            variant="body2"
+                            fontWeight={600}
+                            noWrap
+                          >
+                            {managedCalendarName}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {activeColorLabel
+                              ? `Etiqueta visual no PayTrack: ${activeColorLabel}`
+                              : 'Etiqueta visual: Padrão do sistema'}
+                          </Typography>
+                        </Box>
+                      </Stack>
+
+                      <Button
+                        type="button"
+                        size="small"
+                        variant="outlined"
+                        color="inherit"
+                        onClick={() => setColorPickerOpen(prev => !prev)}
+                        aria-expanded={colorPickerOpen}
+                        endIcon={
+                          colorPickerOpen ? (
+                            <ExpandLessIcon fontSize="small" />
+                          ) : (
+                            <ExpandMoreIcon fontSize="small" />
+                          )
+                        }
+                        sx={{
+                          textTransform: 'none',
+                          minHeight: { xs: 44, sm: 34 },
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
+                          borderColor: 'divider',
+                        }}
+                      >
+                        {colorPickerOpen ? 'Ocultar paleta' : 'Alterar cor'}
+                      </Button>
+                    </Stack>
+
+                    <Collapse in={colorPickerOpen} timeout={200} unmountOnExit>
+                      <Divider sx={{ my: 1.75 }} />
+                      <GoogleCalendarColorPicker
+                        value={calendarColor}
+                        calendarName={managedCalendarName}
+                        onChange={setCalendarColor}
+                        disabled={updatePreferences.isPending}
+                      />
+                    </Collapse>
+                  </Box>
+
                   <Typography variant="subtitle2" fontWeight={600}>
                     Como você quer ser avisado
                   </Typography>

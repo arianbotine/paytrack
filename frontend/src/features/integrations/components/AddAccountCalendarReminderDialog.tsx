@@ -32,6 +32,7 @@ import {
 } from '../hooks/useGoogleCalendarIntegration';
 import { ReminderOffsetsSelector } from './ReminderOffsetsSelector';
 import { ReminderChannelToggle } from './ReminderChannelToggle';
+import { CalendarColorDot } from './CalendarColorDot';
 import {
   deriveAccountCalendarState,
   type AccountInstallmentCalendarInput,
@@ -352,11 +353,19 @@ export const AddAccountCalendarReminderDialog: React.FC<
                 : 'Adicionar ao Google Calendar'}
             </Typography>
           </Stack>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            {isBatch
-              ? `Agenda: ${statusData?.calendarName || 'PayTrack — Vencimentos'}`
-              : `${accounts[0]?.counterpartyName ?? ''} • ${statusData?.calendarName || 'PayTrack — Vencimentos'}`}
-          </Typography>
+          <Stack
+            direction="row"
+            spacing={0.75}
+            alignItems="center"
+            sx={{ mt: 0.25, minWidth: 0 }}
+          >
+            <CalendarColorDot color={statusData?.calendarColor} size={9} />
+            <Typography variant="body2" color="text.secondary" noWrap>
+              {isBatch
+                ? `Agenda: ${statusData?.calendarName || 'PayTrack — Vencimentos'}`
+                : `${accounts[0]?.counterpartyName ?? ''} • ${statusData?.calendarName || 'PayTrack — Vencimentos'}`}
+            </Typography>
+          </Stack>
         </Box>
 
         <IconButton
