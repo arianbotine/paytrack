@@ -47,6 +47,7 @@ import {
   useAppointments,
   useAvailabilityRules,
   useCreateAppointment,
+  useCreateAppointmentSeries,
   useCreateSchedulingBlock,
   useDeleteSchedulingBlock,
   useSchedulingBlocks,
@@ -65,10 +66,13 @@ import { AppointmentDetailDrawer } from '../components/AppointmentDetailDrawer';
 import { AvailabilityDialog } from '../components/AvailabilityDialog';
 import { PeriodDatePicker } from '../components/PeriodDatePicker';
 import { NextAvailableSlotsPopover } from '../components/NextAvailableSlotsPopover';
+import { SeriesExtendDialog } from '../components/SeriesExtendDialog';
 import type {
   Appointment,
+  AppointmentMutationScope,
   AppointmentStatus,
   CreateAppointmentPayload,
+  CreateAppointmentSeriesPayload,
   UpdateAppointmentPayload,
 } from '../types';
 
@@ -120,6 +124,12 @@ export function AppointmentsPage() {
     useState<HTMLElement | null>(null);
   const [receivableAppointment, setReceivableAppointment] =
     useState<Appointment | null>(null);
+  const [receivableSeriesTarget, setReceivableSeriesTarget] = useState<{
+    appointment: Appointment;
+    mode: 'SINGLE_PACKAGE' | 'PERIODIC_RECURRENCE';
+  } | null>(null);
+  const [extendingAppointment, setExtendingAppointment] =
+    useState<Appointment | null>(null);
 
   const range = useMemo(() => {
     if (activeView === 'month') {
@@ -146,6 +156,7 @@ export function AppointmentsPage() {
   const { data: tags = [] } = useTags();
 
   const createAppointment = useCreateAppointment();
+  const createAppointmentSeries = useCreateAppointmentSeries();
   const updateAppointment = useUpdateAppointment();
   const updateStatus = useUpdateAppointmentStatus();
   const updateRules = useUpdateAvailabilityRules();
@@ -155,6 +166,7 @@ export function AppointmentsPage() {
     onCreateSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['appointments'] });
       setReceivableAppointment(null);
+      setReceivableSeriesTarget(null);
     },
   });
 
@@ -250,7 +262,12 @@ export function AppointmentsPage() {
           payload,
         });
         setSelectedAppointmentId(updated.id);
-        showNotification('Agendamento atualizado com sucesso!', 'success');
+        showNotification(
+          (updated.affectedCount ?? 1) > 1
+            ? `${updated.affectedCount} sessões da série atualizadas com sucesso!`
+            : 'Agendamento atualizado com sucesso!',
+          'success'
+        );
       } else {
         const created = await createAppointment.mutateAsync(
           payload as CreateAppointmentPayload
@@ -276,17 +293,45 @@ export function AppointmentsPage() {
     }
   };
 
+  const handleSubmitSeries = async (
+    payload: CreateAppointmentSeriesPayload
+  ) => {
+    setFormError(null);
+    try {
+      const result = await createAppointmentSeries.mutateAsync(payload);
+      if (result.appointments[0]) {
+        setSelectedAppointmentId(result.appointments[0].id);
+      }
+      showNotification(
+        `Série criada com ${result.createdCount} sessão(ões)!`,
+        'success'
+      );
+      setFormOpen(false);
+    } catch (error: any) {
+      setFormError(
+        error?.response?.data?.message ||
+          'Não foi possível criar a série recorrente. Tente novamente.'
+      );
+    }
+  };
+
   const handleChangeStatus = async (
     appointment: Appointment,
     status: AppointmentStatus,
-    cancelReason?: string
+    cancelReason?: string,
+    scope?: AppointmentMutationScope
   ) => {
     try {
-      await updateStatus.mutateAsync({
+      const updated = await updateStatus.mutateAsync({
         id: appointment.id,
-        payload: { status, cancelReason },
+        payload: { status, cancelReason, scope },
       });
-      showNotification('Status do agendamento atualizado!', 'success');
+      showNotification(
+        (updated.affectedCount ?? 1) > 1
+          ? `${updated.affectedCount} sessões da série canceladas com sucesso!`
+          : 'Status do agendamento atualizado!',
+        'success'
+      );
     } catch (error: any) {
       showNotification(
         error?.response?.data?.message || 'Erro ao atualizar status',
@@ -527,11 +572,16 @@ export function AppointmentsPage() {
         onClose={handleCloseDrawer}
         onEdit={handleOpenEdit}
         onRescheduleAsNew={handleOpenRescheduleAsNew}
+        onExtendSeries={appt => setExtendingAppointment(appt)}
         onChangeStatus={handleChangeStatus}
         onCreateReceivable={appt => setReceivableAppointment(appt)}
+        onCreateSeriesReceivable={(appt, mode) =>
+          setReceivableSeriesTarget({ appointment: appt, mode })
+        }
         onOpenReceivable={receivableId =>
           navigate(`/receivables?accountId=${receivableId}`)
         }
+        onOpenReceivablesList={() => navigate('/receivables')}
       />
 
       <AppointmentFormDialog
@@ -543,7 +593,11 @@ export function AppointmentsPage() {
         initialDurationMinutes={slotPrefill.durationMinutes}
         defaultDurationMinutes={rulesData?.defaultDurationMinutes ?? 60}
         customers={customers}
-        isSubmitting={createAppointment.isPending || updateAppointment.isPending}
+        isSubmitting={
+          createAppointment.isPending ||
+          createAppointmentSeries.isPending ||
+          updateAppointment.isPending
+        }
         outsideAvailabilityWarning={outsideWarning}
         errorMessage={formError}
         onClearWarnings={() => {
@@ -551,10 +605,24 @@ export function AppointmentsPage() {
           setFormError(null);
         }}
         onSubmit={handleSubmitAppointment}
+        onSubmitSeries={handleSubmitSeries}
         onClose={() => {
           setRescheduleSource(null);
           setFormOpen(false);
         }}
+      />
+
+      <SeriesExtendDialog
+        open={Boolean(extendingAppointment?.series)}
+        series={extendingAppointment?.series ?? null}
+        customerName={extendingAppointment?.customer.name}
+        onSuccess={createdCount => {
+          showNotification(
+            `${createdCount} nova(s) sessão(ões) adicionada(s) à série!`,
+            'success'
+          );
+        }}
+        onClose={() => setExtendingAppointment(null)}
       />
 
       <AvailabilityDialog
@@ -605,7 +673,7 @@ export function AppointmentsPage() {
       />
 
       <ReceivableFormDialog
-        open={Boolean(receivableAppointment)}
+        open={Boolean(receivableAppointment || receivableSeriesTarget)}
         receivable={null}
         initialAppointment={
           receivableAppointment
@@ -618,13 +686,31 @@ export function AppointmentsPage() {
               }
             : null
         }
+        initialAppointmentSeries={
+          receivableSeriesTarget?.appointment.series
+            ? {
+                id: receivableSeriesTarget.appointment.series.id,
+                customerId: receivableSeriesTarget.appointment.customerId,
+                plannedOccurrences:
+                  receivableSeriesTarget.appointment.series.plannedOccurrences,
+                startDate: receivableSeriesTarget.appointment.series.startDate,
+                startTime: receivableSeriesTarget.appointment.series.startTime,
+                notes: receivableSeriesTarget.appointment.notes,
+                preferRecurring:
+                  receivableSeriesTarget.mode === 'PERIODIC_RECURRENCE',
+              }
+            : null
+        }
         canCreateCounterparty={false}
         customers={customers}
         categories={categories}
         tags={tags}
         isSubmitting={receivableOperations.isSubmitting}
         onSubmit={handleCreateReceivableSubmit}
-        onClose={() => setReceivableAppointment(null)}
+        onClose={() => {
+          setReceivableAppointment(null);
+          setReceivableSeriesTarget(null);
+        }}
       />
     </Box>
   );

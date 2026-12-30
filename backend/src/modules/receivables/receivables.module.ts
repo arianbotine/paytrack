@@ -32,6 +32,6 @@ import {
     UpdateReceivableInstallmentUseCase,
     AppendReceivableInstallmentsUseCase,
   ],
-  exports: [ReceivablesService],
+  exports: [ReceivablesService, CreateReceivableUseCase],
 })
 export class ReceivablesModule {}

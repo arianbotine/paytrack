@@ -1,10 +1,15 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import {
   AccountRecurrencesRepository,
   TenantOwnershipValidator,
   TransactionManager,
 } from '../../../infrastructure/database';
 import {
+  AppointmentSeriesBillingMode,
   RecurrenceAccountType,
   RecurrenceEndType,
 } from '../../../infrastructure/database/prisma-client';
@@ -22,6 +27,7 @@ export interface CreateRecurrenceCommand {
   amount: number;
   notes?: string;
   firstDueDate: string;
+  appointmentSeriesId?: string;
   recurrence: CreateRecurrenceInputDto;
 }
 
@@ -84,6 +90,39 @@ export class CreateRecurrenceUseCase {
         tx
       );
 
+      if (command.appointmentSeriesId) {
+        if (command.accountType !== RecurrenceAccountType.RECEIVABLE) {
+          throw new BadRequestException(
+            'Somente cobranças a receber podem ser vinculadas a uma série de agendamentos'
+          );
+        }
+
+        const series =
+          await this.recurrencesRepository.findAppointmentSeriesForLink(
+            command.appointmentSeriesId,
+            command.organizationId,
+            tx
+          );
+
+        if (!series) {
+          throw new BadRequestException(
+            'Série de agendamentos não encontrada nesta organização'
+          );
+        }
+
+        if (series.customerId !== command.customerId) {
+          throw new BadRequestException(
+            'O cliente da recorrência deve ser o mesmo da série de agendamentos vinculada'
+          );
+        }
+
+        if (series.receivable || series.accountRecurrence) {
+          throw new ConflictException(
+            'Esta série de agendamentos já possui uma cobrança vinculada'
+          );
+        }
+      }
+
       const recurrence = await this.recurrencesRepository.create(
         {
           organizationId: command.organizationId,
@@ -103,10 +142,19 @@ export class CreateRecurrenceUseCase {
           generatedCount: schedule.occurrences.length,
           lastGeneratedDueDate: schedule.lastGeneratedDueDate,
           nextOccurrenceDate: schedule.nextOccurrenceDate,
+          appointmentSeriesId: command.appointmentSeriesId ?? null,
           tagIds,
         },
         tx
       );
+
+      if (command.appointmentSeriesId) {
+        await this.recurrencesRepository.updateAppointmentSeriesBillingMode(
+          command.appointmentSeriesId,
+          AppointmentSeriesBillingMode.PERIODIC_RECURRENCE,
+          tx
+        );
+      }
 
       for (const occurrence of schedule.occurrences) {
         await this.recurrencesRepository.createMaterializedOccurrence(

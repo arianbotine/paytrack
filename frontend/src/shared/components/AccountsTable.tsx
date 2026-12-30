@@ -126,10 +126,21 @@ export interface TableAccountRecord<
     endsAt: string;
     status: string;
   } | null;
+  appointmentSeries?: {
+    id: string;
+    weekdays: number[];
+    startTime: string;
+    durationMinutes: number;
+    startDate: string;
+    endDate?: string | null;
+    plannedOccurrences: number;
+    billingMode: string;
+  } | null;
 }
 
 function AccountAppointmentOriginBadge({
   appointment,
+  appointmentSeries,
   schedulingEnabled,
   onNavigate,
 }: Readonly<{
@@ -139,48 +150,97 @@ function AccountAppointmentOriginBadge({
     endsAt: string;
     status: string;
   } | null;
+  appointmentSeries?: {
+    id: string;
+    weekdays: number[];
+    startTime: string;
+    durationMinutes: number;
+    startDate: string;
+    endDate?: string | null;
+    plannedOccurrences: number;
+    billingMode: string;
+  } | null;
   schedulingEnabled: boolean;
   onNavigate: (path: string) => void;
 }>) {
-  if (!appointment) return null;
+  if (appointment) {
+    const startDate = new Date(appointment.startsAt);
+    const formatted = format(startDate, "dd/MM/yyyy 'às' HH:mm");
+    const targetPath = `/appointments?appointmentId=${appointment.id}&date=${format(
+      startDate,
+      'yyyy-MM-dd'
+    )}`;
 
-  const startDate = new Date(appointment.startsAt);
-  const formatted = format(startDate, "dd/MM/yyyy 'às' HH:mm");
-  const targetPath = `/appointments?appointmentId=${appointment.id}&date=${format(
-    startDate,
-    'yyyy-MM-dd'
-  )}`;
-
-  return (
-    <Tooltip
-      title={
-        schedulingEnabled
-          ? `Originada do agendamento em ${formatted} — clique para abrir`
-          : `Originada do agendamento em ${formatted}`
-      }
-    >
-      <Chip
-        icon={<CalendarMonthIcon sx={{ fontSize: 14 }} />}
-        label="Agendamento"
-        size="small"
-        color="primary"
-        variant="outlined"
-        onClick={
+    return (
+      <Tooltip
+        title={
           schedulingEnabled
-            ? e => {
-                e.stopPropagation();
-                onNavigate(targetPath);
-              }
-            : undefined
+            ? `Originada do agendamento em ${formatted} — clique para abrir`
+            : `Originada do agendamento em ${formatted}`
         }
-        sx={{
-          height: 22,
-          fontSize: '0.7rem',
-          cursor: schedulingEnabled ? 'pointer' : 'default',
-        }}
-      />
-    </Tooltip>
-  );
+      >
+        <Chip
+          icon={<CalendarMonthIcon sx={{ fontSize: 14 }} />}
+          label="Agendamento"
+          size="small"
+          color="primary"
+          variant="outlined"
+          onClick={
+            schedulingEnabled
+              ? e => {
+                  e.stopPropagation();
+                  onNavigate(targetPath);
+                }
+              : undefined
+          }
+          sx={{
+            height: 22,
+            fontSize: '0.7rem',
+            cursor: schedulingEnabled ? 'pointer' : 'default',
+          }}
+        />
+      </Tooltip>
+    );
+  }
+
+  if (appointmentSeries) {
+    const dateParam = appointmentSeries.startDate.slice(0, 10);
+    const targetPath = `/appointments?date=${dateParam}`;
+    const summaryText = `Série de ${appointmentSeries.plannedOccurrences} sessões (${appointmentSeries.startTime})`;
+
+    return (
+      <Tooltip
+        title={
+          schedulingEnabled
+            ? `Originada da ${summaryText} — clique para abrir a Agenda`
+            : `Originada da ${summaryText}`
+        }
+      >
+        <Chip
+          icon={<CalendarMonthIcon sx={{ fontSize: 14 }} />}
+          label={`Série Agenda (${appointmentSeries.plannedOccurrences})`}
+          size="small"
+          color="primary"
+          variant="outlined"
+          onClick={
+            schedulingEnabled
+              ? e => {
+                  e.stopPropagation();
+                  onNavigate(targetPath);
+                }
+              : undefined
+          }
+          sx={{
+            height: 22,
+            fontSize: '0.7rem',
+            cursor: schedulingEnabled ? 'pointer' : 'default',
+          }}
+        />
+      </Tooltip>
+    );
+  }
+
+  return null;
 }
 
 interface InlineEditActionButtonsProps {
@@ -841,6 +901,10 @@ export function AccountsTable<
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                           <AccountAppointmentOriginBadge
                             appointment={account.appointment}
+                            appointmentSeries={
+                              account.appointmentSeries ??
+                              account.recurrence?.appointmentSeries
+                            }
                             schedulingEnabled={schedulingEnabled}
                             onNavigate={navigate}
                           />
@@ -1401,6 +1465,10 @@ export function AccountsTable<
                                 </Typography>
                                 <AccountAppointmentOriginBadge
                                   appointment={account.appointment}
+                                  appointmentSeries={
+                                    account.appointmentSeries ??
+                                    account.recurrence?.appointmentSeries
+                                  }
                                   schedulingEnabled={schedulingEnabled}
                                   onNavigate={navigate}
                                 />

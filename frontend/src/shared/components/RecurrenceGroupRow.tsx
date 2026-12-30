@@ -27,6 +27,7 @@ import {
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
@@ -39,6 +40,7 @@ import HistoryIcon from '@mui/icons-material/History';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PaymentIcon from '@mui/icons-material/Payment';
 import SyncIcon from '@mui/icons-material/Sync';
+import { useOrganizationSettings } from '../../features/organization/hooks/useOrganizationSettings';
 import { StatusChip } from './StatusChip';
 import { formatCurrency } from '../utils/currencyUtils';
 import { formatLocalDate } from '../utils/dateUtils';
@@ -59,6 +61,55 @@ import type {
   TableAccountInstallment,
   TableAccountRecord,
 } from './AccountsTable';
+
+function RecurrenceAppointmentSeriesOriginChip({
+  appointmentSeries,
+}: Readonly<{
+  appointmentSeries?: AccountRecurrenceSummary['appointmentSeries'];
+}>) {
+  const navigate = useNavigate();
+  const { data: orgSettings } = useOrganizationSettings();
+  const schedulingEnabled = Boolean(orgSettings?.schedulingEnabled);
+
+  if (!appointmentSeries) {
+    return null;
+  }
+
+  const dateParam = appointmentSeries.startDate.slice(0, 10);
+  const summaryText = `Série de ${appointmentSeries.plannedOccurrences} sessões (${appointmentSeries.startTime})`;
+
+  return (
+    <Tooltip
+      title={
+        schedulingEnabled
+          ? `Originada da ${summaryText} — clique para abrir a Agenda`
+          : `Originada da ${summaryText}`
+      }
+    >
+      <Chip
+        icon={<CalendarMonthIcon sx={{ fontSize: '0.82rem !important' }} />}
+        label={`Série Agenda (${appointmentSeries.plannedOccurrences})`}
+        size="small"
+        color="primary"
+        variant="outlined"
+        onClick={
+          schedulingEnabled
+            ? e => {
+                e.stopPropagation();
+                navigate(`/appointments?date=${dateParam}`);
+              }
+            : undefined
+        }
+        sx={{
+          height: 22,
+          fontSize: '0.68rem',
+          fontWeight: 600,
+          cursor: schedulingEnabled ? 'pointer' : 'default',
+        }}
+      />
+    </Tooltip>
+  );
+}
 
 function RecurrenceCalendarStatusChip({
   state,
@@ -312,6 +363,9 @@ export function RecurrenceDesktopGroupRow<
                   }}
                 />
               )}
+              <RecurrenceAppointmentSeriesOriginChip
+                appointmentSeries={recurrence.appointmentSeries}
+              />
               <RecurrenceCalendarStatusChip state={calendarState} />
             </Box>
 
@@ -957,6 +1011,9 @@ export function RecurrenceMobileGroupCard<
                     sx={{ height: 22, fontSize: '0.68rem' }}
                   />
                 )}
+                <RecurrenceAppointmentSeriesOriginChip
+                  appointmentSeries={recurrence.appointmentSeries}
+                />
                 <RecurrenceCalendarStatusChip state={calendarState} />
               </Stack>
             </Box>

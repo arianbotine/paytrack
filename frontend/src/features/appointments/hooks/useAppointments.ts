@@ -4,8 +4,12 @@ import type {
   AppointmentStatus,
   AvailabilityRule,
   CreateAppointmentPayload,
+  CreateAppointmentSeriesPayload,
   CreateSchedulingBlockPayload,
+  ExtendAppointmentSeriesPayload,
   NextAvailableSlotsParams,
+  PreviewAppointmentSeriesPayload,
+  PreviewExtendAppointmentSeriesPayload,
   UpdateAppointmentPayload,
   UpdateAppointmentStatusPayload,
 } from '../types';
@@ -132,6 +136,53 @@ export function useDeleteSchedulingBlock() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => appointmentsService.deleteBlock(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['appointments'] });
+    },
+  });
+}
+
+export function usePreviewAppointmentSeries() {
+  return useMutation({
+    mutationFn: (payload: PreviewAppointmentSeriesPayload) =>
+      appointmentsService.previewSeries(payload),
+  });
+}
+
+export function useCreateAppointmentSeries() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateAppointmentSeriesPayload) =>
+      appointmentsService.createSeries(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      queryClient.invalidateQueries({ queryKey: ['receivables'] });
+    },
+  });
+}
+
+export function usePreviewExtendAppointmentSeries() {
+  return useMutation({
+    mutationFn: ({
+      seriesId,
+      payload,
+    }: {
+      seriesId: string;
+      payload: PreviewExtendAppointmentSeriesPayload;
+    }) => appointmentsService.previewExtendSeries(seriesId, payload),
+  });
+}
+
+export function useExtendAppointmentSeries() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      seriesId,
+      payload,
+    }: {
+      seriesId: string;
+      payload: ExtendAppointmentSeriesPayload;
+    }) => appointmentsService.extendSeries(seriesId, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['appointments'] });
     },

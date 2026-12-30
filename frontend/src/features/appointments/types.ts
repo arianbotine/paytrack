@@ -21,10 +21,59 @@ export interface AppointmentReceivableSummary {
   totalInstallments: number;
 }
 
+export type AppointmentMutationScope = 'SINGLE' | 'THIS_AND_FOLLOWING';
+
+export type AppointmentSeriesBillingMode =
+  | 'NONE'
+  | 'PER_APPOINTMENT'
+  | 'PERIODIC_RECURRENCE'
+  | 'SINGLE_PACKAGE';
+
+export type AppointmentSeriesEndType = 'OCCURRENCE_COUNT' | 'UNTIL_DATE';
+
+export type SeriesOccurrencePreviewStatus =
+  | 'AVAILABLE'
+  | 'CONFLICT'
+  | 'OUTSIDE_AVAILABILITY';
+
+export interface AppointmentSeriesRecurrenceSummary {
+  id: string;
+  amount: number;
+  frequency:
+    | 'WEEKLY'
+    | 'BIWEEKLY'
+    | 'MONTHLY'
+    | 'BIMONTHLY'
+    | 'QUARTERLY'
+    | 'SEMIANNUAL'
+    | 'ANNUAL';
+  status: 'ACTIVE' | 'CANCELLED';
+  startDueDate: string;
+  nextOccurrenceDate?: string | null;
+}
+
+export interface AppointmentSeriesSummary {
+  id: string;
+  weekdays: number[];
+  startTime: string;
+  durationMinutes: number;
+  timezone: string;
+  startDate: string;
+  endType: AppointmentSeriesEndType;
+  endDate?: string | null;
+  plannedOccurrences: number;
+  notes?: string | null;
+  billingMode: AppointmentSeriesBillingMode;
+  receivable?: AppointmentReceivableSummary | null;
+  accountRecurrence?: AppointmentSeriesRecurrenceSummary | null;
+}
+
 export interface Appointment {
   id: string;
   organizationId: string;
   customerId: string;
+  seriesId?: string | null;
+  seriesOccurrenceIndex?: number | null;
   startsAt: string;
   endsAt: string;
   status: AppointmentStatus;
@@ -36,6 +85,8 @@ export interface Appointment {
   updatedAt: string;
   customer: AppointmentCustomerSummary;
   receivable?: AppointmentReceivableSummary | null;
+  series?: AppointmentSeriesSummary | null;
+  affectedCount?: number;
 }
 
 export interface AvailabilityRule {
@@ -109,11 +160,97 @@ export interface UpdateAppointmentPayload {
   endsAt?: string;
   notes?: string | null;
   allowOutsideAvailability?: boolean;
+  scope?: AppointmentMutationScope;
 }
 
 export interface UpdateAppointmentStatusPayload {
   status: AppointmentStatus;
   cancelReason?: string;
+  scope?: AppointmentMutationScope;
+}
+
+export interface SeriesBillingInput {
+  mode: AppointmentSeriesBillingMode;
+  amount?: number;
+  categoryId?: string;
+  tagIds?: string[];
+  notes?: string;
+  installmentCount?: number;
+  dueDates?: string[];
+  firstDueDate?: string;
+  recurrence?: {
+    frequency: AppointmentSeriesRecurrenceSummary['frequency'];
+    endType: 'INDEFINITE' | 'END_OF_YEAR' | 'UNTIL_MONTH' | 'OCCURRENCE_COUNT';
+    endMonth?: number;
+    endYear?: number;
+    maxOccurrences?: number;
+  };
+}
+
+export interface PreviewAppointmentSeriesPayload {
+  customerId: string;
+  weekdays: number[];
+  startTime: string;
+  durationMinutes: number;
+  startDate: string;
+  endType: AppointmentSeriesEndType;
+  occurrenceCount?: number;
+  endDate?: string;
+  compensateSkippedConflicts?: boolean;
+}
+
+export interface CreateAppointmentSeriesPayload
+  extends PreviewAppointmentSeriesPayload {
+  notes?: string;
+  skipConflicts?: boolean;
+  overbookDates?: string[];
+  skippedDates?: string[];
+  billing?: SeriesBillingInput;
+}
+
+export interface PreviewExtendAppointmentSeriesPayload {
+  endType: AppointmentSeriesEndType;
+  occurrenceCount?: number;
+  endDate?: string;
+  compensateSkippedConflicts?: boolean;
+}
+
+export interface ExtendAppointmentSeriesPayload
+  extends PreviewExtendAppointmentSeriesPayload {
+  skipConflicts?: boolean;
+  overbookDates?: string[];
+  skippedDates?: string[];
+}
+
+export interface SeriesOccurrencePreviewItem {
+  date: string;
+  startsAt: string;
+  endsAt: string;
+  status: SeriesOccurrencePreviewStatus;
+  conflictCustomerName?: string | null;
+  blockedReason?: string | null;
+  outsideAvailabilityReason?: string | null;
+  isCompensated: boolean;
+}
+
+export interface SeriesPreviewResponse {
+  seriesId?: string;
+  nextStartDate?: string;
+  timeZone: string;
+  occurrences: SeriesOccurrencePreviewItem[];
+  summary: {
+    totalCandidates: number;
+    availableCount: number;
+    conflictCount: number;
+    outsideAvailabilityCount: number;
+    compensatedCount: number;
+  };
+}
+
+export interface SeriesMutationResponse {
+  series: AppointmentSeriesSummary;
+  createdCount: number;
+  appointments: Appointment[];
 }
 
 export interface CreateSchedulingBlockPayload {
@@ -177,6 +314,52 @@ export const DAY_OF_WEEK_SHORT: Record<number, string> = {
   5: 'Sex',
   6: 'Sáb',
 };
+
+export const SERIES_RECURRENCE_FREQUENCY_LABELS: Record<
+  AppointmentSeriesRecurrenceSummary['frequency'],
+  string
+> = {
+  WEEKLY: 'Semanal',
+  BIWEEKLY: 'Quinzenal',
+  MONTHLY: 'Mensal',
+  BIMONTHLY: 'Bimestral',
+  QUARTERLY: 'Trimestral',
+  SEMIANNUAL: 'Semestral',
+  ANNUAL: 'Anual',
+};
+
+export function getAppointmentFinancialBadge(appointment: {
+  receivable?: AppointmentReceivableSummary | null;
+  series?: AppointmentSeriesSummary | null;
+}): {
+  label: string;
+  color: 'success' | 'warning' | 'info' | 'default';
+  hasBilling: boolean;
+} {
+  if (appointment.receivable) {
+    const base = getFinancialBadge(appointment.receivable);
+    return { ...base, hasBilling: true };
+  }
+  if (appointment.series?.receivable) {
+    const base = getFinancialBadge(appointment.series.receivable);
+    return { ...base, hasBilling: true };
+  }
+  if (appointment.series?.accountRecurrence) {
+    const freqLabel =
+      SERIES_RECURRENCE_FREQUENCY_LABELS[
+        appointment.series.accountRecurrence.frequency
+      ] ?? 'Periódica';
+    return {
+      label: `Cobrança · ${freqLabel}`,
+      color:
+        appointment.series.accountRecurrence.status === 'CANCELLED'
+          ? 'default'
+          : 'info',
+      hasBilling: true,
+    };
+  }
+  return { label: 'Sem cobrança', color: 'warning', hasBilling: false };
+}
 
 export function getFinancialBadge(receivable?: AppointmentReceivableSummary | null): {
   label: string;

@@ -19,8 +19,12 @@ import {
   AppointmentFilterDto,
   AvailabilityQueryDto,
   CreateAppointmentDto,
+  CreateAppointmentSeriesDto,
   CreateSchedulingBlockDto,
+  ExtendAppointmentSeriesDto,
   NextAvailabilityQueryDto,
+  PreviewAppointmentSeriesDto,
+  PreviewExtendAppointmentSeriesDto,
   SchedulingBlockFilterDto,
   UpdateAppointmentDto,
   UpdateAppointmentStatusDto,
@@ -102,6 +106,79 @@ export class AppointmentsController {
     return this.appointmentsService.getNextAvailableSlots(
       organizationId,
       query
+    );
+  }
+
+  @Post('series/preview')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Pré-visualizar datas, conflitos e bloqueios de uma série recorrente',
+  })
+  previewSeries(
+    @CurrentUser('organizationId') organizationId: string,
+    @Body() dto: PreviewAppointmentSeriesDto
+  ) {
+    return this.appointmentsService.previewAppointmentSeries(
+      organizationId,
+      dto
+    );
+  }
+
+  @Post('series')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Criar série recorrente de agendamentos com cobrança opcional',
+  })
+  createSeries(
+    @CurrentUser('organizationId') organizationId: string,
+    @Body() dto: CreateAppointmentSeriesDto
+  ) {
+    return this.appointmentsService.createAppointmentSeries(
+      organizationId,
+      dto
+    );
+  }
+
+  @Get('series/:id')
+  @ApiOperation({ summary: 'Obter detalhes de uma série recorrente' })
+  getSeries(
+    @CurrentUser('organizationId') organizationId: string,
+    @Param('id') id: string
+  ) {
+    return this.appointmentsService.getAppointmentSeries(organizationId, id);
+  }
+
+  @Post('series/:id/extend/preview')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Pré-visualizar extensão de uma série recorrente existente',
+  })
+  previewExtendSeries(
+    @CurrentUser('organizationId') organizationId: string,
+    @Param('id') id: string,
+    @Body() dto: PreviewExtendAppointmentSeriesDto
+  ) {
+    return this.appointmentsService.previewExtendAppointmentSeries(
+      organizationId,
+      id,
+      dto
+    );
+  }
+
+  @Post('series/:id/extend')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Estender série recorrente existente com novas sessões futuras',
+  })
+  extendSeries(
+    @CurrentUser('organizationId') organizationId: string,
+    @Param('id') id: string,
+    @Body() dto: ExtendAppointmentSeriesDto
+  ) {
+    return this.appointmentsService.extendAppointmentSeries(
+      organizationId,
+      id,
+      dto
     );
   }
 

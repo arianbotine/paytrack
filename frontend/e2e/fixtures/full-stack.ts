@@ -79,6 +79,28 @@ export interface ApiDataHelper {
       amount: number;
     }>;
   }): Promise<{ id: string; amount: number }>;
+  enableScheduling(): Promise<void>;
+  setAvailabilityRules(
+    rules: Array<{ dayOfWeek: number; startTime: string; endTime: string }>,
+    defaultDurationMinutes?: number
+  ): Promise<void>;
+  createAppointment(input: {
+    customerId: string;
+    startsAt: string;
+    endsAt: string;
+    notes?: string;
+    allowOutsideAvailability?: boolean;
+  }): Promise<{ id: string; startsAt: string; endsAt: string }>;
+  createSchedulingBlock(input: {
+    startsAt: string;
+    endsAt: string;
+    allDay?: boolean;
+    reason?: string;
+  }): Promise<{ id: string }>;
+  postRaw(
+    url: string,
+    data: unknown
+  ): Promise<{ status: number; body: unknown }>;
   dispose(): Promise<void>;
 }
 
@@ -147,6 +169,36 @@ async function createApiDataHelper(
     return (await res.json()) as T;
   };
 
+  const patchJson = async <T>(url: string, data: unknown): Promise<T> => {
+    const res = await apiContext.patch(url, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      data,
+    });
+    if (!res.ok()) {
+      throw new Error(
+        `PATCH ${url} falhou (${res.status()}): ${await res.text()}`
+      );
+    }
+    return (await res.json()) as T;
+  };
+
+  const putJson = async <T>(url: string, data: unknown): Promise<T> => {
+    const res = await apiContext.put(url, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      data,
+    });
+    if (!res.ok()) {
+      throw new Error(
+        `PUT ${url} falhou (${res.status()}): ${await res.text()}`
+      );
+    }
+    return (await res.json()) as T;
+  };
+
   return {
     accessToken,
     organizationId,
@@ -185,6 +237,34 @@ async function createApiDataHelper(
         paymentMethod: 'PIX',
         ...input,
       }),
+    enableScheduling: async () => {
+      await patchJson('organization', { schedulingEnabled: true });
+    },
+    setAvailabilityRules: async (rules, defaultDurationMinutes = 60) => {
+      await putJson('appointments/availability-rules', {
+        rules,
+        defaultDurationMinutes,
+        timeZone: 'America/Sao_Paulo',
+      });
+    },
+    createAppointment: input => postJson('appointments', input),
+    createSchedulingBlock: input => postJson('appointments/blocks', input),
+    postRaw: async (url, data) => {
+      const res = await apiContext.post(url, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'idempotency-key': crypto.randomUUID(),
+        },
+        data,
+      });
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        body = await res.text();
+      }
+      return { status: res.status(), body };
+    },
     dispose: async () => {
       await apiContext.dispose();
     },

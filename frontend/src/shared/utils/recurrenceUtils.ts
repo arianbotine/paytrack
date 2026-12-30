@@ -50,6 +50,17 @@ export interface AccountRecurrenceSummary {
   nextOccurrenceDate?: string | null;
   stats?: RecurrenceSeriesStats;
   calendarSubscription?: RecurrenceCalendarSubscriptionSummary | null;
+  appointmentSeriesId?: string | null;
+  appointmentSeries?: {
+    id: string;
+    weekdays: number[];
+    startTime: string;
+    durationMinutes: number;
+    startDate: string;
+    endDate?: string | null;
+    plannedOccurrences: number;
+    billingMode: string;
+  } | null;
 }
 
 export interface RecurrenceSyncInfo {

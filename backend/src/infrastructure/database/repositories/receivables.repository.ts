@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { AccountStatus, Prisma, Receivable } from '../prisma-client';
+import {
+  AccountStatus,
+  AppointmentSeriesBillingMode,
+  Prisma,
+  Receivable,
+} from '../prisma-client';
 import { PrismaService } from '../prisma.service';
 import { resolveDbClient } from '../transaction.manager';
 import { TransactionContext } from '../types/transaction.types';
@@ -17,6 +22,17 @@ import {
   sortAndSliceIdsByNextDueDate,
 } from './account-repository.helpers';
 
+const RECEIVABLE_APPOINTMENT_SERIES_SELECT = {
+  id: true,
+  weekdays: true,
+  startTime: true,
+  durationMinutes: true,
+  startDate: true,
+  endDate: true,
+  plannedOccurrences: true,
+  billingMode: true,
+} as const;
+
 const RECEIVABLE_RECURRENCE_SELECT = {
   id: true,
   frequency: true,
@@ -31,6 +47,8 @@ const RECEIVABLE_RECURRENCE_SELECT = {
   generatedCount: true,
   lastGeneratedDueDate: true,
   nextOccurrenceDate: true,
+  appointmentSeriesId: true,
+  appointmentSeries: { select: RECEIVABLE_APPOINTMENT_SERIES_SELECT },
 } as const;
 
 const RECEIVABLE_APPOINTMENT_SELECT = {
@@ -45,6 +63,7 @@ const RECEIVABLE_LIST_INCLUDE = {
   category: { select: { id: true, name: true, color: true } },
   recurrence: { select: RECEIVABLE_RECURRENCE_SELECT },
   appointment: { select: RECEIVABLE_APPOINTMENT_SELECT },
+  appointmentSeries: { select: RECEIVABLE_APPOINTMENT_SERIES_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },
@@ -81,6 +100,7 @@ const RECEIVABLE_SINGLE_INCLUDE = {
   category: { select: { id: true, name: true, color: true } },
   recurrence: { select: RECEIVABLE_RECURRENCE_SELECT },
   appointment: { select: RECEIVABLE_APPOINTMENT_SELECT },
+  appointmentSeries: { select: RECEIVABLE_APPOINTMENT_SERIES_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },
@@ -110,6 +130,7 @@ const RECEIVABLE_RELATIONS_INCLUDE = {
   customer: { select: { id: true, name: true } },
   category: { select: { id: true, name: true, color: true } },
   appointment: { select: RECEIVABLE_APPOINTMENT_SELECT },
+  appointmentSeries: { select: RECEIVABLE_APPOINTMENT_SERIES_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },
@@ -124,6 +145,7 @@ const RECEIVABLE_WITH_INSTALLMENT_TAGS_INCLUDE = {
   customer: { select: { id: true, name: true } },
   category: { select: { id: true, name: true, color: true } },
   appointment: { select: RECEIVABLE_APPOINTMENT_SELECT },
+  appointmentSeries: { select: RECEIVABLE_APPOINTMENT_SERIES_SELECT },
   tags: {
     include: {
       tag: { select: { id: true, name: true, color: true } },
@@ -199,6 +221,7 @@ export interface CreateReceivableData {
   customerId: string;
   categoryId?: string | null;
   appointmentId?: string | null;
+  appointmentSeriesId?: string | null;
   amount: Prisma.Decimal;
   notes?: string | null;
   totalInstallments?: number;
@@ -429,7 +452,43 @@ export class ReceivablesRepository {
         customerId: true,
         status: true,
         receivable: { select: { id: true } },
+        series: {
+          select: {
+            id: true,
+            billingMode: true,
+          },
+        },
       },
+    });
+  }
+
+  async findAppointmentSeriesForLink(
+    seriesId: string,
+    organizationId: string,
+    tx?: TransactionContext
+  ) {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.appointmentSeries.findFirst({
+      where: { id: seriesId, organizationId },
+      select: {
+        id: true,
+        customerId: true,
+        billingMode: true,
+        receivable: { select: { id: true } },
+        accountRecurrence: { select: { id: true } },
+      },
+    });
+  }
+
+  async updateAppointmentSeriesBillingMode(
+    seriesId: string,
+    billingMode: AppointmentSeriesBillingMode,
+    tx?: TransactionContext
+  ) {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.appointmentSeries.update({
+      where: { id: seriesId },
+      data: { billingMode },
     });
   }
 
@@ -445,6 +504,7 @@ export class ReceivablesRepository {
         customerId: data.customerId,
         categoryId: data.categoryId,
         appointmentId: data.appointmentId ?? null,
+        appointmentSeriesId: data.appointmentSeriesId ?? null,
         amount: data.amount,
         notes: data.notes,
         totalInstallments: data.totalInstallments,

@@ -9,6 +9,7 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import BlockIcon from '@mui/icons-material/Block';
+import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import {
   addDays,
@@ -29,7 +30,7 @@ import {
   APPOINTMENT_STATUS_COLORS,
   APPOINTMENT_STATUS_LABELS,
   DAY_OF_WEEK_SHORT,
-  getFinancialBadge,
+  getAppointmentFinancialBadge,
   isActiveAppointmentStatus,
   type Appointment,
   type AvailabilityRule,
@@ -261,14 +262,14 @@ export function WeekGridView({
 
                     <Stack spacing={0.5}>
                       {cellAppointments.map(appt => {
-                        const fin = getFinancialBadge(appt.receivable);
+                        const fin = getAppointmentFinancialBadge(appt);
                         const isSelected = appt.id === selectedAppointmentId;
                         const isCancelled = appt.status === 'CANCELLED';
                         const isInactive = !isActiveAppointmentStatus(
                           appt.status
                         );
                         const showFinancialChip =
-                          !isCancelled || Boolean(appt.receivable);
+                          !isCancelled || fin.hasBilling;
                         const accentColor =
                           APPOINTMENT_STATUS_ACCENT_COLOR[appt.status];
 
@@ -343,6 +344,23 @@ export function WeekGridView({
                                 size="small"
                                 sx={{ height: 18, fontSize: '0.65rem' }}
                               />
+                              {appt.series && appt.seriesOccurrenceIndex && (
+                                <Chip
+                                  icon={
+                                    <EventRepeatIcon
+                                      sx={{ fontSize: '12px !important' }}
+                                    />
+                                  }
+                                  label={`${appt.seriesOccurrenceIndex}/${appt.series.plannedOccurrences}`}
+                                  variant="outlined"
+                                  size="small"
+                                  sx={{
+                                    height: 18,
+                                    fontSize: '0.65rem',
+                                    fontVariantNumeric: 'tabular-nums',
+                                  }}
+                                />
+                              )}
                               {appt.isOverbook && (
                                 <Chip
                                   label="Encaixe"
@@ -569,14 +587,13 @@ export function DayTimelineView({
 
               <Stack spacing={1} sx={{ minWidth: 0 }}>
                 {hourAppointments.map(appt => {
-                  const fin = getFinancialBadge(appt.receivable);
+                  const fin = getAppointmentFinancialBadge(appt);
                   const isSelected = appt.id === selectedAppointmentId;
                   const isCancelled = appt.status === 'CANCELLED';
                   const isInactive = !isActiveAppointmentStatus(appt.status);
-                  const showFinancialChip =
-                    !isCancelled || Boolean(appt.receivable);
+                  const showFinancialChip = !isCancelled || fin.hasBilling;
                   const showQuickReceivable =
-                    canCreateReceivable && !appt.receivable && !isCancelled;
+                    canCreateReceivable && !fin.hasBilling && !isCancelled;
                   const accentColor =
                     APPOINTMENT_STATUS_ACCENT_COLOR[appt.status];
 
@@ -649,6 +666,15 @@ export function DayTimelineView({
                         alignItems="center"
                         sx={{ mt: 1 }}
                       >
+                        {appt.series && appt.seriesOccurrenceIndex && (
+                          <Chip
+                            icon={<EventRepeatIcon sx={{ fontSize: 14 }} />}
+                            label={`Sessão ${appt.seriesOccurrenceIndex}/${appt.series.plannedOccurrences}`}
+                            variant="outlined"
+                            size="small"
+                            sx={{ fontVariantNumeric: 'tabular-nums' }}
+                          />
+                        )}
                         {appt.isOverbook && (
                           <Chip
                             label="Encaixe"
@@ -664,7 +690,11 @@ export function DayTimelineView({
                                 ? `${fin.label} • ${formatCurrency(
                                     appt.receivable.amount
                                   )}`
-                                : fin.label
+                                : appt.series?.receivable
+                                  ? `${fin.label} • ${formatCurrency(
+                                      appt.series.receivable.amount
+                                    )}`
+                                  : fin.label
                             }
                             color={fin.color}
                             variant="outlined"
@@ -929,11 +959,11 @@ export function AppointmentListView({
       {appointments.map(appt => {
         const start = new Date(appt.startsAt);
         const end = new Date(appt.endsAt);
-        const fin = getFinancialBadge(appt.receivable);
+        const fin = getAppointmentFinancialBadge(appt);
         const isSelected = appt.id === selectedAppointmentId;
         const isCancelled = appt.status === 'CANCELLED';
         const isInactive = !isActiveAppointmentStatus(appt.status);
-        const showFinancialChip = !isCancelled || Boolean(appt.receivable);
+        const showFinancialChip = !isCancelled || fin.hasBilling;
         const accentColor = APPOINTMENT_STATUS_ACCENT_COLOR[appt.status];
 
         return (
@@ -993,6 +1023,15 @@ export function AppointmentListView({
                   color={APPOINTMENT_STATUS_COLORS[appt.status]}
                   size="small"
                 />
+                {appt.series && appt.seriesOccurrenceIndex && (
+                  <Chip
+                    icon={<EventRepeatIcon sx={{ fontSize: 14 }} />}
+                    label={`${appt.seriesOccurrenceIndex}/${appt.series.plannedOccurrences}`}
+                    variant="outlined"
+                    size="small"
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  />
+                )}
                 {appt.isOverbook && (
                   <Chip
                     label="Encaixe"
@@ -1008,7 +1047,11 @@ export function AppointmentListView({
                         ? `${fin.label} • ${formatCurrency(
                             appt.receivable.amount
                           )}`
-                        : fin.label
+                        : appt.series?.receivable
+                          ? `${fin.label} • ${formatCurrency(
+                              appt.series.receivable.amount
+                            )}`
+                          : fin.label
                     }
                     color={fin.color}
                     variant="outlined"

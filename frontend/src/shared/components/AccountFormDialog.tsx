@@ -166,6 +166,8 @@ export interface DuplicateAccountData {
   tagIds: string[];
   notes?: string | null;
   installmentCount: number;
+  preferRecurring?: boolean;
+  lockCounterparty?: boolean;
 }
 
 interface AccountFormDialogProps {
@@ -1044,6 +1046,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
       setCategoryManuallyChanged(Boolean(initialDuplicateData.categoryId));
       setCategoryAutoApplied(false);
       setIsDuplicating(true);
+      setIsRecurring(Boolean(initialDuplicateData.preferRecurring));
       setDueDateAdjusted(false);
       protectedDuplicateCounterpartyRef.current =
         initialDuplicateData.counterpartyId;
@@ -1426,6 +1429,10 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                         <Autocomplete
                           size="small"
                           sx={{ flexGrow: 1 }}
+                          disabled={Boolean(
+                            !isEditing &&
+                              initialDuplicateData?.lockCounterparty
+                          )}
                           options={counterparties}
                           filterOptions={filterCounterpartiesFromStart}
                           getOptionKey={item => item.id}

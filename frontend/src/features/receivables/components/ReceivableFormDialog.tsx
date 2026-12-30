@@ -28,11 +28,22 @@ export interface InitialAppointmentForReceivable {
   notes?: string | null;
 }
 
+export interface InitialAppointmentSeriesForReceivable {
+  id: string;
+  customerId: string;
+  plannedOccurrences: number;
+  startDate: string;
+  startTime: string;
+  notes?: string | null;
+  preferRecurring?: boolean;
+}
+
 interface ReceivableFormDialogProps {
   open: boolean;
   receivable: Receivable | null;
   duplicateFrom?: Receivable | null;
   initialAppointment?: InitialAppointmentForReceivable | null;
+  initialAppointmentSeries?: InitialAppointmentSeriesForReceivable | null;
   canCreateCounterparty?: boolean;
   customers: Customer[];
   categories: Category[];
@@ -53,6 +64,7 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
   receivable,
   duplicateFrom = null,
   initialAppointment = null,
+  initialAppointmentSeries = null,
   canCreateCounterparty = true,
   customers,
   categories,
@@ -106,11 +118,31 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
         tagIds: [],
         notes: combinedNotes,
         installmentCount: 1,
+        lockCounterparty: true,
+      };
+    }
+
+    if (initialAppointmentSeries) {
+      const startDateOnly = initialAppointmentSeries.startDate.slice(0, 10);
+      const baseNote = `Série na Agenda (${initialAppointmentSeries.plannedOccurrences} sessões • ${initialAppointmentSeries.startTime})`;
+      const combinedNotes = initialAppointmentSeries.notes
+        ? `${baseNote} — ${initialAppointmentSeries.notes}`
+        : baseNote;
+
+      return {
+        amount: 0,
+        firstDueDate: startDateOnly,
+        counterpartyId: initialAppointmentSeries.customerId,
+        tagIds: [],
+        notes: combinedNotes,
+        installmentCount: 1,
+        preferRecurring: Boolean(initialAppointmentSeries.preferRecurring),
+        lockCounterparty: true,
       };
     }
 
     return null;
-  }, [duplicateFrom, initialAppointment]);
+  }, [duplicateFrom, initialAppointment, initialAppointmentSeries]);
 
   const handleSubmit = (
     data: AccountFormPayload,
@@ -136,6 +168,9 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
         ...rest,
         customerId: counterpartyId,
         ...(initialAppointment ? { appointmentId: initialAppointment.id } : {}),
+        ...(initialAppointmentSeries
+          ? { appointmentSeriesId: initialAppointmentSeries.id }
+          : {}),
       } as ReceivableFormData,
       options
     );

@@ -11,28 +11,44 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   FormControlLabel,
   IconButton,
+  MenuItem,
+  Radio,
+  RadioGroup,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { format } from 'date-fns';
+import { addMonths, format } from 'date-fns';
 import type { Customer } from '@/features/receivables/types';
 import {
   useAvailableSlots,
   useNextAvailableSlots,
+  usePreviewAppointmentSeries,
 } from '../hooks/useAppointments';
 import { groupNextSlotsByDate } from '../utils/nextSlots';
-import type {
-  Appointment,
-  CreateAppointmentPayload,
-  UpdateAppointmentPayload,
+import {
+  DAY_OF_WEEK_SHORT,
+  type Appointment,
+  type AppointmentMutationScope,
+  type AppointmentSeriesBillingMode,
+  type AppointmentSeriesEndType,
+  type AppointmentSeriesRecurrenceSummary,
+  type CreateAppointmentPayload,
+  type CreateAppointmentSeriesPayload,
+  type SeriesBillingInput,
+  type SeriesPreviewResponse,
+  type UpdateAppointmentPayload,
 } from '../types';
 
 interface AppointmentFormDialogProps {
@@ -52,6 +68,7 @@ interface AppointmentFormDialogProps {
     payload: CreateAppointmentPayload | UpdateAppointmentPayload,
     isEditing: boolean
   ) => void;
+  onSubmitSeries?: (payload: CreateAppointmentSeriesPayload) => void;
   onClose: () => void;
 }
 
@@ -138,6 +155,7 @@ export function AppointmentFormDialog({
   errorMessage = null,
   onClearWarnings,
   onSubmit,
+  onSubmitSeries,
   onClose,
 }: Readonly<AppointmentFormDialogProps>) {
   const theme = useTheme();
@@ -145,7 +163,14 @@ export function AppointmentFormDialog({
   const isEditing = Boolean(appointment);
   const isReschedulingAsNew = !isEditing && Boolean(rescheduleSource);
   const showRescheduleNextSlots = isEditing || isReschedulingAsNew;
+  const canToggleSeriesMode =
+    !isEditing && !isReschedulingAsNew && Boolean(onSubmitSeries);
 
+  const previewSeriesMutation = usePreviewAppointmentSeries();
+
+  const [formMode, setFormMode] = useState<'SINGLE' | 'SERIES'>('SINGLE');
+  const [editScope, setEditScope] =
+    useState<AppointmentMutationScope>('SINGLE');
   const [customerId, setCustomerId] = useState('');
   const [date, setDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [startTime, setStartTime] = useState('09:00');
@@ -162,6 +187,37 @@ export function AppointmentFormDialog({
   const [allowOutsideAvailability, setAllowOutsideAvailability] =
     useState(false);
   const [nextSlotsExpanded, setNextSlotsExpanded] = useState(false);
+
+  const [seriesWeekdays, setSeriesWeekdays] = useState<number[]>([1, 3, 5]);
+  const [seriesEndType, setSeriesEndType] =
+    useState<AppointmentSeriesEndType>('OCCURRENCE_COUNT');
+  const [seriesOccurrenceCount, setSeriesOccurrenceCount] = useState('12');
+  const [seriesEndDate, setSeriesEndDate] = useState('');
+  const [seriesSkipConflicts, setSeriesSkipConflicts] = useState(true);
+  const [seriesCompensateConflicts, setSeriesCompensateConflicts] =
+    useState(false);
+  const [seriesAllowOverbooks, setSeriesAllowOverbooks] = useState(false);
+  const [seriesPreview, setSeriesPreview] =
+    useState<SeriesPreviewResponse | null>(null);
+  const [seriesPreviewError, setSeriesPreviewError] = useState<string | null>(
+    null
+  );
+
+  const [billingMode, setBillingMode] =
+    useState<AppointmentSeriesBillingMode>('NONE');
+  const [billingAmount, setBillingAmount] = useState('');
+  const [billingInstallments, setBillingInstallments] = useState('1');
+  const [billingFirstDueDate, setBillingFirstDueDate] = useState(() =>
+    format(new Date(), 'yyyy-MM-dd')
+  );
+  const [billingFrequency, setBillingFrequency] =
+    useState<AppointmentSeriesRecurrenceSummary['frequency']>('WEEKLY');
+  const [billingRecurrenceEndType, setBillingRecurrenceEndType] = useState<
+    'INDEFINITE' | 'END_OF_YEAR' | 'OCCURRENCE_COUNT'
+  >('OCCURRENCE_COUNT');
+  const [billingRecurrenceOccurrences, setBillingRecurrenceOccurrences] =
+    useState('4');
+
   const feedbackAnchorRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -176,6 +232,19 @@ export function AppointmentFormDialog({
     if (!open) return;
     onClearWarnings?.();
     setNextSlotsExpanded(false);
+    setFormMode('SINGLE');
+    setEditScope('SINGLE');
+    setSeriesPreview(null);
+    setSeriesPreviewError(null);
+    setSeriesSkipConflicts(true);
+    setSeriesCompensateConflicts(false);
+    setSeriesAllowOverbooks(false);
+    setBillingMode('NONE');
+    setBillingAmount('');
+    setBillingInstallments('1');
+    setBillingFrequency('WEEKLY');
+    setBillingRecurrenceEndType('OCCURRENCE_COUNT');
+    setBillingRecurrenceOccurrences('4');
 
     if (appointment) {
       const start = new Date(appointment.startsAt);
@@ -224,8 +293,15 @@ export function AppointmentFormDialog({
           initialDurationMinutes ?? defaultDurationMinutes
         )
       );
+      const defaultDateStr = initialDate || format(new Date(), 'yyyy-MM-dd');
+      const weekdayOfDate = new Date(`${defaultDateStr}T12:00:00`).getDay();
       setCustomerId('');
-      setDate(initialDate || format(new Date(), 'yyyy-MM-dd'));
+      setDate(defaultDateStr);
+      setBillingFirstDueDate(defaultDateStr);
+      setSeriesWeekdays([weekdayOfDate]);
+      setSeriesEndType('OCCURRENCE_COUNT');
+      setSeriesOccurrenceCount('12');
+      setSeriesEndDate('');
       setStartTime(nextStart);
       setEndTime(computeEndTime(nextStart, clampedDefault));
       setDurationInput(String(clampedDefault));
@@ -408,18 +484,197 @@ export function AppointmentFormDialog({
     onClearWarnings?.();
   };
 
-  const canSubmit =
-    !isSubmitting &&
+  const isSeriesMode = formMode === 'SERIES' && canToggleSeriesMode;
+  const parsedSeriesCount = Number(seriesOccurrenceCount);
+
+  const seriesConflictItems = useMemo(
+    () => seriesPreview?.occurrences.filter(o => o.status === 'CONFLICT') ?? [],
+    [seriesPreview]
+  );
+  const seriesOutsideItems = useMemo(
+    () =>
+      seriesPreview?.occurrences.filter(
+        o => o.status === 'OUTSIDE_AVAILABILITY'
+      ) ?? [],
+    [seriesPreview]
+  );
+  const seriesEffectiveCount = useMemo(() => {
+    if (!seriesPreview) return 0;
+    return seriesPreview.occurrences.filter(o => {
+      if (o.status === 'CONFLICT') return false;
+      if (o.status === 'OUTSIDE_AVAILABILITY') return seriesAllowOverbooks;
+      return true;
+    }).length;
+  }, [seriesPreview, seriesAllowOverbooks]);
+
+  const canPreviewSeries =
+    isSeriesMode &&
     Boolean(customerId) &&
     Boolean(date) &&
     Boolean(startTime) &&
+    seriesWeekdays.length > 0 &&
     !durationError &&
     !endTimeError &&
-    isValidDuration(parsedDuration);
+    isValidDuration(parsedDuration) &&
+    (seriesEndType === 'OCCURRENCE_COUNT'
+      ? Number.isInteger(parsedSeriesCount) &&
+        parsedSeriesCount >= 1 &&
+        parsedSeriesCount <= 100
+      : Boolean(seriesEndDate));
+
+  const runSeriesPreview = async (
+    nextCompensate = seriesCompensateConflicts
+  ) => {
+    if (!canPreviewSeries || !isValidDuration(parsedDuration)) return;
+    setSeriesPreviewError(null);
+    onClearWarnings?.();
+    try {
+      const result = await previewSeriesMutation.mutateAsync({
+        customerId,
+        weekdays: seriesWeekdays,
+        startTime,
+        durationMinutes: parsedDuration,
+        startDate: date,
+        endType: seriesEndType,
+        occurrenceCount:
+          seriesEndType === 'OCCURRENCE_COUNT' ? parsedSeriesCount : undefined,
+        endDate: seriesEndType === 'UNTIL_DATE' ? seriesEndDate : undefined,
+        compensateSkippedConflicts:
+          seriesEndType === 'OCCURRENCE_COUNT' ? nextCompensate : false,
+      });
+      setSeriesPreview(result);
+    } catch (error: any) {
+      setSeriesPreview(null);
+      setSeriesPreviewError(
+        error?.response?.data?.message ||
+          'Não foi possível gerar a prévia da série.'
+      );
+    }
+  };
+
+  const parsedBillingAmount = Number(billingAmount.replace(',', '.'));
+  const isBillingValid = useMemo(() => {
+    if (!isSeriesMode || billingMode === 'NONE') return true;
+    if (!Number.isFinite(parsedBillingAmount) || parsedBillingAmount <= 0) {
+      return false;
+    }
+    if (billingMode === 'SINGLE_PACKAGE') {
+      const inst = Number(billingInstallments);
+      return (
+        Boolean(billingFirstDueDate) &&
+        Number.isInteger(inst) &&
+        inst >= 1 &&
+        inst <= 120
+      );
+    }
+    if (billingMode === 'PERIODIC_RECURRENCE') {
+      if (!billingFirstDueDate) return false;
+      if (billingRecurrenceEndType === 'OCCURRENCE_COUNT') {
+        const maxOcc = Number(billingRecurrenceOccurrences);
+        return Number.isInteger(maxOcc) && maxOcc >= 1 && maxOcc <= 120;
+      }
+      return true;
+    }
+    return true;
+  }, [
+    isSeriesMode,
+    billingMode,
+    parsedBillingAmount,
+    billingInstallments,
+    billingFirstDueDate,
+    billingRecurrenceEndType,
+    billingRecurrenceOccurrences,
+  ]);
+
+  const canSubmit = isSeriesMode
+    ? !isSubmitting &&
+      Boolean(seriesPreview) &&
+      seriesEffectiveCount > 0 &&
+      (seriesConflictItems.length === 0 || seriesSkipConflicts) &&
+      isBillingValid
+    : !isSubmitting &&
+      Boolean(customerId) &&
+      Boolean(date) &&
+      Boolean(startTime) &&
+      !durationError &&
+      !endTimeError &&
+      isValidDuration(parsedDuration);
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSubmit || !selectedStartDate || !isValidDuration(parsedDuration)) {
+    if (!canSubmit || !isValidDuration(parsedDuration)) {
+      return;
+    }
+
+    if (isSeriesMode && onSubmitSeries) {
+      let billing: SeriesBillingInput | undefined;
+      if (billingMode !== 'NONE') {
+        if (billingMode === 'SINGLE_PACKAGE') {
+          const count = Number(billingInstallments) || 1;
+          const firstDate = new Date(`${billingFirstDueDate}T12:00:00`);
+          const dueDates = Array.from({ length: count }, (_, idx) =>
+            format(addMonths(firstDate, idx), 'yyyy-MM-dd')
+          );
+          billing = {
+            mode: 'SINGLE_PACKAGE',
+            amount: parsedBillingAmount,
+            installmentCount: count,
+            dueDates,
+            notes: notes.trim() || undefined,
+          };
+        } else if (billingMode === 'PERIODIC_RECURRENCE') {
+          billing = {
+            mode: 'PERIODIC_RECURRENCE',
+            amount: parsedBillingAmount,
+            firstDueDate: billingFirstDueDate,
+            notes: notes.trim() || undefined,
+            recurrence: {
+              frequency: billingFrequency,
+              endType: billingRecurrenceEndType,
+              maxOccurrences:
+                billingRecurrenceEndType === 'OCCURRENCE_COUNT'
+                  ? Number(billingRecurrenceOccurrences) || 4
+                  : undefined,
+            },
+          };
+        } else {
+          billing = {
+            mode: 'PER_APPOINTMENT',
+            amount: parsedBillingAmount,
+            notes: notes.trim() || undefined,
+          };
+        }
+      }
+
+      const seriesPayload: CreateAppointmentSeriesPayload = {
+        customerId,
+        weekdays: seriesWeekdays,
+        startTime,
+        durationMinutes: parsedDuration,
+        startDate: date,
+        endType: seriesEndType,
+        occurrenceCount:
+          seriesEndType === 'OCCURRENCE_COUNT' ? parsedSeriesCount : undefined,
+        endDate: seriesEndType === 'UNTIL_DATE' ? seriesEndDate : undefined,
+        compensateSkippedConflicts:
+          seriesEndType === 'OCCURRENCE_COUNT'
+            ? seriesCompensateConflicts
+            : false,
+        skipConflicts: seriesSkipConflicts,
+        overbookDates: seriesAllowOverbooks
+          ? seriesOutsideItems.map(o => o.date)
+          : undefined,
+        skippedDates: !seriesAllowOverbooks
+          ? seriesOutsideItems.map(o => o.date)
+          : undefined,
+        notes: notes.trim() || undefined,
+        billing,
+      };
+      onSubmitSeries(seriesPayload);
+      return;
+    }
+
+    if (!selectedStartDate) {
       return;
     }
 
@@ -427,12 +682,13 @@ export function AppointmentFormDialog({
       selectedStartDate.getTime() + parsedDuration * 60_000
     );
 
-    const payload: CreateAppointmentPayload = {
+    const payload: CreateAppointmentPayload | UpdateAppointmentPayload = {
       customerId,
       startsAt: selectedStartDate.toISOString(),
       endsAt: endsAtDate.toISOString(),
       notes: notes.trim() || undefined,
       allowOutsideAvailability,
+      ...(isEditing && appointment?.seriesId ? { scope: editScope } : {}),
     };
 
     onSubmit(payload, isEditing);
@@ -492,6 +748,71 @@ export function AppointmentFormDialog({
           }}
         >
           <Stack spacing={2.5}>
+            {canToggleSeriesMode && (
+              <ToggleButtonGroup
+                value={formMode}
+                exclusive
+                size="small"
+                fullWidth
+                onChange={(_, val) => {
+                  if (!val) return;
+                  setFormMode(val);
+                  setSeriesPreview(null);
+                  setSeriesPreviewError(null);
+                  onClearWarnings?.();
+                }}
+              >
+                <ToggleButton value="SINGLE">Atendimento único</ToggleButton>
+                <ToggleButton value="SERIES">
+                  <EventRepeatIcon fontSize="small" sx={{ mr: 0.75 }} />
+                  Série recorrente
+                </ToggleButton>
+              </ToggleButtonGroup>
+            )}
+
+            {isEditing && appointment?.seriesId && (
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 1.5,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  bgcolor: 'background.default',
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  fontWeight={600}
+                  sx={{ display: 'block', mb: 0.5 }}
+                >
+                  Escopo da edição na série
+                </Typography>
+                <RadioGroup
+                  row={!isMobile}
+                  value={editScope}
+                  onChange={e =>
+                    setEditScope(e.target.value as AppointmentMutationScope)
+                  }
+                >
+                  <FormControlLabel
+                    value="SINGLE"
+                    control={<Radio size="small" />}
+                    label="Apenas esta sessão"
+                  />
+                  <FormControlLabel
+                    value="THIS_AND_FOLLOWING"
+                    control={<Radio size="small" />}
+                    label="Esta e as próximas"
+                  />
+                </RadioGroup>
+                <Typography variant="caption" color="text.secondary">
+                  Sessões anteriores e sessões já concluídas permanecem
+                  intactas.
+                </Typography>
+              </Box>
+            )}
+
             {isReschedulingAsNew && rescheduleSource && (
               <Alert severity="info">
                 O registro anterior de{' '}
@@ -658,12 +979,13 @@ export function AppointmentFormDialog({
             >
               <TextField
                 size="small"
-                label="Data"
+                label={isSeriesMode ? 'Data inicial' : 'Data'}
                 type="date"
                 value={date}
                 onChange={e => {
                   setDate(e.target.value);
                   setAllowOutsideAvailability(false);
+                  setSeriesPreview(null);
                   onClearWarnings?.();
                 }}
                 InputLabelProps={{ shrink: true }}
@@ -718,6 +1040,448 @@ export function AppointmentFormDialog({
               </Box>
             </Box>
 
+            {isSeriesMode && (
+              <Stack spacing={2}>
+                <Box>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    fontWeight={600}
+                    sx={{ display: 'block', mb: 0.75 }}
+                  >
+                    Dias da semana
+                  </Typography>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                    {[1, 2, 3, 4, 5, 6, 0].map(day => {
+                      const active = seriesWeekdays.includes(day);
+                      return (
+                        <Chip
+                          key={day}
+                          label={DAY_OF_WEEK_SHORT[day]}
+                          color={active ? 'primary' : 'default'}
+                          variant={active ? 'filled' : 'outlined'}
+                          onClick={() => {
+                            setSeriesWeekdays(prev =>
+                              prev.includes(day)
+                                ? prev.filter(d => d !== day)
+                                : [...prev, day].sort((a, b) => a - b)
+                            );
+                            setSeriesPreview(null);
+                          }}
+                          sx={{ minHeight: isMobile ? 36 : 28 }}
+                        />
+                      );
+                    })}
+                  </Box>
+                </Box>
+
+                <Box>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    fontWeight={600}
+                    sx={{ display: 'block', mb: 0.75 }}
+                  >
+                    Término da série
+                  </Typography>
+                  <Stack spacing={1.5}>
+                    <ToggleButtonGroup
+                      value={seriesEndType}
+                      exclusive
+                      size="small"
+                      fullWidth
+                      onChange={(_, val) => {
+                        if (!val) return;
+                        setSeriesEndType(val);
+                        setSeriesPreview(null);
+                      }}
+                    >
+                      <ToggleButton value="OCCURRENCE_COUNT">
+                        Por quantidade de sessões
+                      </ToggleButton>
+                      <ToggleButton value="UNTIL_DATE">
+                        Até uma data
+                      </ToggleButton>
+                    </ToggleButtonGroup>
+
+                    {seriesEndType === 'OCCURRENCE_COUNT' ? (
+                      <TextField
+                        size="small"
+                        label="Quantidade de sessões"
+                        type="number"
+                        value={seriesOccurrenceCount}
+                        onChange={e => {
+                          setSeriesOccurrenceCount(e.target.value);
+                          setSeriesPreview(null);
+                        }}
+                        inputProps={{ min: 1, max: 100 }}
+                        helperText="Máximo de 100 sessões por operação (você poderá estender depois)"
+                        fullWidth
+                        sx={mobileInputSx}
+                      />
+                    ) : (
+                      <TextField
+                        size="small"
+                        label="Data limite"
+                        type="date"
+                        value={seriesEndDate}
+                        onChange={e => {
+                          setSeriesEndDate(e.target.value);
+                          setSeriesPreview(null);
+                        }}
+                        InputLabelProps={{ shrink: true }}
+                        fullWidth
+                        sx={mobileInputSx}
+                      />
+                    )}
+                  </Stack>
+                </Box>
+
+                <Divider />
+
+                <Box>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    fontWeight={600}
+                    sx={{ display: 'block', mb: 1 }}
+                  >
+                    Cobrança da série (opcional)
+                  </Typography>
+                  <TextField
+                    select
+                    size="small"
+                    label="Modo de cobrança"
+                    value={billingMode}
+                    onChange={e =>
+                      setBillingMode(
+                        e.target.value as AppointmentSeriesBillingMode
+                      )
+                    }
+                    fullWidth
+                    sx={mobileInputSx}
+                  >
+                    <MenuItem value="NONE">
+                      Sem cobrança agora (definir depois)
+                    </MenuItem>
+                    <MenuItem value="PERIODIC_RECURRENCE">
+                      Cobrança periódica (ex.: toda sexta ou mensal)
+                    </MenuItem>
+                    <MenuItem value="SINGLE_PACKAGE">
+                      Pacote fechado (1 conta única ou parcelada)
+                    </MenuItem>
+                    <MenuItem value="PER_APPOINTMENT">
+                      1 conta a receber por sessão (1:1)
+                    </MenuItem>
+                  </TextField>
+
+                  {billingMode !== 'NONE' && (
+                    <Stack spacing={1.5} sx={{ mt: 1.5 }}>
+                      <Box
+                        sx={{
+                          display: 'grid',
+                          gridTemplateColumns:
+                            billingMode === 'PER_APPOINTMENT'
+                              ? '1fr'
+                              : { xs: '1fr', sm: '1fr 1fr' },
+                          gap: 1.5,
+                        }}
+                      >
+                        <TextField
+                          size="small"
+                          label={
+                            billingMode === 'SINGLE_PACKAGE'
+                              ? 'Valor total do pacote (R$)'
+                              : billingMode === 'PERIODIC_RECURRENCE'
+                                ? 'Valor por cobrança (R$)'
+                                : 'Valor por sessão (R$)'
+                          }
+                          type="number"
+                          value={billingAmount}
+                          onChange={e => setBillingAmount(e.target.value)}
+                          inputProps={{ min: 0.01, step: '0.01' }}
+                          required
+                          fullWidth
+                          sx={mobileInputSx}
+                        />
+                        {billingMode !== 'PER_APPOINTMENT' && (
+                          <TextField
+                            size="small"
+                            label="Primeiro vencimento"
+                            type="date"
+                            value={billingFirstDueDate}
+                            onChange={e =>
+                              setBillingFirstDueDate(e.target.value)
+                            }
+                            InputLabelProps={{ shrink: true }}
+                            required
+                            fullWidth
+                            sx={mobileInputSx}
+                          />
+                        )}
+                      </Box>
+
+                      {billingMode === 'SINGLE_PACKAGE' && (
+                        <TextField
+                          size="small"
+                          label="Quantidade de parcelas"
+                          type="number"
+                          value={billingInstallments}
+                          onChange={e => setBillingInstallments(e.target.value)}
+                          inputProps={{ min: 1, max: 120 }}
+                          helperText="Parcelas mensais a partir do primeiro vencimento"
+                          fullWidth
+                          sx={mobileInputSx}
+                        />
+                      )}
+
+                      {billingMode === 'PERIODIC_RECURRENCE' && (
+                        <Box
+                          sx={{
+                            display: 'grid',
+                            gridTemplateColumns: {
+                              xs: '1fr',
+                              sm: '1fr 1fr',
+                            },
+                            gap: 1.5,
+                          }}
+                        >
+                          <TextField
+                            select
+                            size="small"
+                            label="Frequência da cobrança"
+                            value={billingFrequency}
+                            onChange={e =>
+                              setBillingFrequency(
+                                e.target
+                                  .value as AppointmentSeriesRecurrenceSummary['frequency']
+                              )
+                            }
+                            fullWidth
+                            sx={mobileInputSx}
+                          >
+                            <MenuItem value="WEEKLY">Semanal</MenuItem>
+                            <MenuItem value="BIWEEKLY">Quinzenal</MenuItem>
+                            <MenuItem value="MONTHLY">Mensal</MenuItem>
+                          </TextField>
+
+                          <TextField
+                            select
+                            size="small"
+                            label="Duração da cobrança"
+                            value={billingRecurrenceEndType}
+                            onChange={e =>
+                              setBillingRecurrenceEndType(
+                                e.target.value as
+                                  | 'INDEFINITE'
+                                  | 'END_OF_YEAR'
+                                  | 'OCCURRENCE_COUNT'
+                              )
+                            }
+                            fullWidth
+                            sx={mobileInputSx}
+                          >
+                            <MenuItem value="OCCURRENCE_COUNT">
+                              Por nº de cobranças
+                            </MenuItem>
+                            <MenuItem value="END_OF_YEAR">
+                              Até o fim do ano
+                            </MenuItem>
+                            <MenuItem value="INDEFINITE">Contínua</MenuItem>
+                          </TextField>
+
+                          {billingRecurrenceEndType === 'OCCURRENCE_COUNT' && (
+                            <TextField
+                              size="small"
+                              label="Nº de cobranças"
+                              type="number"
+                              value={billingRecurrenceOccurrences}
+                              onChange={e =>
+                                setBillingRecurrenceOccurrences(e.target.value)
+                              }
+                              inputProps={{ min: 1, max: 120 }}
+                              fullWidth
+                              sx={mobileInputSx}
+                            />
+                          )}
+                        </Box>
+                      )}
+                    </Stack>
+                  )}
+                </Box>
+
+                <Divider />
+
+                <Stack spacing={1.25}>
+                  <Button
+                    variant="outlined"
+                    onClick={() => runSeriesPreview()}
+                    disabled={!canPreviewSeries || previewSeriesMutation.isPending}
+                    startIcon={
+                      previewSeriesMutation.isPending ? (
+                        <CircularProgress size={16} />
+                      ) : (
+                        <EventRepeatIcon />
+                      )
+                    }
+                  >
+                    {previewSeriesMutation.isPending
+                      ? 'Verificando disponibilidade...'
+                      : seriesPreview
+                        ? 'Atualizar prévia das datas'
+                        : 'Pré-visualizar datas da série'}
+                  </Button>
+
+                  {seriesPreviewError && (
+                    <Alert severity="error">{seriesPreviewError}</Alert>
+                  )}
+
+                  {seriesPreview && (
+                    <Stack spacing={1.25}>
+                      <Alert
+                        severity={
+                          seriesConflictItems.length === 0 &&
+                          seriesOutsideItems.length === 0
+                            ? 'success'
+                            : 'info'
+                        }
+                      >
+                        <strong>{seriesEffectiveCount}</strong> sessão(ões)
+                        pronta(s) para criação entre{' '}
+                        {seriesPreview.occurrences[0]?.date
+                          .split('-')
+                          .reverse()
+                          .join('/')}{' '}
+                        e{' '}
+                        {seriesPreview.occurrences[
+                          seriesPreview.occurrences.length - 1
+                        ]?.date
+                          .split('-')
+                          .reverse()
+                          .join('/')}
+                        .
+                      </Alert>
+
+                      {seriesConflictItems.length > 0 && (
+                        <Alert severity="warning">
+                          <Typography
+                            variant="body2"
+                            fontWeight={600}
+                            gutterBottom
+                          >
+                            {seriesConflictItems.length} data(s) com conflito de
+                            horário
+                          </Typography>
+                          <Stack
+                            direction="row"
+                            spacing={0.5}
+                            flexWrap="wrap"
+                            useFlexGap
+                            sx={{ mb: 1 }}
+                          >
+                            {seriesConflictItems.map(item => (
+                              <Chip
+                                key={item.date}
+                                size="small"
+                                color="error"
+                                variant="outlined"
+                                label={`${item.date
+                                  .split('-')
+                                  .reverse()
+                                  .join('/')}${
+                                  item.conflictCustomerName
+                                    ? ` (${item.conflictCustomerName})`
+                                    : ''
+                                }`}
+                              />
+                            ))}
+                          </Stack>
+                          <FormControlLabel
+                            control={
+                              <Checkbox
+                                size="small"
+                                checked={seriesSkipConflicts}
+                                onChange={(_, checked) =>
+                                  setSeriesSkipConflicts(checked)
+                                }
+                              />
+                            }
+                            label="Pular datas com conflito"
+                          />
+                          {seriesEndType === 'OCCURRENCE_COUNT' &&
+                            seriesSkipConflicts && (
+                              <FormControlLabel
+                                control={
+                                  <Checkbox
+                                    size="small"
+                                    checked={seriesCompensateConflicts}
+                                    onChange={(_, checked) => {
+                                      setSeriesCompensateConflicts(checked);
+                                      runSeriesPreview(checked);
+                                    }}
+                                  />
+                                }
+                                label="Compensar adicionando datas equivalentes ao final"
+                              />
+                            )}
+                        </Alert>
+                      )}
+
+                      {seriesOutsideItems.length > 0 && (
+                        <Alert severity="warning">
+                          <Typography
+                            variant="body2"
+                            fontWeight={600}
+                            gutterBottom
+                          >
+                            {seriesOutsideItems.length} data(s) sobre bloqueio
+                            ou fora do expediente
+                          </Typography>
+                          <Stack
+                            direction="row"
+                            spacing={0.5}
+                            flexWrap="wrap"
+                            useFlexGap
+                            sx={{ mb: 1 }}
+                          >
+                            {seriesOutsideItems.map(item => (
+                              <Chip
+                                key={item.date}
+                                size="small"
+                                color="warning"
+                                variant="outlined"
+                                label={`${item.date
+                                  .split('-')
+                                  .reverse()
+                                  .join('/')}${
+                                  item.blockedReason
+                                    ? ` (${item.blockedReason})`
+                                    : ''
+                                }`}
+                              />
+                            ))}
+                          </Stack>
+                          <FormControlLabel
+                            control={
+                              <Checkbox
+                                size="small"
+                                checked={seriesAllowOverbooks}
+                                onChange={(_, checked) =>
+                                  setSeriesAllowOverbooks(checked)
+                                }
+                              />
+                            }
+                            label="Confirmar essas datas como encaixe (desmarque para pulá-las)"
+                          />
+                        </Alert>
+                      )}
+                    </Stack>
+                  )}
+                </Stack>
+              </Stack>
+            )}
+
+            {!isSeriesMode && (
             <Box>
               <Typography
                 variant="caption"
@@ -759,6 +1523,7 @@ export function AppointmentFormDialog({
                 </Typography>
               )}
             </Box>
+            )}
 
             <Box
               sx={{
@@ -869,13 +1634,15 @@ export function AppointmentFormDialog({
           <Button type="submit" variant="contained" disabled={!canSubmit}>
             {isSubmitting
               ? 'Salvando...'
-              : outsideAvailabilityWarning && allowOutsideAvailability
-                ? 'Confirmar encaixe'
-                : isEditing
-                  ? 'Salvar alterações'
-                  : isReschedulingAsNew
-                    ? 'Criar novo agendamento'
-                    : 'Agendar'}
+              : isSeriesMode
+                ? `Criar série (${seriesEffectiveCount})`
+                : outsideAvailabilityWarning && allowOutsideAvailability
+                  ? 'Confirmar encaixe'
+                  : isEditing
+                    ? 'Salvar alterações'
+                    : isReschedulingAsNew
+                      ? 'Criar novo agendamento'
+                      : 'Agendar'}
           </Button>
         </DialogActions>
       </form>

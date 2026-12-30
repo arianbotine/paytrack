@@ -143,6 +143,7 @@ export class ReceivablesService {
         amount: createDto.amount,
         notes: createDto.notes,
         firstDueDate: createDto.dueDates[0],
+        appointmentSeriesId: createDto.appointmentSeriesId,
         recurrence: createDto.recurrence,
       });
     }

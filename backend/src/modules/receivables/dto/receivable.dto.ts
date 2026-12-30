@@ -31,6 +31,14 @@ export class CreateReceivableDto extends BaseCreateAccountDto {
   @IsUUID()
   @IsOptional()
   appointmentId?: string;
+
+  @ApiPropertyOptional({
+    example: 'uuid-da-serie-de-agendamentos',
+    description: 'Série de agendamentos vinculada (pacote fechado ou cobrança periódica)',
+  })
+  @IsUUID()
+  @IsOptional()
+  appointmentSeriesId?: string;
 }
 
 export class UpdateReceivableDto extends PartialType(
@@ -38,6 +46,7 @@ export class UpdateReceivableDto extends PartialType(
     'installmentCount',
     'dueDates',
     'appointmentId',
+    'appointmentSeriesId',
   ] as const)
 ) {}
 

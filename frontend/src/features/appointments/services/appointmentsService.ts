@@ -6,10 +6,16 @@ import type {
   AvailabilityRulesResponse,
   AvailabilitySlotsResponse,
   CreateAppointmentPayload,
+  CreateAppointmentSeriesPayload,
   CreateSchedulingBlockPayload,
+  ExtendAppointmentSeriesPayload,
   NextAvailabilitySlotsResponse,
   NextAvailableSlotsParams,
+  PreviewAppointmentSeriesPayload,
+  PreviewExtendAppointmentSeriesPayload,
   SchedulingBlock,
+  SeriesMutationResponse,
+  SeriesPreviewResponse,
   UpdateAppointmentPayload,
   UpdateAppointmentStatusPayload,
 } from '../types';
@@ -122,6 +128,48 @@ export const appointmentsService = {
     const response = await api.get<NextAvailabilitySlotsResponse>(
       '/appointments/availability/next',
       { params }
+    );
+    return response.data;
+  },
+
+  async previewSeries(
+    payload: PreviewAppointmentSeriesPayload
+  ): Promise<SeriesPreviewResponse> {
+    const response = await api.post<SeriesPreviewResponse>(
+      '/appointments/series/preview',
+      payload
+    );
+    return response.data;
+  },
+
+  async createSeries(
+    payload: CreateAppointmentSeriesPayload
+  ): Promise<SeriesMutationResponse> {
+    const response = await api.post<SeriesMutationResponse>(
+      '/appointments/series',
+      payload
+    );
+    return response.data;
+  },
+
+  async previewExtendSeries(
+    seriesId: string,
+    payload: PreviewExtendAppointmentSeriesPayload
+  ): Promise<SeriesPreviewResponse> {
+    const response = await api.post<SeriesPreviewResponse>(
+      `/appointments/series/${seriesId}/extend/preview`,
+      payload
+    );
+    return response.data;
+  },
+
+  async extendSeries(
+    seriesId: string,
+    payload: ExtendAppointmentSeriesPayload
+  ): Promise<SeriesMutationResponse> {
+    const response = await api.post<SeriesMutationResponse>(
+      `/appointments/series/${seriesId}/extend`,
+      payload
     );
     return response.data;
   },

@@ -8,7 +8,11 @@ import type { ExecutionContext } from '@nestjs/common';
 import type { Mock } from 'vitest';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
-import { AppointmentStatus } from '../../infrastructure/database/prisma-client';
+import {
+  AppointmentSeriesBillingMode,
+  AppointmentSeriesEndType,
+  AppointmentStatus,
+} from '../../infrastructure/database/prisma-client';
 import {
   OrganizationsRepository,
   PrismaService,
@@ -17,6 +21,7 @@ import {
 } from '../../infrastructure/database';
 import { AppointmentsService } from './appointments.service';
 import {
+  AppointmentMutationScope,
   AvailabilityQueryDto,
   NextAvailabilityQueryDto,
 } from './dto/appointment.dto';
@@ -83,7 +88,14 @@ describe('AppointmentsService', () => {
     appointment: {
       findMany: Mock;
       findFirst: Mock;
+      findFirstOrThrow: Mock;
       create: Mock;
+      update: Mock;
+      updateMany: Mock;
+    };
+    appointmentSeries: {
+      create: Mock;
+      findFirst: Mock;
       update: Mock;
     };
   };
@@ -117,7 +129,14 @@ describe('AppointmentsService', () => {
       appointment: {
         findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn().mockResolvedValue(null),
+        findFirstOrThrow: vi.fn(),
         create: vi.fn(),
+        update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      appointmentSeries: {
+        create: vi.fn(),
+        findFirst: vi.fn(),
         update: vi.fn(),
       },
     };
@@ -362,5 +381,195 @@ describe('AppointmentsService', () => {
 
     expect(response.durationMinutes).toBe(60);
     expect(response.slots).toEqual([]);
+  });
+
+  it('previews and creates a recurring appointment series atomically with sequential indices', async () => {
+    prismaMock.schedulingAvailabilityRule.findMany.mockResolvedValue([
+      { dayOfWeek: 1, startTime: '08:00', endTime: '18:00' },
+      { dayOfWeek: 3, startTime: '08:00', endTime: '18:00' },
+      { dayOfWeek: 5, startTime: '08:00', endTime: '18:00' },
+    ]);
+
+    const preview = await service.previewAppointmentSeries('org-1', {
+      customerId: 'cust-1',
+      weekdays: [1, 3, 5],
+      startTime: '10:00',
+      durationMinutes: 50,
+      startDate: '2027-01-04',
+      endType: AppointmentSeriesEndType.OCCURRENCE_COUNT,
+      occurrenceCount: 3,
+    });
+
+    expect(preview.summary.availableCount).toBe(3);
+    expect(preview.occurrences.map(o => o.date)).toEqual([
+      '2027-01-04',
+      '2027-01-06',
+      '2027-01-08',
+    ]);
+
+    prismaMock.appointmentSeries.create.mockResolvedValue({
+      id: 'series-1',
+      organizationId: 'org-1',
+      customerId: 'cust-1',
+      weekdays: [1, 3, 5],
+      startTime: '10:00',
+      durationMinutes: 50,
+      timezone: 'America/Sao_Paulo',
+      startDate: new Date('2027-01-04T00:00:00.000Z'),
+      endType: AppointmentSeriesEndType.OCCURRENCE_COUNT,
+      endDate: new Date('2027-01-08T00:00:00.000Z'),
+      plannedOccurrences: 3,
+      notes: null,
+      billingMode: AppointmentSeriesBillingMode.NONE,
+    });
+
+    let createdCounter = 0;
+    prismaMock.appointment.create.mockImplementation(async ({ data }) => {
+      createdCounter += 1;
+      return {
+        id: `appt-${createdCounter}`,
+        ...data,
+        customer: { id: 'cust-1', name: 'Maria' },
+        receivable: null,
+        series: null,
+      };
+    });
+
+    const created = await service.createAppointmentSeries('org-1', {
+      customerId: 'cust-1',
+      weekdays: [1, 3, 5],
+      startTime: '10:00',
+      durationMinutes: 50,
+      startDate: '2027-01-04',
+      endType: AppointmentSeriesEndType.OCCURRENCE_COUNT,
+      occurrenceCount: 3,
+    });
+
+    expect(created.createdCount).toBe(3);
+    expect(prismaMock.appointment.create).toHaveBeenCalledTimes(3);
+    expect(
+      created.appointments.map(a => a.seriesOccurrenceIndex)
+    ).toEqual([1, 2, 3]);
+  });
+
+  it('rejects series creation when active conflicts exist and skipConflicts is false', async () => {
+    prismaMock.schedulingAvailabilityRule.findMany.mockResolvedValue([
+      { dayOfWeek: 1, startTime: '08:00', endTime: '18:00' },
+      { dayOfWeek: 3, startTime: '08:00', endTime: '18:00' },
+    ]);
+    prismaMock.appointment.findMany.mockResolvedValue([
+      {
+        id: 'existing-1',
+        startsAt: new Date('2027-01-06T13:00:00.000Z'),
+        endsAt: new Date('2027-01-06T14:00:00.000Z'),
+        customer: { name: 'Outro Cliente' },
+      },
+    ]);
+
+    await expect(
+      service.createAppointmentSeries('org-1', {
+        customerId: 'cust-1',
+        weekdays: [1, 3],
+        startTime: '10:00',
+        durationMinutes: 60,
+        startDate: '2027-01-04',
+        endType: AppointmentSeriesEndType.OCCURRENCE_COUNT,
+        occurrenceCount: 2,
+      })
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('extends an existing series keeping sequential numbering', async () => {
+    prismaMock.schedulingAvailabilityRule.findMany.mockResolvedValue([
+      { dayOfWeek: 1, startTime: '08:00', endTime: '18:00' },
+      { dayOfWeek: 3, startTime: '08:00', endTime: '18:00' },
+    ]);
+    prismaMock.appointmentSeries.findFirst.mockResolvedValue({
+      id: 'series-1',
+      organizationId: 'org-1',
+      customerId: 'cust-1',
+      weekdays: [1, 3],
+      startTime: '10:00',
+      durationMinutes: 60,
+      timezone: 'America/Sao_Paulo',
+      startDate: new Date('2027-01-04T00:00:00.000Z'),
+      endDate: new Date('2027-01-06T00:00:00.000Z'),
+      plannedOccurrences: 2,
+      notes: 'Pilates',
+      appointments: [
+        {
+          startsAt: new Date('2027-01-06T13:00:00.000Z'),
+          seriesOccurrenceIndex: 2,
+        },
+      ],
+    });
+    prismaMock.appointmentSeries.update.mockResolvedValue({
+      id: 'series-1',
+      plannedOccurrences: 4,
+      receivable: null,
+      accountRecurrence: null,
+    });
+    let idx = 2;
+    prismaMock.appointment.create.mockImplementation(async ({ data }) => {
+      idx += 1;
+      return {
+        id: `appt-${idx}`,
+        ...data,
+        customer: { id: 'cust-1', name: 'Maria' },
+        receivable: null,
+        series: null,
+      };
+    });
+
+    const extended = await service.extendAppointmentSeries('org-1', 'series-1', {
+      endType: AppointmentSeriesEndType.OCCURRENCE_COUNT,
+      occurrenceCount: 2,
+    });
+
+    expect(extended.createdCount).toBe(2);
+    expect(
+      extended.appointments.map(a => a.seriesOccurrenceIndex)
+    ).toEqual([3, 4]);
+  });
+
+  it('cancels this and following non-completed appointments in a series without touching earlier ones', async () => {
+    prismaMock.appointment.findFirst.mockResolvedValue({
+      id: 'appt-2',
+      organizationId: 'org-1',
+      seriesId: 'series-1',
+      startsAt: new Date('2027-01-06T13:00:00.000Z'),
+      endsAt: new Date('2027-01-06T14:00:00.000Z'),
+      status: AppointmentStatus.SCHEDULED,
+    });
+    prismaMock.appointment.findMany.mockResolvedValue([
+      { id: 'appt-2' },
+      { id: 'appt-3' },
+    ]);
+    prismaMock.appointment.findFirstOrThrow.mockResolvedValue({
+      id: 'appt-2',
+      organizationId: 'org-1',
+      seriesId: 'series-1',
+      status: AppointmentStatus.CANCELLED,
+      customer: { id: 'cust-1', name: 'Maria' },
+      receivable: null,
+      series: null,
+    });
+
+    const result = await service.updateStatus('org-1', 'appt-2', {
+      status: AppointmentStatus.CANCELLED,
+      cancelReason: 'Paciente pausou tratamento',
+      scope: AppointmentMutationScope.THIS_AND_FOLLOWING,
+    });
+
+    expect(result.affectedCount).toBe(2);
+    expect(prismaMock.appointment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ['appt-2', 'appt-3'] }, organizationId: 'org-1' },
+        data: expect.objectContaining({
+          status: AppointmentStatus.CANCELLED,
+          cancelReason: 'Paciente pausou tratamento',
+        }),
+      })
+    );
   });
 });

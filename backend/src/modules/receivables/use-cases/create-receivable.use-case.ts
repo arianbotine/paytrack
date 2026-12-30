@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import {
   AccountStatus,
+  AppointmentSeriesBillingMode,
   Prisma,
 } from '../../../infrastructure/database/prisma-client';
 import { PRISMA_ERROR_CODES } from '../../../shared/constants';
@@ -77,6 +78,12 @@ export class CreateReceivableUseCase {
         tx
       );
 
+      if (baseData.appointmentId && baseData.appointmentSeriesId) {
+        throw new BadRequestException(
+          'Informe apenas um vínculo: agendamento individual ou série de agendamentos'
+        );
+      }
+
       if (baseData.appointmentId) {
         const appointment =
           await this.receivablesRepository.findAppointmentForLink(
@@ -102,6 +109,45 @@ export class CreateReceivableUseCase {
             'Este agendamento já possui uma conta a receber vinculada'
           );
         }
+
+        if (
+          appointment.series &&
+          (appointment.series.billingMode ===
+            AppointmentSeriesBillingMode.SINGLE_PACKAGE ||
+            appointment.series.billingMode ===
+              AppointmentSeriesBillingMode.PERIODIC_RECURRENCE)
+        ) {
+          throw new ConflictException(
+            'Esta sessão já está coberta pela cobrança da série de agendamentos'
+          );
+        }
+      }
+
+      if (baseData.appointmentSeriesId) {
+        const series =
+          await this.receivablesRepository.findAppointmentSeriesForLink(
+            baseData.appointmentSeriesId,
+            organizationId,
+            tx
+          );
+
+        if (!series) {
+          throw new BadRequestException(
+            'Série de agendamentos não encontrada nesta organização'
+          );
+        }
+
+        if (series.customerId !== baseData.customerId) {
+          throw new BadRequestException(
+            'O cliente da conta a receber deve ser o mesmo da série de agendamentos vinculada'
+          );
+        }
+
+        if (series.receivable || series.accountRecurrence) {
+          throw new ConflictException(
+            'Esta série de agendamentos já possui uma cobrança vinculada'
+          );
+        }
       }
 
       let receivable;
@@ -112,6 +158,7 @@ export class CreateReceivableUseCase {
             customerId: baseData.customerId,
             categoryId: baseData.categoryId,
             appointmentId: baseData.appointmentId ?? null,
+            appointmentSeriesId: baseData.appointmentSeriesId ?? null,
             amount: MoneyUtils.toDecimal(baseData.amount),
             notes: baseData.notes,
             totalInstallments: installmentCount,
@@ -120,13 +167,23 @@ export class CreateReceivableUseCase {
           tagIds,
           tx
         );
+
+        if (baseData.appointmentSeriesId) {
+          await this.receivablesRepository.updateAppointmentSeriesBillingMode(
+            baseData.appointmentSeriesId,
+            AppointmentSeriesBillingMode.SINGLE_PACKAGE,
+            tx
+          );
+        }
       } catch (error) {
         if (
           error instanceof Prisma.PrismaClientKnownRequestError &&
           error.code === PRISMA_ERROR_CODES.UNIQUE_CONSTRAINT
         ) {
           throw new ConflictException(
-            'Este agendamento já possui uma conta a receber vinculada'
+            baseData.appointmentSeriesId
+              ? 'Esta série de agendamentos já possui uma conta a receber vinculada'
+              : 'Este agendamento já possui uma conta a receber vinculada'
           );
         }
         throw error;

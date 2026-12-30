@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   AccountRecurrence,
   AccountStatus,
+  AppointmentSeriesBillingMode,
   Prisma,
   RecurrenceAccountType,
   RecurrenceEndType,
@@ -30,6 +31,7 @@ export interface CreateAccountRecurrenceData {
   generatedCount: number;
   lastGeneratedDueDate: Date | null;
   nextOccurrenceDate: Date | null;
+  appointmentSeriesId?: string | null;
   tagIds?: string[];
 }
 
@@ -108,6 +110,7 @@ export class AccountRecurrencesRepository {
         generatedCount: data.generatedCount,
         lastGeneratedDueDate: data.lastGeneratedDueDate,
         nextOccurrenceDate: data.nextOccurrenceDate,
+        appointmentSeriesId: data.appointmentSeriesId ?? null,
         tags:
           data.tagIds && data.tagIds.length > 0
             ? {
@@ -116,6 +119,36 @@ export class AccountRecurrencesRepository {
             : undefined,
       },
       include: RECURRENCE_WITH_TAGS_INCLUDE,
+    });
+  }
+
+  async findAppointmentSeriesForLink(
+    seriesId: string,
+    organizationId: string,
+    tx?: TransactionContext
+  ) {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.appointmentSeries.findFirst({
+      where: { id: seriesId, organizationId },
+      select: {
+        id: true,
+        customerId: true,
+        billingMode: true,
+        receivable: { select: { id: true } },
+        accountRecurrence: { select: { id: true } },
+      },
+    });
+  }
+
+  async updateAppointmentSeriesBillingMode(
+    seriesId: string,
+    billingMode: AppointmentSeriesBillingMode,
+    tx?: TransactionContext
+  ) {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.appointmentSeries.update({
+      where: { id: seriesId },
+      data: { billingMode },
     });
   }
 

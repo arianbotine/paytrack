@@ -10,7 +10,10 @@ import {
   DialogTitle,
   Divider,
   Drawer,
+  FormControlLabel,
   IconButton,
+  Radio,
+  RadioGroup,
   Stack,
   TextField,
   Typography,
@@ -23,6 +26,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import PhoneIcon from '@mui/icons-material/Phone';
 import EmailIcon from '@mui/icons-material/Email';
+import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
@@ -32,9 +36,12 @@ import { formatCurrency } from '@/shared/utils/currencyUtils';
 import {
   APPOINTMENT_STATUS_COLORS,
   APPOINTMENT_STATUS_LABELS,
-  getFinancialBadge,
+  DAY_OF_WEEK_SHORT,
+  SERIES_RECURRENCE_FREQUENCY_LABELS,
+  getAppointmentFinancialBadge,
   isActiveAppointmentStatus,
   type Appointment,
+  type AppointmentMutationScope,
   type AppointmentStatus,
 } from '../types';
 
@@ -47,13 +54,20 @@ interface AppointmentDetailDrawerProps {
   onClose: () => void;
   onEdit: (appointment: Appointment) => void;
   onRescheduleAsNew: (appointment: Appointment) => void;
+  onExtendSeries?: (appointment: Appointment) => void;
   onChangeStatus: (
     appointment: Appointment,
     status: AppointmentStatus,
-    cancelReason?: string
+    cancelReason?: string,
+    scope?: AppointmentMutationScope
   ) => void;
   onCreateReceivable: (appointment: Appointment) => void;
+  onCreateSeriesReceivable?: (
+    appointment: Appointment,
+    mode: 'SINGLE_PACKAGE' | 'PERIODIC_RECURRENCE'
+  ) => void;
   onOpenReceivable: (receivableId: string) => void;
+  onOpenReceivablesList?: () => void;
 }
 
 export function AppointmentDetailDrawer({
@@ -65,14 +79,19 @@ export function AppointmentDetailDrawer({
   onClose,
   onEdit,
   onRescheduleAsNew,
+  onExtendSeries,
   onChangeStatus,
   onCreateReceivable,
+  onCreateSeriesReceivable,
   onOpenReceivable,
+  onOpenReceivablesList,
 }: Readonly<AppointmentDetailDrawerProps>) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [cancelScope, setCancelScope] =
+    useState<AppointmentMutationScope>('SINGLE');
 
   if (!appointment) {
     return null;
@@ -91,19 +110,26 @@ export function AppointmentDetailDrawer({
     'HH:mm'
   )} (${durationMinutes} min)`;
 
-  const financialBadge = getFinancialBadge(appointment.receivable);
+  const financialBadge = getAppointmentFinancialBadge(appointment);
+  const series = appointment.series ?? null;
   const isInactive = !isActiveAppointmentStatus(appointment.status);
   const hasStarted = startDate.getTime() <= Date.now();
+  const hasSeriesBilling = Boolean(
+    series?.receivable || series?.accountRecurrence
+  );
+  const hasAnyBilling = Boolean(appointment.receivable || hasSeriesBilling);
   const canGenerateReceivableNow =
-    canCreateReceivable && !appointment.receivable;
+    canCreateReceivable && !appointment.receivable && !hasSeriesBilling;
 
   const handleConfirmCancel = () => {
     onChangeStatus(
       appointment,
       'CANCELLED',
-      cancelReason.trim() || undefined
+      cancelReason.trim() || undefined,
+      series ? cancelScope : 'SINGLE'
     );
     setCancelReason('');
+    setCancelScope('SINGLE');
     setCancelDialogOpen(false);
   };
 
@@ -184,6 +210,58 @@ export function AppointmentDetailDrawer({
                 </Stack>
               )}
             </Stack>
+          )}
+
+          {series && (
+            <Box
+              sx={{
+                p: 1.75,
+                borderRadius: 2,
+                border: '1px solid',
+                borderColor: 'divider',
+                bgcolor: 'background.default',
+              }}
+            >
+              <Stack
+                direction="row"
+                justifyContent="space-between"
+                alignItems="center"
+                spacing={1}
+                sx={{ mb: 0.75 }}
+              >
+                <Stack direction="row" spacing={0.75} alignItems="center">
+                  <EventRepeatIcon fontSize="small" color="primary" />
+                  <Typography variant="subtitle2" fontWeight={600}>
+                    Série recorrente
+                  </Typography>
+                </Stack>
+                {appointment.seriesOccurrenceIndex && (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    label={`Sessão ${appointment.seriesOccurrenceIndex}/${series.plannedOccurrences}`}
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  />
+                )}
+              </Stack>
+              <Typography variant="body2" color="text.secondary">
+                {series.weekdays.map(d => DAY_OF_WEEK_SHORT[d]).join(', ')} •{' '}
+                {series.startTime} ({series.durationMinutes} min)
+              </Typography>
+              {canManageAppointments && onExtendSeries && (
+                <Box sx={{ mt: 1.25 }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<EventRepeatIcon />}
+                    onClick={() => onExtendSeries(appointment)}
+                    fullWidth
+                  >
+                    Estender série
+                  </Button>
+                </Box>
+              )}
+            </Box>
           )}
 
           {appointment.notes && (
@@ -331,6 +409,130 @@ export function AppointmentDetailDrawer({
                   </Button>
                 </Box>
               </Box>
+            ) : series?.receivable ? (
+              <Box
+                sx={{
+                  p: 2,
+                  borderRadius: 2,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  bgcolor: 'background.default',
+                }}
+              >
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  sx={{ mb: 1 }}
+                >
+                  <Typography variant="body2" fontWeight={600}>
+                    Pacote da série ({series.plannedOccurrences} sessões)
+                  </Typography>
+                  <Chip
+                    label={financialBadge.label}
+                    color={financialBadge.color}
+                    size="small"
+                  />
+                </Stack>
+                <Typography
+                  variant="h6"
+                  fontWeight={700}
+                  sx={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {formatCurrency(series.receivable.amount)}
+                </Typography>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: 'block' }}
+                >
+                  {series.receivable.totalInstallments > 1
+                    ? `${series.receivable.totalInstallments} parcelas`
+                    : 'Parcela única'}
+                  {series.receivable.receivedAmount > 0
+                    ? ` • Recebido: ${formatCurrency(series.receivable.receivedAmount)}`
+                    : ''}
+                </Typography>
+                <Box sx={{ mt: 1.5 }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    endIcon={<OpenInNewIcon />}
+                    onClick={() => onOpenReceivable(series.receivable!.id)}
+                    fullWidth
+                  >
+                    Abrir conta do pacote
+                  </Button>
+                </Box>
+              </Box>
+            ) : series?.accountRecurrence ? (
+              <Box
+                sx={{
+                  p: 2,
+                  borderRadius: 2,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  bgcolor: 'background.default',
+                }}
+              >
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  sx={{ mb: 1 }}
+                >
+                  <Typography variant="body2" fontWeight={600}>
+                    Cobrança periódica da série
+                  </Typography>
+                  <Chip
+                    label={
+                      series.accountRecurrence.status === 'CANCELLED'
+                        ? 'Cancelada'
+                        : SERIES_RECURRENCE_FREQUENCY_LABELS[
+                            series.accountRecurrence.frequency
+                          ]
+                    }
+                    color={
+                      series.accountRecurrence.status === 'CANCELLED'
+                        ? 'default'
+                        : 'info'
+                    }
+                    size="small"
+                  />
+                </Stack>
+                <Typography
+                  variant="h6"
+                  fontWeight={700}
+                  sx={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {formatCurrency(series.accountRecurrence.amount)}
+                </Typography>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: 'block' }}
+                >
+                  Início em{' '}
+                  {series.accountRecurrence.startDueDate
+                    .slice(0, 10)
+                    .split('-')
+                    .reverse()
+                    .join('/')}
+                </Typography>
+                {onOpenReceivablesList && (
+                  <Box sx={{ mt: 1.5 }}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      endIcon={<OpenInNewIcon />}
+                      onClick={onOpenReceivablesList}
+                      fullWidth
+                    >
+                      Ver cobranças em Contas a Receber
+                    </Button>
+                  </Box>
+                )}
+              </Box>
             ) : (
               <Box
                 sx={{
@@ -346,18 +548,60 @@ export function AppointmentDetailDrawer({
                   color="text.secondary"
                   sx={{ mb: canGenerateReceivableNow ? 1.5 : 0 }}
                 >
-                  Nenhuma conta a receber vinculada a este agendamento.
+                  {series
+                    ? 'Nenhuma cobrança vinculada a esta série ou sessão.'
+                    : 'Nenhuma conta a receber vinculada a este agendamento.'}
                 </Typography>
-                {canGenerateReceivableNow && (
-                  <Button
-                    variant="contained"
-                    startIcon={<ReceiptLongIcon />}
-                    onClick={() => onCreateReceivable(appointment)}
-                    fullWidth
-                  >
-                    Gerar conta a receber
-                  </Button>
-                )}
+                {canGenerateReceivableNow &&
+                  (series && onCreateSeriesReceivable ? (
+                    <Stack spacing={1}>
+                      <Button
+                        variant="contained"
+                        size="small"
+                        startIcon={<ReceiptLongIcon />}
+                        onClick={() =>
+                          onCreateSeriesReceivable(
+                            appointment,
+                            'PERIODIC_RECURRENCE'
+                          )
+                        }
+                        fullWidth
+                      >
+                        Gerar cobrança periódica da série
+                      </Button>
+                      <Button
+                        variant="outlined"
+                        size="small"
+                        startIcon={<ReceiptLongIcon />}
+                        onClick={() =>
+                          onCreateSeriesReceivable(
+                            appointment,
+                            'SINGLE_PACKAGE'
+                          )
+                        }
+                        fullWidth
+                      >
+                        Gerar pacote único da série
+                      </Button>
+                      <Button
+                        variant="text"
+                        size="small"
+                        onClick={() => onCreateReceivable(appointment)}
+                        fullWidth
+                      >
+                        Gerar conta avulsa (só esta sessão)
+                      </Button>
+                    </Stack>
+                  ) : (
+                    <Button
+                      variant="contained"
+                      startIcon={<ReceiptLongIcon />}
+                      onClick={() => onCreateReceivable(appointment)}
+                      fullWidth
+                    >
+                      Gerar conta a receber
+                    </Button>
+                  ))}
               </Box>
             )}
           </Box>
@@ -433,12 +677,27 @@ export function AppointmentDetailDrawer({
         <DialogTitle>Cancelar agendamento</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
-            {appointment.receivable && (
+            {hasAnyBilling && (
               <Alert severity="warning">
-                Este agendamento possui uma conta a receber vinculada (Status:{' '}
-                <strong>{financialBadge.label}</strong>). O cancelamento do
-                agendamento <strong>não excluirá nem alterará</strong> o
-                lançamento financeiro.
+                {appointment.receivable ? (
+                  <>
+                    Este agendamento possui uma conta a receber vinculada
+                    (Status: <strong>{financialBadge.label}</strong>).
+                  </>
+                ) : series?.receivable ? (
+                  <>
+                    Esta série possui uma conta de pacote vinculada (Status:{' '}
+                    <strong>{financialBadge.label}</strong>).
+                  </>
+                ) : (
+                  <>
+                    Esta série possui uma cobrança periódica vinculada no
+                    financeiro.
+                  </>
+                )}{' '}
+                O cancelamento na Agenda{' '}
+                <strong>não excluirá nem alterará</strong> os lançamentos ou
+                recorrências financeiras.
                 <Box sx={{ mt: 1 }}>
                   <Button
                     size="small"
@@ -446,18 +705,54 @@ export function AppointmentDetailDrawer({
                     endIcon={<OpenInNewIcon />}
                     onClick={() => {
                       setCancelDialogOpen(false);
-                      onOpenReceivable(appointment.receivable!.id);
+                      if (appointment.receivable) {
+                        onOpenReceivable(appointment.receivable.id);
+                      } else if (series?.receivable) {
+                        onOpenReceivable(series.receivable.id);
+                      } else {
+                        onOpenReceivablesList?.();
+                      }
                     }}
                   >
-                    Abrir conta vinculada
+                    Abrir financeiro vinculado
                   </Button>
                 </Box>
               </Alert>
             )}
 
+            {series && (
+              <Box>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  fontWeight={600}
+                  sx={{ display: 'block', mb: 0.5 }}
+                >
+                  Escopo do cancelamento
+                </Typography>
+                <RadioGroup
+                  value={cancelScope}
+                  onChange={e =>
+                    setCancelScope(e.target.value as AppointmentMutationScope)
+                  }
+                >
+                  <FormControlLabel
+                    value="SINGLE"
+                    control={<Radio size="small" />}
+                    label="Apenas esta sessão"
+                  />
+                  <FormControlLabel
+                    value="THIS_AND_FOLLOWING"
+                    control={<Radio size="small" />}
+                    label="Esta e as próximas sessões em aberto"
+                  />
+                </RadioGroup>
+              </Box>
+            )}
+
             <Typography variant="body2" color="text.secondary">
-              O horário ficará disponível novamente na agenda após o
-              cancelamento.
+              O(s) horário(s) cancelado(s) ficará(ão) disponível(is) novamente
+              na agenda.
             </Typography>
 
             <TextField
