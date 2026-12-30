@@ -25,6 +25,7 @@ import {
   CalendarReminderEventsRepository,
   AccountRecurrencesRepository,
   RecurrenceCalendarSubscriptionsRepository,
+  SupportTicketsRepository,
 } from './repositories';
 
 const ENTITY_REPOSITORIES = [
@@ -50,6 +51,7 @@ const ENTITY_REPOSITORIES = [
   CalendarReminderEventsRepository,
   AccountRecurrencesRepository,
   RecurrenceCalendarSubscriptionsRepository,
+  SupportTicketsRepository,
 ];
 
 @Global()

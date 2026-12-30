@@ -21,6 +21,7 @@ import { SystemSettingsModule } from './modules/system-settings';
 import { GoogleCalendarModule } from './modules/integrations/google-calendar';
 import { RecurrencesModule } from './modules/recurrences';
 import { AppointmentsModule } from './modules/appointments';
+import { TicketsModule } from './modules/tickets';
 import { SerializationInterceptor } from './shared/interceptors/serialization.interceptor';
 import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interceptor';
 
@@ -57,6 +58,7 @@ import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interc
     GoogleCalendarModule,
     RecurrencesModule,
     AppointmentsModule,
+    TicketsModule,
   ],
   providers: [
     {

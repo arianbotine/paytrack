@@ -6,16 +6,21 @@ import {
   Card,
   CardContent,
   CardActionArea,
+  Chip,
 } from '@mui/material';
 import Business from '@mui/icons-material/Business';
 import People from '@mui/icons-material/People';
 import AdminPanelSettings from '@mui/icons-material/AdminPanelSettings';
 import ToggleOn from '@mui/icons-material/ToggleOn';
 import VpnKeyOutlined from '@mui/icons-material/VpnKeyOutlined';
+import ConfirmationNumberOutlined from '@mui/icons-material/ConfirmationNumberOutlined';
 import { useNavigate } from 'react-router-dom';
+import { useAdminTicketsSummary } from '@/features/tickets/hooks/useTickets';
 
 export function AdminDashboardPage() {
   const navigate = useNavigate();
+  const { data: ticketsSummary } = useAdminTicketsSummary(true);
+  const pendingAdminTickets = ticketsSummary?.pendingAdminCount ?? 0;
 
   const adminSections = [
     {
@@ -31,6 +36,14 @@ export function AdminDashboardPage() {
       icon: <VpnKeyOutlined sx={{ fontSize: 48 }} />,
       path: '/admin/invite-codes',
       color: 'warning.main',
+    },
+    {
+      title: 'Tickets',
+      description: 'Triar bugs, melhorias e feedback dos usuários',
+      icon: <ConfirmationNumberOutlined sx={{ fontSize: 48 }} />,
+      path: '/admin/tickets',
+      color: 'info.main',
+      badge: pendingAdminTickets > 0 ? `${pendingAdminTickets} pendente${pendingAdminTickets > 1 ? 's' : ''}` : undefined,
     },
     {
       title: 'Usuários',
@@ -114,6 +127,14 @@ export function AdminDashboardPage() {
                   <Typography variant="body2" color="text.secondary">
                     {section.description}
                   </Typography>
+                  {'badge' in section && section.badge && (
+                    <Chip
+                      label={section.badge}
+                      size="small"
+                      color="warning"
+                      sx={{ mt: 1.5, fontWeight: 600 }}
+                    />
+                  )}
                 </CardContent>
               </CardActionArea>
             </Card>

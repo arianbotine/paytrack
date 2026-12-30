@@ -126,6 +126,7 @@ describe('Dashboard - GET (e2e)', () => {
         partial: 0,
         overdue: 0,
         count: 0,
+        openCount: 0,
       });
 
       expect(response.body.receivableInstallments.totals).toEqual({
@@ -135,6 +136,7 @@ describe('Dashboard - GET (e2e)', () => {
         partial: 0,
         overdue: 0,
         count: 0,
+        openCount: 0,
       });
 
       // Verificar saldos zerados
@@ -214,6 +216,7 @@ describe('Dashboard - GET (e2e)', () => {
         partial: 0,
         overdue: 0, // Campo mantido para compatibilidade mas sempre 0
         count: 3,
+        openCount: 2,
       });
 
       expect(response.body.balance.toPay).toBe(3500); // pending + partial
@@ -268,6 +271,7 @@ describe('Dashboard - GET (e2e)', () => {
         partial: 0,
         overdue: 0,
         count: 2,
+        openCount: 1,
       });
 
       expect(response.body.balance.toReceive).toBe(1200); // pending + partial

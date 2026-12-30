@@ -21,6 +21,8 @@ import {
   AdminInviteCodesPage,
   AdminOrganizationsPage,
   AdminSystemSettingsPage,
+  AdminTicketDetailPage,
+  AdminTicketsListPage,
   AdminUsersPage,
   AppointmentsPage,
   BatchImportPage,
@@ -41,6 +43,8 @@ import {
   ReportsPage,
   SelectOrganizationPage,
   TagsPage,
+  TicketDetailPage,
+  TicketsListPage,
   UsersPage,
   VendorsPage,
 } from './lib/routing/routeModules';
@@ -159,6 +163,8 @@ function App() {
             <Route index element={<AdminDashboardPage />} />
             <Route path="organizations" element={<AdminOrganizationsPage />} />
             <Route path="invite-codes" element={<AdminInviteCodesPage />} />
+            <Route path="tickets" element={<AdminTicketsListPage />} />
+            <Route path="tickets/:id" element={<AdminTicketDetailPage />} />
             <Route
               path="system-settings"
               element={<AdminSystemSettingsPage />}
@@ -211,6 +217,8 @@ function App() {
             <Route path="vendors" element={<VendorsPage />} />
             <Route path="categories" element={<CategoriesPage />} />
             <Route path="tags" element={<TagsPage />} />
+            <Route path="tickets" element={<TicketsListPage />} />
+            <Route path="tickets/:id" element={<TicketDetailPage />} />
             <Route path="users" element={<UsersPage />} />
           </Route>
         </Routes>

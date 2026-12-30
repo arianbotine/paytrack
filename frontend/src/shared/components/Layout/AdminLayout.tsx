@@ -26,6 +26,7 @@ import DashboardIcon from '@mui/icons-material/Dashboard';
 import BusinessIcon from '@mui/icons-material/Business';
 import PeopleIcon from '@mui/icons-material/People';
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
+import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import ToggleOnIcon from '@mui/icons-material/ToggleOn';
 import ExitToAppIcon from '@mui/icons-material/ExitToApp';
 import HomeIcon from '@mui/icons-material/Home';
@@ -51,6 +52,11 @@ const adminMenuItems = [
     path: '/admin/invite-codes',
   },
   {
+    text: 'Tickets',
+    icon: <ConfirmationNumberOutlinedIcon />,
+    path: '/admin/tickets',
+  },
+  {
     text: 'Configurações',
     icon: <ToggleOnIcon />,
     path: '/admin/system-settings',
@@ -68,8 +74,12 @@ export function AdminLayout() {
   const [isRouteLoading, setIsRouteLoading] = useState(false);
 
   const currentRouteTitle =
-    adminMenuItems.find(item => item.path === location.pathname)?.text ??
-    'Painel Administrativo';
+    adminMenuItems.find(
+      item =>
+        item.path === location.pathname ||
+        (item.path === '/admin/tickets' &&
+          location.pathname.startsWith('/admin/tickets/'))
+    )?.text ?? 'Painel Administrativo';
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
@@ -134,7 +144,10 @@ export function AdminLayout() {
       <Divider />
       <List>
         {adminMenuItems.map(item => {
-          const isSelected = location.pathname === item.path;
+          const isSelected =
+            location.pathname === item.path ||
+            (item.path === '/admin/tickets' &&
+              location.pathname.startsWith('/admin/tickets/'));
           return (
             <ListItem key={item.text} disablePadding>
               <ListItemButton

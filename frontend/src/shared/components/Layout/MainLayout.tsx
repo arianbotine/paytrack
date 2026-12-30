@@ -48,10 +48,12 @@ import SettingsIcon from '@mui/icons-material/Settings';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import MoreIcon from '@mui/icons-material/MoreHoriz';
+import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useUIStore } from '@/lib/stores/uiStore';
 import { useGoogleCalendarIntegration } from '@/features/integrations/hooks/useGoogleCalendarIntegration';
 import { useOrganizationSettings } from '@/features/organization/hooks/useOrganizationSettings';
+import { useMyTicketsSummary } from '@/features/tickets/hooks/useTickets';
 import { api } from '@/lib/api';
 import { preloadRoute } from '@/lib/routing/routeModules';
 import { OrganizationSwitcher } from '../OrganizationSwitcher';
@@ -87,6 +89,11 @@ const menuItems = [
     text: 'Google Calendar',
     icon: <EventAvailableIcon />,
     path: '/integrations',
+  },
+  {
+    text: 'Meus Tickets',
+    icon: <ConfirmationNumberOutlinedIcon />,
+    path: '/tickets',
   },
   { divider: true, key: 'divider-2' },
   {
@@ -125,6 +132,7 @@ const routeTitles: Record<string, string> = {
   '/users': 'Usuários',
   '/organization-settings': 'Configurações',
   '/integrations': 'Google Calendar',
+  '/tickets': 'Meus Tickets',
   '/admin': 'Painel Admin',
   '/change-password': 'Alterar Senha',
 };
@@ -152,7 +160,9 @@ export function MainLayout() {
   const { data: orgSettings } = useOrganizationSettings(
     Boolean(user?.currentOrganization)
   );
+  const { data: ticketsSummary } = useMyTicketsSummary(Boolean(user));
   const needsCalendarReauth = calendarStatus?.status === 'REAUTH_REQUIRED';
+  const waitingTicketReplies = ticketsSummary?.waitingUserReplyCount ?? 0;
 
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [orgSwitcherOpen, setOrgSwitcherOpen] = useState(false);
@@ -289,7 +299,9 @@ export function MainLayout() {
           const isSelected =
             location.pathname === item.path ||
             (item.path === '/reports' &&
-              location.pathname.startsWith('/reports/'));
+              location.pathname.startsWith('/reports/')) ||
+            (item.path === '/tickets' &&
+              location.pathname.startsWith('/tickets/'));
 
           return (
             <ListItem key={item.text} disablePadding sx={{ px: 1 }}>
@@ -328,6 +340,28 @@ export function MainLayout() {
                       flexShrink: 0,
                     }}
                   />
+                )}
+                {item.path === '/tickets' && waitingTicketReplies > 0 && (
+                  <Box
+                    aria-label={`${waitingTicketReplies} ticket(s) aguardando sua réplica`}
+                    sx={{
+                      minWidth: 20,
+                      height: 20,
+                      px: 0.75,
+                      borderRadius: '999px',
+                      bgcolor: isSelected ? 'primary.contrastText' : 'warning.main',
+                      color: isSelected ? 'primary.main' : 'warning.contrastText',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      ml: 1,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {waitingTicketReplies}
+                  </Box>
                 )}
                 {isSelected && isRouteLoading && (
                   <CircularProgress

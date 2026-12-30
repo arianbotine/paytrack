@@ -115,6 +115,48 @@ enum AppointmentStatus {
   NO_SHOW
 }
 
+enum SupportTicketType {
+  BUG
+  IMPROVEMENT
+  FEEDBACK
+}
+
+enum SupportTicketStatus {
+  OPEN
+  WAITING_USER_REPLY
+  WAITING_ADMIN_FINAL
+  CLOSED
+}
+
+enum SupportTicketDecision {
+  ACCEPTED
+  REJECTED
+}
+
+enum SupportTicketDecisionReason {
+  BUG_CONFIRMED
+  IMPROVEMENT_PLANNED
+  FEEDBACK_RECORDED
+  ALREADY_AVAILABLE
+  EXPECTED_BEHAVIOR
+  OUT_OF_SCOPE
+  DUPLICATE
+  INSUFFICIENT_INFO
+  NOT_FEASIBLE_NOW
+}
+
+enum SupportTicketStage {
+  OPENING
+  ADMIN_RESPONSE
+  USER_REPLY
+  ADMIN_FINAL_RESPONSE
+}
+
+enum SupportTicketAuthorRole {
+  USER
+  ADMIN
+}
+
 // ==================== MODELS ====================
 
 model Organization {
@@ -156,6 +198,7 @@ model Organization {
   schedulingAvailabilityRules     SchedulingAvailabilityRule[]
   schedulingBlocks                SchedulingBlock[]
   appointments                    Appointment[]
+  supportTickets                  SupportTicket[]
 
   @@map("organizations")
 }
@@ -183,6 +226,9 @@ model User {
   googleCalendarConnection        UserGoogleCalendarConnection?
   calendarReminderEvents          CalendarReminderEvent[]
   recurrenceCalendarSubscriptions RecurrenceCalendarSubscription[]
+  createdSupportTickets           SupportTicket[]                  @relation("SupportTicketCreatedBy")
+  respondedSupportTickets         SupportTicket[]                  @relation("SupportTicketRespondedByAdmin")
+  supportTicketEntries            SupportTicketEntry[]
 
   @@index([lastOrganizationId])
   @@map("users")
@@ -837,4 +883,50 @@ model Appointment {
   @@index([organizationId, status, startsAt])
   @@index([customerId])
   @@map("appointments")
+}
+
+model SupportTicket {
+  id                 String                       @id @default(uuid())
+  protocolNumber     Int                          @unique @default(autoincrement()) @map("protocol_number")
+  type               SupportTicketType
+  status             SupportTicketStatus          @default(OPEN)
+  subject            String                       @db.VarChar(160)
+  relatedMenus       String[]                     @default([]) @map("related_menus")
+  decision           SupportTicketDecision?
+  decisionReason     SupportTicketDecisionReason? @map("decision_reason")
+  createdByUserId    String?                      @map("created_by_user_id")
+  organizationId     String?                      @map("organization_id")
+  respondedByAdminId String?                      @map("responded_by_admin_id")
+  closedAt           DateTime?                    @map("closed_at")
+  createdAt          DateTime                     @default(now()) @map("created_at")
+  updatedAt          DateTime                     @updatedAt @map("updated_at")
+
+  createdByUser    User?                @relation("SupportTicketCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  organization     Organization?        @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  respondedByAdmin User?                @relation("SupportTicketRespondedByAdmin", fields: [respondedByAdminId], references: [id], onDelete: SetNull)
+  entries          SupportTicketEntry[]
+
+  @@index([createdByUserId, status, updatedAt])
+  @@index([status, updatedAt])
+  @@index([organizationId])
+  @@index([type])
+  @@index([decision])
+  @@map("support_tickets")
+}
+
+model SupportTicketEntry {
+  id           String                  @id @default(uuid())
+  ticketId     String                  @map("ticket_id")
+  stage        SupportTicketStage
+  authorRole   SupportTicketAuthorRole @map("author_role")
+  authorUserId String?                 @map("author_user_id")
+  content      String                  @db.Text
+  createdAt    DateTime                @default(now()) @map("created_at")
+
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorUser User?         @relation(fields: [authorUserId], references: [id], onDelete: SetNull)
+
+  @@unique([ticketId, stage])
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_entries")
 }

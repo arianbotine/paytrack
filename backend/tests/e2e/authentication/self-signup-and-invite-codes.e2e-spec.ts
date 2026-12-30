@@ -2,8 +2,9 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
+import { AuthProvider } from '../../../src/infrastructure/database/prisma-client';
 import { PrismaService } from '../../../src/infrastructure/database/prisma.service';
-import { AuthService } from '../../../src/modules/auth/auth.service';
+import { FederatedAuthService } from '../../../src/modules/auth/federated-auth.service';
 import { setupE2ETest, teardownE2ETest } from '../../helpers';
 
 describe('Self-Signup and Organization Invite Codes (e2e)', () => {
@@ -149,13 +150,16 @@ describe('Self-Signup and Organization Invite Codes (e2e)', () => {
   });
 
   it('auto-provisions new user on Google login and blocks inactive users', async () => {
-    const authService = app.get(AuthService);
+    const federatedAuthService = app.get(FederatedAuthService);
     const googleEmail = `google_${randomUUID()}@gmail.com`;
 
-    const provisioned = await authService.loginWithGoogle(
-      googleEmail,
-      'Google User'
-    );
+    const provisioned = await federatedAuthService.authenticate({
+      provider: AuthProvider.GOOGLE,
+      providerAccountId: `sub-${randomUUID()}`,
+      email: googleEmail,
+      emailVerified: true,
+      name: 'Google User',
+    });
     expect(provisioned.user.email).toBe(googleEmail);
     expect(provisioned.user.name).toBe('Google User');
     expect(provisioned.user.availableOrganizations).toEqual([]);
@@ -173,7 +177,13 @@ describe('Self-Signup and Organization Invite Codes (e2e)', () => {
     });
 
     await expect(
-      authService.loginWithGoogle(inactiveEmail, 'Inactive User')
+      federatedAuthService.authenticate({
+        provider: AuthProvider.GOOGLE,
+        providerAccountId: `sub-${randomUUID()}`,
+        email: inactiveEmail,
+        emailVerified: true,
+        name: 'Inactive User',
+      })
     ).rejects.toThrow('Usuário não encontrado ou inativo');
   });
 

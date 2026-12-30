@@ -162,6 +162,30 @@ export const AppointmentsPage = lazyWithRetry(() =>
   }))
 );
 
+export const TicketsListPage = lazyWithRetry(() =>
+  import('@/features/tickets/pages/TicketsListPage').then(m => ({
+    default: m.TicketsListPage,
+  }))
+);
+
+export const TicketDetailPage = lazyWithRetry(() =>
+  import('@/features/tickets/pages/TicketDetailPage').then(m => ({
+    default: m.TicketDetailPage,
+  }))
+);
+
+export const AdminTicketsListPage = lazyWithRetry(() =>
+  import('@/features/tickets/pages/AdminTicketsListPage').then(m => ({
+    default: m.AdminTicketsListPage,
+  }))
+);
+
+export const AdminTicketDetailPage = lazyWithRetry(() =>
+  import('@/features/tickets/pages/AdminTicketDetailPage').then(m => ({
+    default: m.AdminTicketDetailPage,
+  }))
+);
+
 const routeModuleByPath: Record<string, LazyRouteComponent<any>> = {
   '/dashboard': DashboardPage,
   '/payables': PayablesPage,
@@ -181,10 +205,12 @@ const routeModuleByPath: Record<string, LazyRouteComponent<any>> = {
   '/users': UsersPage,
   '/organization-settings': OrganizationSettingsPage,
   '/integrations': IntegrationsPage,
+  '/tickets': TicketsListPage,
   '/change-password': ChangePasswordPage,
   '/admin': AdminDashboardPage,
   '/admin/organizations': AdminOrganizationsPage,
   '/admin/invite-codes': AdminInviteCodesPage,
+  '/admin/tickets': AdminTicketsListPage,
   '/admin/system-settings': AdminSystemSettingsPage,
   '/admin/users': AdminUsersPage,
 };

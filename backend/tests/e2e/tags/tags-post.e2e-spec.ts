@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { ENTITY_COLOR_PALETTE } from '../../../src/shared/utils/entity-colors';
 import { PrismaService } from '../../../src/infrastructure/database/prisma.service';
 import {
   setupE2ETest,
@@ -67,7 +68,7 @@ describe('Tags - POST (e2e)', () => {
         .expect(201);
 
       expect(response.body.name).toBe(tagData.name.toUpperCase());
-      expect(response.body.color).toBe('#3B82F6'); // Cor padrão quando não fornecida
+      expect(ENTITY_COLOR_PALETTE).toContain(response.body.color);
     });
 
     it('deve retornar 400 para dados inválidos', () => {
