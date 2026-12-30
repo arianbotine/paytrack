@@ -22,7 +22,7 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest run --inspect-brk --no-file-parallelism",
-    "test:e2e": "vitest run --config ./vitest.e2e.config.ts",
+    "test:e2e": "vitest run --config ./vitest.e2e.config.mts",
     "db:seed": "npx tsx prisma/seed.ts",
     "db:seed:demo-teste": "ts-node --transpile-only --compiler-options '{\"rootDir\":\".\"}' prisma/seed-demo-teste.ts"
   },

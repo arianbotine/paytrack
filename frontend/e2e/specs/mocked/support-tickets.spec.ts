@@ -8,7 +8,7 @@ type TicketRecord = {
   status: 'OPEN' | 'WAITING_USER_REPLY' | 'WAITING_ADMIN_FINAL' | 'CLOSED';
   subject: string;
   relatedMenus: string[];
-  decision: 'ACCEPTED' | 'REJECTED' | null;
+  decision: 'ACCEPTED' | 'REJECTED' | 'CANCELLED' | null;
   decisionReason: string | null;
   createdByUser: { id: string; name: string; email: string } | null;
   organization: { id: string; name: string } | null;
@@ -18,7 +18,12 @@ type TicketRecord = {
   updatedAt: string;
   entries: Array<{
     id: string;
-    stage: 'OPENING' | 'ADMIN_RESPONSE' | 'USER_REPLY' | 'ADMIN_FINAL_RESPONSE';
+    stage:
+      | 'OPENING'
+      | 'ADMIN_RESPONSE'
+      | 'USER_REPLY'
+      | 'ADMIN_FINAL_RESPONSE'
+      | 'USER_CANCELLATION';
     authorRole: 'USER' | 'ADMIN';
     author: { id: string; name: string; email: string } | null;
     content: string;
@@ -148,6 +153,37 @@ function createTicketsState() {
       });
     }
 
+    const userCloseMatch = pathname.match(/^\/api\/tickets\/([^/]+)\/close$/);
+    if (userCloseMatch && method === 'POST') {
+      const ticket = tickets.find(t => t.id === userCloseMatch[1]);
+      if (!ticket) return route.fulfill({ status: 404, body: '{}' });
+      if (ticket.status === 'CLOSED') {
+        return route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'Este ticket já está encerrado.' }),
+        });
+      }
+      const body = request.postDataJSON();
+      ticket.status = 'CLOSED';
+      ticket.decision = 'CANCELLED';
+      ticket.decisionReason = 'CANCELLED_BY_USER';
+      ticket.closedAt = '2026-12-30T11:20:00.000Z';
+      ticket.entries.push({
+        id: `entry-${ticket.protocolNumber}-close`,
+        stage: 'USER_CANCELLATION',
+        authorRole: 'USER',
+        author: user,
+        content: body.content,
+        createdAt: '2026-12-30T11:20:00.000Z',
+      });
+      return route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify(ticket),
+      });
+    }
+
     if (pathname === '/api/admin/tickets/summary' && method === 'GET') {
       const openCount = tickets.filter(t => t.status === 'OPEN').length;
       const waitingAdminFinalCount = tickets.filter(
@@ -170,7 +206,9 @@ function createTicketsState() {
 
     if (pathname === '/api/admin/tickets' && method === 'GET') {
       const queue = url.searchParams.get('queue') || 'PENDING_ADMIN';
+      const decision = url.searchParams.get('decision');
       const filtered = tickets.filter(t => {
+        if (decision && t.decision !== decision) return false;
         if (queue === 'PENDING_ADMIN') {
           return t.status === 'OPEN' || t.status === 'WAITING_ADMIN_FINAL';
         }
@@ -403,5 +441,77 @@ test.describe('Support Tickets (Mocked)', () => {
       () => document.documentElement.scrollWidth > window.innerWidth
     );
     expect(overflow360).toBe(false);
+  });
+
+  test('permite autor encerrar ticket próprio com sugestão rápida e filtra Cancelados no admin', async ({
+    page,
+    registerMocks,
+  }) => {
+    const state = createTicketsState();
+    await seedMockAuthSession(page, { isSystemAdmin: true });
+    await page.route('**/api/auth/refresh', async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          accessToken: 'mock-access-token',
+          user: {
+            id: 'user-1',
+            email: 'admin@paytrack.test',
+            name: 'Admin Mock',
+            isSystemAdmin: true,
+            currentOrganization: {
+              id: 'org-1',
+              name: 'Empresa Alpha',
+              role: 'OWNER',
+            },
+            availableOrganizations: [
+              { id: 'org-1', name: 'Empresa Alpha', role: 'OWNER' },
+            ],
+          },
+        }),
+      });
+    });
+    await registerMocks(async p => {
+      await p.route('**/api/tickets**', state.handler);
+      await p.route('**/api/admin/tickets**', state.handler);
+    });
+
+    await page.goto('/tickets');
+    await page.getByRole('button', { name: 'Novo Ticket' }).click();
+    const createDialog = page.getByRole('dialog');
+    await createDialog.getByLabel('Assunto').fill('Dúvida sobre baixa parcial');
+    await createDialog
+      .getByLabel('Descrição')
+      .fill('Achei que fosse erro, mas vou verificar.');
+    await createDialog.getByRole('button', { name: 'Abrir ticket' }).click();
+
+    await expect(page).toHaveURL(/\/tickets\/ticket-1$/);
+    await page.getByRole('button', { name: 'Encerrar ticket' }).click();
+
+    const closeDialog = page.getByRole('dialog');
+    await expect(closeDialog).toBeVisible();
+    await expect(
+      closeDialog.getByText(/não poderá ser reaberto/i)
+    ).toBeVisible();
+    await closeDialog.getByRole('button', { name: 'Já entendi como funciona' }).click();
+    await expect(closeDialog.getByLabel('Justificativa')).toHaveValue(
+      'Já entendi como funciona'
+    );
+    await closeDialog.getByRole('button', { name: 'Encerrar ticket' }).click();
+
+    await expect(
+      page.getByText('Ticket encerrado — Cancelado pelo autor')
+    ).toBeVisible();
+    await expect(page.getByText('Encerrado pelo autor').first()).toBeVisible();
+    await expect(page.getByText('Já entendi como funciona').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Encerrar ticket' })).toHaveCount(0);
+
+    await page.goto('/admin/tickets');
+    await expect(page.getByText('Dúvida sobre baixa parcial')).toHaveCount(0);
+    await page.getByRole('tab', { name: /Encerrados/i }).click();
+    await page.getByRole('button', { name: 'Cancelados' }).click();
+    await expect(page.getByText('Dúvida sobre baixa parcial')).toBeVisible();
+    await expect(page.getByText('Cancelado pelo autor').first()).toBeVisible();
   });
 });

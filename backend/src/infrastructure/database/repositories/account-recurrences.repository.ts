@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import {
   AccountRecurrence,
   AccountStatus,
@@ -282,6 +283,165 @@ export class AccountRecurrencesRepository {
       }
       throw error;
     }
+  }
+
+  /**
+   * Materializa múltiplas ocorrências de parcela única em lote com UUIDs pré-gerados e
+   * `skipDuplicates: true`, preservando idempotência sob concorrência e reduzindo
+   * round-trips de `O(N)` para `O(1)` dentro da transação.
+   */
+  async createMaterializedOccurrencesBatch(
+    inputs: MaterializeOccurrenceInput[],
+    tx?: TransactionContext
+  ): Promise<number> {
+    if (inputs.length === 0) {
+      return 0;
+    }
+
+    const db = resolveDbClient(this.prisma, tx);
+    const first = inputs[0];
+    const recurrenceId = first.recurrenceId;
+    const organizationId = first.organizationId;
+
+    if (first.accountType === RecurrenceAccountType.PAYABLE) {
+      const validInputs = inputs.filter(input => Boolean(input.vendorId));
+      if (validInputs.length === 0) {
+        return 0;
+      }
+
+      const planned = validInputs.map(input => ({
+        id: randomUUID(),
+        input,
+      }));
+
+      const createdPayables = await db.payable.createMany({
+        data: planned.map(({ id, input }) => ({
+          id,
+          organizationId: input.organizationId,
+          vendorId: input.vendorId!,
+          categoryId: input.categoryId ?? null,
+          amount: Number(input.amount),
+          notes: input.notes ?? null,
+          totalInstallments: 1,
+          recurrenceId: input.recurrenceId,
+          recurrenceOccurrenceIndex: input.occurrenceIndex,
+        })),
+        skipDuplicates: true,
+      });
+
+      if (createdPayables.count === 0) {
+        return 0;
+      }
+
+      let createdRows: Array<{ id: string; input: MaterializeOccurrenceInput }>;
+      if (createdPayables.count === planned.length) {
+        createdRows = planned;
+      } else {
+        const persisted = await db.payable.findMany({
+          where: {
+            organizationId,
+            recurrenceId,
+            id: { in: planned.map(p => p.id) },
+          },
+          select: { id: true },
+        });
+        const persistedIds = new Set(persisted.map(row => row.id));
+        createdRows = planned.filter(row => persistedIds.has(row.id));
+      }
+
+      await db.payableInstallment.createMany({
+        data: createdRows.map(({ id, input }) => ({
+          organizationId: input.organizationId,
+          payableId: id,
+          installmentNumber: 1,
+          totalInstallments: 1,
+          amount: Number(input.amount),
+          dueDate: input.dueDate,
+        })),
+        skipDuplicates: true,
+      });
+
+      const tagRows = createdRows.flatMap(({ id, input }) =>
+        input.tagIds.map(tagId => ({ payableId: id, tagId }))
+      );
+      if (tagRows.length > 0) {
+        await db.payableTag.createMany({
+          data: tagRows,
+          skipDuplicates: true,
+        });
+      }
+
+      return createdPayables.count;
+    }
+
+    const validInputs = inputs.filter(input => Boolean(input.customerId));
+    if (validInputs.length === 0) {
+      return 0;
+    }
+
+    const planned = validInputs.map(input => ({
+      id: randomUUID(),
+      input,
+    }));
+
+    const createdReceivables = await db.receivable.createMany({
+      data: planned.map(({ id, input }) => ({
+        id,
+        organizationId: input.organizationId,
+        customerId: input.customerId!,
+        categoryId: input.categoryId ?? null,
+        amount: Number(input.amount),
+        notes: input.notes ?? null,
+        totalInstallments: 1,
+        recurrenceId: input.recurrenceId,
+        recurrenceOccurrenceIndex: input.occurrenceIndex,
+      })),
+      skipDuplicates: true,
+    });
+
+    if (createdReceivables.count === 0) {
+      return 0;
+    }
+
+    let createdRows: Array<{ id: string; input: MaterializeOccurrenceInput }>;
+    if (createdReceivables.count === planned.length) {
+      createdRows = planned;
+    } else {
+      const persisted = await db.receivable.findMany({
+        where: {
+          organizationId,
+          recurrenceId,
+          id: { in: planned.map(p => p.id) },
+        },
+        select: { id: true },
+      });
+      const persistedIds = new Set(persisted.map(row => row.id));
+      createdRows = planned.filter(row => persistedIds.has(row.id));
+    }
+
+    await db.receivableInstallment.createMany({
+      data: createdRows.map(({ id, input }) => ({
+        organizationId: input.organizationId,
+        receivableId: id,
+        installmentNumber: 1,
+        totalInstallments: 1,
+        amount: Number(input.amount),
+        dueDate: input.dueDate,
+      })),
+      skipDuplicates: true,
+    });
+
+    const tagRows = createdRows.flatMap(({ id, input }) =>
+      input.tagIds.map(tagId => ({ receivableId: id, tagId }))
+    );
+    if (tagRows.length > 0) {
+      await db.receivableTag.createMany({
+        data: tagRows,
+        skipDuplicates: true,
+      });
+    }
+
+    return createdReceivables.count;
   }
 
   async updateGenerationPointers(

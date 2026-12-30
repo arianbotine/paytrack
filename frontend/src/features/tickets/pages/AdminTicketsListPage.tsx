@@ -171,6 +171,19 @@ export function AdminTicketsListPage() {
                   }
                   sx={{ minHeight: { xs: 40, md: 32 } }}
                 />
+                <Chip
+                  label="Cancelados"
+                  color={decisionFilter === 'CANCELLED' ? 'primary' : 'default'}
+                  variant={
+                    decisionFilter === 'CANCELLED' ? 'filled' : 'outlined'
+                  }
+                  onClick={() =>
+                    setDecisionFilter(prev =>
+                      prev === 'CANCELLED' ? 'ALL' : 'CANCELLED'
+                    )
+                  }
+                  sx={{ minHeight: { xs: 40, md: 32 } }}
+                />
               </>
             )}
           </Stack>

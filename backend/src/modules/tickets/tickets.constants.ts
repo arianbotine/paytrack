@@ -30,6 +30,9 @@ export const DECISION_REASONS_BY_DECISION: Readonly<
     SupportTicketDecisionReason.INSUFFICIENT_INFO,
     SupportTicketDecisionReason.NOT_FEASIBLE_NOW,
   ],
+  [SupportTicketDecision.CANCELLED]: [
+    SupportTicketDecisionReason.CANCELLED_BY_USER,
+  ],
 };
 
 export function isDecisionReasonCompatible(

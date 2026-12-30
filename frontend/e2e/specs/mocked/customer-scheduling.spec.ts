@@ -580,6 +580,7 @@ test.describe('Customer Scheduling (Mocked)', () => {
     await expect(
       formDialog.getByText(/permanecerá preservado no histórico da agenda/i)
     ).toBeVisible();
+    await formDialog.getByLabel('Início').fill('14:00');
     await formDialog
       .getByRole('button', { name: 'Criar novo agendamento' })
       .click();

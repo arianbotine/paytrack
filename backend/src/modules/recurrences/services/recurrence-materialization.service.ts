@@ -91,7 +91,7 @@ export class RecurrenceMaterializationService {
     organizationId: string,
     horizonDate: Date
   ): Promise<number> {
-    return this.transactionManager.run(async tx => {
+    return this.transactionManager.runBatch(async tx => {
       await this.recurrencesRepository.lockSeriesRow(
         recurrenceId,
         organizationId,
@@ -127,30 +127,23 @@ export class RecurrenceMaterializationService {
       }
 
       const tagIds = series.tags.map(t => t.tagId);
-      let createdInSeries = 0;
-
-      for (const occurrence of continuation.occurrences) {
-        const created =
-          await this.recurrencesRepository.createMaterializedOccurrence(
-            {
-              recurrenceId: series.id,
-              organizationId: series.organizationId,
-              accountType: series.accountType,
-              vendorId: series.vendorId,
-              customerId: series.customerId,
-              categoryId: series.categoryId,
-              amount: series.amount,
-              notes: series.notes,
-              tagIds,
-              occurrenceIndex: occurrence.occurrenceIndex,
-              dueDate: occurrence.dueDate,
-            },
-            tx
-          );
-        if (created) {
-          createdInSeries += 1;
-        }
-      }
+      const createdInSeries =
+        await this.recurrencesRepository.createMaterializedOccurrencesBatch(
+          continuation.occurrences.map(occurrence => ({
+            recurrenceId: series.id,
+            organizationId: series.organizationId,
+            accountType: series.accountType,
+            vendorId: series.vendorId,
+            customerId: series.customerId,
+            categoryId: series.categoryId,
+            amount: series.amount,
+            notes: series.notes,
+            tagIds,
+            occurrenceIndex: occurrence.occurrenceIndex,
+            dueDate: occurrence.dueDate,
+          })),
+          tx
+        );
 
       await this.recurrencesRepository.updateGenerationPointers(
         series.id,

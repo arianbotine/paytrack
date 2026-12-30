@@ -13,20 +13,36 @@ export function TicketProtocolStepper({
   const hasStage = (stage: TicketEntry['stage']) =>
     entries.some(entry => entry.stage === stage);
 
-  const closedOnFirstResponse =
-    status === 'CLOSED' && !hasStage('USER_REPLY') && !hasStage('ADMIN_FINAL_RESPONSE');
+  const cancelledByUser = hasStage('USER_CANCELLATION');
 
-  const steps = closedOnFirstResponse
+  const closedOnFirstResponse =
+    status === 'CLOSED' &&
+    !cancelledByUser &&
+    !hasStage('USER_REPLY') &&
+    !hasStage('ADMIN_FINAL_RESPONSE');
+
+  const steps = cancelledByUser
     ? [
-        { label: 'Abertura', completed: true },
-        { label: 'Resposta e decisão', completed: true },
+        ...(hasStage('OPENING') ? [{ label: 'Abertura', completed: true }] : []),
+        ...(hasStage('ADMIN_RESPONSE')
+          ? [{ label: 'Resposta', completed: true }]
+          : []),
+        ...(hasStage('USER_REPLY')
+          ? [{ label: 'Réplica', completed: true }]
+          : []),
+        { label: 'Encerrado pelo autor', completed: true },
       ]
-    : [
-        { label: 'Abertura', completed: hasStage('OPENING') },
-        { label: 'Resposta', completed: hasStage('ADMIN_RESPONSE') },
-        { label: 'Réplica', completed: hasStage('USER_REPLY') },
-        { label: 'Tréplica', completed: hasStage('ADMIN_FINAL_RESPONSE') },
-      ];
+    : closedOnFirstResponse
+      ? [
+          { label: 'Abertura', completed: true },
+          { label: 'Resposta e decisão', completed: true },
+        ]
+      : [
+          { label: 'Abertura', completed: hasStage('OPENING') },
+          { label: 'Resposta', completed: hasStage('ADMIN_RESPONSE') },
+          { label: 'Réplica', completed: hasStage('USER_REPLY') },
+          { label: 'Tréplica', completed: hasStage('ADMIN_FINAL_RESPONSE') },
+        ];
 
   const activeStep = (() => {
     if (status === 'CLOSED') return steps.length;

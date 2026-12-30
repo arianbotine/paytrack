@@ -453,6 +453,7 @@ export function AppointmentFormDialog({
       setEndTime(computeEndTime(nextStart, parsedDuration));
     }
     setAllowOutsideAvailability(false);
+    setSeriesPreview(null);
     onClearWarnings?.();
   };
 
@@ -463,6 +464,7 @@ export function AppointmentFormDialog({
       setEndTime(computeEndTime(startTime, parsed));
     }
     setAllowOutsideAvailability(false);
+    setSeriesPreview(null);
     onClearWarnings?.();
   };
 
@@ -471,6 +473,7 @@ export function AppointmentFormDialog({
     setDebouncedDurationMinutes(minutes);
     setEndTime(computeEndTime(startTime, minutes));
     setAllowOutsideAvailability(false);
+    setSeriesPreview(null);
     onClearWarnings?.();
   };
 
@@ -485,6 +488,7 @@ export function AppointmentFormDialog({
       setDurationInput(String(nextEndMinutes - startMinutes));
     }
     setAllowOutsideAvailability(false);
+    setSeriesPreview(null);
     onClearWarnings?.();
   };
 

@@ -15,6 +15,7 @@ import { JwtPayload } from '../auth/dto/auth.dto';
 import {
   AdminFinalResponseTicketDto,
   AdminRespondTicketDto,
+  CloseTicketDto,
   CreateTicketDto,
   ListAdminTicketsQueryDto,
   ListUserTicketsQueryDto,
@@ -73,6 +74,18 @@ export class TicketsController {
     @Body() dto: ReplyTicketDto
   ) {
     return this.ticketsService.replyToTicket(user, id, dto);
+  }
+
+  @Post(':id/close')
+  @ApiOperation({
+    summary: 'Encerrar voluntariamente um ticket próprio antes da decisão administrativa',
+  })
+  closeTicket(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: CloseTicketDto
+  ) {
+    return this.ticketsService.closeTicket(user, id, dto);
   }
 }
 

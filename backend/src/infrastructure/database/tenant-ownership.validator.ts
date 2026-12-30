@@ -54,6 +54,38 @@ export class TenantOwnershipValidator {
     }
   }
 
+  async ensureCustomersBelongToOrg(
+    organizationId: string,
+    customerIds: string[],
+    tx?: TransactionContext
+  ): Promise<void> {
+    const uniqueCustomerIds = [...new Set(customerIds.filter(Boolean))];
+    if (uniqueCustomerIds.length === 0) {
+      return;
+    }
+
+    if (uniqueCustomerIds.length === 1) {
+      await this.ensureCustomerBelongsToOrg(
+        organizationId,
+        uniqueCustomerIds[0],
+        tx
+      );
+      return;
+    }
+
+    const validCount = await this.customersRepository.countByIdsInOrganization(
+      organizationId,
+      uniqueCustomerIds,
+      tx
+    );
+
+    if (validCount !== uniqueCustomerIds.length) {
+      throw new BadRequestException(
+        'Um ou mais clientes informados não pertencem a esta organização'
+      );
+    }
+  }
+
   async ensureCategoryBelongsToOrg(
     organizationId: string,
     categoryId: string | null | undefined,

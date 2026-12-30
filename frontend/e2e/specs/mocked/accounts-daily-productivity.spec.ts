@@ -171,7 +171,7 @@ test.describe('Produtividade Diária em Contas (Mocked)', () => {
       .check();
 
     const bar = page.getByRole('region', {
-      name: 'Seleção para baixa em lote',
+      name: 'Seleção em lote',
     });
     await expect(bar).toBeVisible();
     await expect(bar.getByText('2 parcelas selecionadas')).toBeVisible();

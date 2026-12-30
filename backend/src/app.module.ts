@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { DatabaseModule } from './infrastructure/database/database.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
@@ -24,6 +24,7 @@ import { AppointmentsModule } from './modules/appointments';
 import { TicketsModule } from './modules/tickets';
 import { SerializationInterceptor } from './shared/interceptors/serialization.interceptor';
 import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interceptor';
+import { TransactionTimeoutExceptionFilter } from './shared/filters/transaction-timeout.filter';
 
 @Module({
   imports: [
@@ -61,6 +62,10 @@ import { IdempotencyInterceptor } from './shared/interceptors/idempotency.interc
     TicketsModule,
   ],
   providers: [
+    {
+      provide: APP_FILTER,
+      useClass: TransactionTimeoutExceptionFilter,
+    },
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,

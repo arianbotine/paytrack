@@ -6,7 +6,9 @@ import {
   Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import {
+  AccountStatus,
   AppointmentSeriesBillingMode,
   AppointmentSeriesEndType,
   AppointmentSeriesFrequency,
@@ -24,6 +26,7 @@ import {
 } from '../../infrastructure/database';
 import { resolveDbClient } from '../../infrastructure/database/transaction.manager';
 import { MoneyUtils } from '../../shared/utils/money.utils';
+import { parseDateOnly } from '../../shared/utils/date.utils';
 import { CreateReceivableUseCase } from '../receivables/use-cases/create-receivable.use-case';
 import { CreateRecurrenceUseCase } from '../recurrences';
 import {
@@ -367,12 +370,17 @@ export class AppointmentsService {
     const horizonDays = query.horizonDays ?? 60;
     const now = new Date();
     const requestedFrom = query.from ? new Date(query.from) : now;
-    const anchorUtc = requestedFrom.getTime() > now.getTime() ? requestedFrom : now;
+    const anchorUtc =
+      requestedFrom.getTime() > now.getTime() ? requestedFrom : now;
 
     const anchorLocal = getZonedDateParts(anchorUtc, timeZone);
     const startDateStr = `${anchorLocal.year}-${String(anchorLocal.month).padStart(2, '0')}-${String(anchorLocal.day).padStart(2, '0')}`;
     const lastDayUtc = new Date(
-      Date.UTC(anchorLocal.year, anchorLocal.month - 1, anchorLocal.day + horizonDays - 1)
+      Date.UTC(
+        anchorLocal.year,
+        anchorLocal.month - 1,
+        anchorLocal.day + horizonDays - 1
+      )
     );
     const endDateStr = `${lastDayUtc.getUTCFullYear()}-${String(lastDayUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(lastDayUtc.getUTCDate()).padStart(2, '0')}`;
 
@@ -488,7 +496,13 @@ export class AppointmentsService {
 
       await this.ensureCustomersBelongToOrg(organizationId, customerIds, tx);
 
-      await this.ensureNoActiveOverlap(organizationId, startsAt, endsAt, undefined, tx);
+      await this.ensureNoActiveOverlap(
+        organizationId,
+        startsAt,
+        endsAt,
+        undefined,
+        tx
+      );
 
       const isOverbook = await this.validateAvailabilityOrOverbook(
         organizationId,
@@ -498,7 +512,7 @@ export class AppointmentsService {
         tx
       );
 
-      return db.appointment.create({
+      const created = await db.appointment.create({
         data: {
           organizationId,
           customerId: customerIds[0],
@@ -515,11 +529,17 @@ export class AppointmentsService {
             })),
           },
         },
-        include: appointmentInclude,
+        select: { id: true },
       });
+      return created.id;
     });
 
-    return this.transformAppointment(created);
+    const fullCreated = await this.prisma.appointment.findFirstOrThrow({
+      where: { id: created, organizationId },
+      include: appointmentInclude,
+    });
+
+    return this.transformAppointment(fullCreated);
   }
 
   async previewAppointmentSeries(
@@ -612,7 +632,7 @@ export class AppointmentsService {
 
     this.validateSeriesBillingInput(billingMode, dto.billing);
 
-    const result = await this.transactionManager.run(async tx => {
+    const result = await this.transactionManager.runBatch(async tx => {
       const db = resolveDbClient(this.prisma, tx);
 
       await this.ensureCustomersBelongToOrg(organizationId, customerIds, tx);
@@ -649,11 +669,14 @@ export class AppointmentsService {
         tx
       );
 
-      const toCreate = this.resolveOccurrencesToPersist(evaluation.occurrences, {
-        skipConflicts: Boolean(dto.skipConflicts),
-        overbookDates: new Set(dto.overbookDates ?? []),
-        skippedDates: new Set(dto.skippedDates ?? []),
-      });
+      const toCreate = this.resolveOccurrencesToPersist(
+        evaluation.occurrences,
+        {
+          skipConflicts: Boolean(dto.skipConflicts),
+          overbookDates: new Set(dto.overbookDates ?? []),
+          skippedDates: new Set(dto.skippedDates ?? []),
+        }
+      );
 
       const startParts = parseIsoDateParts(dto.startDate);
       const startDateUtc = new Date(
@@ -685,74 +708,89 @@ export class AppointmentsService {
           plannedOccurrences: toCreate.length,
           notes: dto.notes?.trim() || null,
           billingMode,
-          customers: {
-            create: customerIds.map(cid => ({
-              organizationId,
-              customerId: cid,
-            })),
-          },
         },
       });
 
-      const createdAppointments: AppointmentWithRelations[] = [];
-      for (let i = 0; i < toCreate.length; i++) {
-        const occ = toCreate[i];
-        const created = await db.appointment.create({
-          data: {
+      await db.appointmentSeriesCustomer.createMany({
+        data: customerIds.map(cid => ({
+          id: randomUUID(),
+          organizationId,
+          seriesId: series.id,
+          customerId: cid,
+        })),
+      });
+
+      const notes = dto.notes?.trim() || null;
+      const plannedAppointments = toCreate.map((occ, i) => {
+        const appointmentId = randomUUID();
+        return {
+          id: appointmentId,
+          organizationId,
+          customerId: customerIds[0],
+          seriesId: series.id,
+          seriesOccurrenceIndex: i + 1,
+          startsAt: occ.startsAt,
+          endsAt: occ.endsAt,
+          notes,
+          isOverbook: occ.isOverbook,
+          status: AppointmentStatus.SCHEDULED,
+          participants: customerIds.map(cid => ({
+            id: randomUUID(),
             organizationId,
-            customerId: customerIds[0],
-            seriesId: series.id,
-            seriesOccurrenceIndex: i + 1,
-            startsAt: occ.startsAt,
-            endsAt: occ.endsAt,
-            notes: dto.notes?.trim() || null,
-            isOverbook: occ.isOverbook,
+            appointmentId,
+            customerId: cid,
             status: AppointmentStatus.SCHEDULED,
-            participants: {
-              create: customerIds.map(cid => ({
-                organizationId,
-                customerId: cid,
-                status: AppointmentStatus.SCHEDULED,
-              })),
-            },
-          },
-          include: appointmentInclude,
-        });
-        createdAppointments.push(created);
+          })),
+        };
+      });
+
+      await db.appointment.createMany({
+        data: plannedAppointments.map(({ participants: _p, ...data }) => data),
+      });
+
+      await db.appointmentParticipant.createMany({
+        data: plannedAppointments.flatMap(a => a.participants),
+      });
+
+      if (billingMode !== AppointmentSeriesBillingMode.NONE && dto.billing) {
+        await this.createSeriesBillingInTransaction(
+          tx,
+          organizationId,
+          customerIds[0],
+          series.id,
+          timeZone,
+          plannedAppointments,
+          dto.billing
+        );
       }
 
+      const refreshedSeries =
+        billingMode !== AppointmentSeriesBillingMode.NONE
+          ? await db.appointmentSeries.findFirst({
+              where: { id: series.id, organizationId },
+              select: seriesSummarySelect,
+            })
+          : null;
+
       return {
-        series,
-        appointments: createdAppointments,
+        series: refreshedSeries ?? series,
+        appointmentIds: plannedAppointments.map(a => a.id),
       };
     });
 
-    if (
-      billingMode !== AppointmentSeriesBillingMode.NONE &&
-      dto.billing
-    ) {
-      await this.createSeriesBilling(
+    const createdAppointments = await this.prisma.appointment.findMany({
+      where: {
         organizationId,
-        customerIds[0],
-        result.series.id,
-        timeZone,
-        result.appointments,
-        dto.billing
-      );
-    }
-
-    const refreshedSeries =
-      billingMode !== AppointmentSeriesBillingMode.NONE
-        ? await this.prisma.appointmentSeries.findFirst({
-            where: { id: result.series.id, organizationId },
-            select: seriesSummarySelect,
-          })
-        : result.series;
+        id: { in: result.appointmentIds },
+      },
+      include: appointmentInclude,
+      orderBy: { startsAt: 'asc' },
+    });
 
     return {
-      series: this.transformSeriesSummary(refreshedSeries ?? result.series),
-      createdCount: result.appointments.length,
-      appointments: result.appointments.map(item =>
+      series: this.transformSeriesSummary(result.series),
+      createdCount: createdAppointments.length,
+      appointments: createdAppointments.map(item =>
         this.transformAppointment(item)
       ),
     };
@@ -860,7 +898,7 @@ export class AppointmentsService {
     seriesId: string,
     dto: ExtendAppointmentSeriesDto
   ) {
-    const result = await this.transactionManager.run(async tx => {
+    const result = await this.transactionManager.runBatch(async tx => {
       const db = resolveDbClient(this.prisma, tx);
       const { series, nextStartDate, lastIndex } =
         await this.getSeriesForExtension(organizationId, seriesId, tx);
@@ -884,11 +922,14 @@ export class AppointmentsService {
         tx
       );
 
-      const toCreate = this.resolveOccurrencesToPersist(evaluation.occurrences, {
-        skipConflicts: Boolean(dto.skipConflicts),
-        overbookDates: new Set(dto.overbookDates ?? []),
-        skippedDates: new Set(dto.skippedDates ?? []),
-      });
+      const toCreate = this.resolveOccurrencesToPersist(
+        evaluation.occurrences,
+        {
+          skipConflicts: Boolean(dto.skipConflicts),
+          overbookDates: new Set(dto.overbookDates ?? []),
+          skippedDates: new Set(dto.skippedDates ?? []),
+        }
+      );
 
       const lastDate = toCreate[toCreate.length - 1].date;
       const lastParts = parseIsoDateParts(lastDate);
@@ -910,43 +951,56 @@ export class AppointmentsService {
           ? series.customers.map(c => c.customerId)
           : [series.customerId];
 
-      const createdAppointments: AppointmentWithRelations[] = [];
-      for (let i = 0; i < toCreate.length; i++) {
-        const occ = toCreate[i];
-        const created = await db.appointment.create({
-          data: {
+      const plannedAppointments = toCreate.map((occ, i) => {
+        const appointmentId = randomUUID();
+        return {
+          id: appointmentId,
+          organizationId,
+          customerId: seriesCustomerIds[0],
+          seriesId: series.id,
+          seriesOccurrenceIndex: lastIndex + i + 1,
+          startsAt: occ.startsAt,
+          endsAt: occ.endsAt,
+          notes: series.notes,
+          isOverbook: occ.isOverbook,
+          status: AppointmentStatus.SCHEDULED,
+          participants: seriesCustomerIds.map(cid => ({
+            id: randomUUID(),
             organizationId,
-            customerId: seriesCustomerIds[0],
-            seriesId: series.id,
-            seriesOccurrenceIndex: lastIndex + i + 1,
-            startsAt: occ.startsAt,
-            endsAt: occ.endsAt,
-            notes: series.notes,
-            isOverbook: occ.isOverbook,
+            appointmentId,
+            customerId: cid,
             status: AppointmentStatus.SCHEDULED,
-            participants: {
-              create: seriesCustomerIds.map(cid => ({
-                organizationId,
-                customerId: cid,
-                status: AppointmentStatus.SCHEDULED,
-              })),
-            },
-          },
-          include: appointmentInclude,
-        });
-        createdAppointments.push(created);
-      }
+          })),
+        };
+      });
+
+      await db.appointment.createMany({
+        data: plannedAppointments.map(({ participants: _p, ...data }) => data),
+      });
+
+      await db.appointmentParticipant.createMany({
+        data: plannedAppointments.flatMap(a => a.participants),
+      });
 
       return {
         series: updatedSeries,
-        appointments: createdAppointments,
+        appointmentIds: plannedAppointments.map(a => a.id),
       };
+    });
+
+    const createdAppointments = await this.prisma.appointment.findMany({
+      where: {
+        organizationId,
+        id: { in: result.appointmentIds },
+      },
+      include: appointmentInclude,
+      orderBy: { startsAt: 'asc' },
     });
 
     return {
       series: this.transformSeriesSummary(result.series),
-      createdCount: result.appointments.length,
-      appointments: result.appointments.map(item =>
+      createdCount: createdAppointments.length,
+      appointments: createdAppointments.map(item =>
         this.transformAppointment(item)
       ),
     };
@@ -958,8 +1012,12 @@ export class AppointmentsService {
     dto: UpdateAppointmentDto
   ) {
     const scope = dto.scope ?? AppointmentMutationScope.SINGLE;
+    const runTx =
+      scope === AppointmentMutationScope.THIS_AND_FOLLOWING
+        ? this.transactionManager.runBatch.bind(this.transactionManager)
+        : this.transactionManager.run.bind(this.transactionManager);
 
-    const result = await this.transactionManager.run(async tx => {
+    const result = await runTx(async tx => {
       const db = resolveDbClient(this.prisma, tx);
 
       const existing = await db.appointment.findFirst({
@@ -1177,8 +1235,12 @@ export class AppointmentsService {
     dto: UpdateAppointmentStatusDto
   ) {
     const scope = dto.scope ?? AppointmentMutationScope.SINGLE;
+    const runTx =
+      scope === AppointmentMutationScope.THIS_AND_FOLLOWING
+        ? this.transactionManager.runBatch.bind(this.transactionManager)
+        : this.transactionManager.run.bind(this.transactionManager);
 
-    const result = await this.transactionManager.run(async tx => {
+    const result = await runTx(async tx => {
       const db = resolveDbClient(this.prisma, tx);
 
       const existing = await db.appointment.findFirst({
@@ -1272,7 +1334,9 @@ export class AppointmentsService {
 
       const isCancelling = dto.status === AppointmentStatus.CANCELLED;
       const now = new Date();
-      const cancelReason = isCancelling ? dto.cancelReason?.trim() || null : null;
+      const cancelReason = isCancelling
+        ? dto.cancelReason?.trim() || null
+        : null;
 
       if (db.appointmentParticipant?.findMany) {
         const currentParticipants = await db.appointmentParticipant.findMany({
@@ -1412,17 +1476,19 @@ export class AppointmentsService {
     const db = resolveDbClient(this.prisma, tx);
     const { rangeStartUtc, rangeEndUtc } = computeSeriesSearchWindow(params);
 
-    const [rules, blocks, activeAppointments] = await Promise.all([
+    const rulesQuery = () =>
       db.schedulingAvailabilityRule.findMany({
         where: { organizationId },
-      }),
+      });
+    const blocksQuery = () =>
       db.schedulingBlock.findMany({
         where: {
           organizationId,
           startsAt: { lt: rangeEndUtc },
           endsAt: { gt: rangeStartUtc },
         },
-      }),
+      });
+    const activeAppointmentsQuery = () =>
       db.appointment.findMany({
         where: {
           organizationId,
@@ -1436,8 +1502,19 @@ export class AppointmentsService {
           endsAt: true,
           customer: { select: { name: true } },
         },
-      }),
-    ]);
+      });
+
+    const [rules, blocks, activeAppointments] = tx
+      ? [
+          await rulesQuery(),
+          await blocksQuery(),
+          await activeAppointmentsQuery(),
+        ]
+      : await Promise.all([
+          rulesQuery(),
+          blocksQuery(),
+          activeAppointmentsQuery(),
+        ]);
 
     return evaluateSeriesOccurrences({
       ...params,
@@ -1647,22 +1724,27 @@ export class AppointmentsService {
   ): Promise<boolean> {
     const db = resolveDbClient(this.prisma, tx);
 
-    const [organization, rules, blocks] = await Promise.all([
+    const orgQuery = () =>
       db.organization.findUnique({
         where: { id: organizationId },
         select: { schedulingTimeZone: true },
-      }),
+      });
+    const rulesQuery = () =>
       db.schedulingAvailabilityRule.findMany({
         where: { organizationId },
-      }),
+      });
+    const blocksQuery = () =>
       db.schedulingBlock.findMany({
         where: {
           organizationId,
           startsAt: { lt: endsAt },
           endsAt: { gt: startsAt },
         },
-      }),
-    ]);
+      });
+
+    const [organization, rules, blocks] = tx
+      ? [await orgQuery(), await rulesQuery(), await blocksQuery()]
+      : await Promise.all([orgQuery(), rulesQuery(), blocksQuery()]);
 
     const timeZone = organization?.schedulingTimeZone ?? 'America/Sao_Paulo';
     const evaluation = evaluateSlotAvailability({
@@ -1744,28 +1826,38 @@ export class AppointmentsService {
     }
   }
 
-  private async createSeriesBilling(
+  private async createSeriesBillingInTransaction(
+    tx: TransactionContext,
     organizationId: string,
     customerId: string,
     seriesId: string,
     timeZone: string,
-    appointments: AppointmentWithRelations[],
+    appointments: Array<{
+      id: string;
+      seriesOccurrenceIndex: number;
+      startsAt: Date;
+      participants: Array<{ id: string; customerId: string }>;
+    }>,
     billing: NonNullable<CreateAppointmentSeriesDto['billing']>
   ) {
     if (
       billing.mode === AppointmentSeriesBillingMode.SINGLE_PACKAGE &&
       this.createReceivableUseCase
     ) {
-      await this.createReceivableUseCase.execute(organizationId, {
-        customerId,
-        categoryId: billing.categoryId,
-        tagIds: billing.tagIds,
-        amount: billing.amount!,
-        notes: billing.notes,
-        installmentCount: billing.installmentCount ?? 1,
-        dueDates: billing.dueDates!,
-        appointmentSeriesId: seriesId,
-      });
+      await this.createReceivableUseCase.executeInTransaction(
+        tx,
+        organizationId,
+        {
+          customerId,
+          categoryId: billing.categoryId,
+          tagIds: billing.tagIds,
+          amount: billing.amount!,
+          notes: billing.notes,
+          installmentCount: billing.installmentCount ?? 1,
+          dueDates: billing.dueDates!,
+          appointmentSeriesId: seriesId,
+        }
+      );
       return;
     }
 
@@ -1773,7 +1865,7 @@ export class AppointmentsService {
       billing.mode === AppointmentSeriesBillingMode.PERIODIC_RECURRENCE &&
       this.createRecurrenceUseCase
     ) {
-      await this.createRecurrenceUseCase.execute({
+      await this.createRecurrenceUseCase.executeInTransaction(tx, {
         organizationId,
         accountType: RecurrenceAccountType.RECEIVABLE,
         customerId,
@@ -1792,38 +1884,64 @@ export class AppointmentsService {
       billing.mode === AppointmentSeriesBillingMode.PER_APPOINTMENT &&
       this.createReceivableUseCase
     ) {
+      const db = resolveDbClient(this.prisma, tx);
+      const amountDecimal = MoneyUtils.toDecimal(billing.amount!);
+      const tagIds = billing.tagIds ? [...new Set(billing.tagIds)] : [];
+
+      const receivableRows: Prisma.ReceivableCreateManyInput[] = [];
+      const installmentRows: Prisma.ReceivableInstallmentCreateManyInput[] = [];
+      const tagRows: Prisma.ReceivableTagCreateManyInput[] = [];
+
       for (const appt of appointments) {
         const local = getZonedDateParts(appt.startsAt, timeZone);
-        const dueDate = `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`;
-        const participants = appt.participants ?? [];
-        if (participants.length > 0) {
-          for (const participant of participants) {
-            await this.createReceivableUseCase.execute(organizationId, {
-              customerId: participant.customerId,
-              categoryId: billing.categoryId,
-              tagIds: billing.tagIds,
-              amount: billing.amount!,
-              notes:
-                billing.notes ||
-                `Sessão ${appt.seriesOccurrenceIndex ?? ''}/${appointments.length}`.trim(),
-              installmentCount: 1,
-              dueDates: [dueDate],
-              appointmentId: appt.id,
-              appointmentParticipantId: participant.id,
-            });
-          }
-        } else {
-          await this.createReceivableUseCase.execute(organizationId, {
-            customerId,
-            categoryId: billing.categoryId,
-            tagIds: billing.tagIds,
-            amount: billing.amount!,
-            notes:
-              billing.notes ||
-              `Sessão ${appt.seriesOccurrenceIndex ?? ''}/${appointments.length}`.trim(),
-            installmentCount: 1,
-            dueDates: [dueDate],
+        const dueDate = parseDateOnly(
+          `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`
+        );
+        const note =
+          billing.notes ||
+          `Sessão ${appt.seriesOccurrenceIndex}/${appointments.length}`.trim();
+        const targets =
+          appt.participants.length > 0
+            ? appt.participants
+            : [{ id: null as string | null, customerId }];
+
+        for (const target of targets) {
+          const receivableId = randomUUID();
+          receivableRows.push({
+            id: receivableId,
+            organizationId,
+            customerId: target.customerId,
+            categoryId: billing.categoryId ?? null,
             appointmentId: appt.id,
+            appointmentParticipantId: target.id,
+            amount: amountDecimal,
+            notes: note,
+            totalInstallments: 1,
+            status: AccountStatus.PENDING,
+          });
+          installmentRows.push({
+            organizationId,
+            receivableId,
+            installmentNumber: 1,
+            totalInstallments: 1,
+            amount: amountDecimal,
+            receivedAmount: MoneyUtils.toDecimal(0),
+            dueDate,
+            status: AccountStatus.PENDING,
+          });
+          for (const tagId of tagIds) {
+            tagRows.push({ receivableId, tagId });
+          }
+        }
+      }
+
+      if (receivableRows.length > 0) {
+        await db.receivable.createMany({ data: receivableRows });
+        await db.receivableInstallment.createMany({ data: installmentRows });
+        if (tagRows.length > 0) {
+          await db.receivableTag.createMany({
+            data: tagRows,
+            skipDuplicates: true,
           });
         }
       }
@@ -1852,6 +1970,17 @@ export class AppointmentsService {
     customerIds: string[],
     tx?: TransactionContext
   ) {
+    if (
+      typeof this.ownershipValidator.ensureCustomersBelongToOrg === 'function'
+    ) {
+      await this.ownershipValidator.ensureCustomersBelongToOrg(
+        organizationId,
+        customerIds,
+        tx
+      );
+      return;
+    }
+
     for (const cid of customerIds) {
       await this.ownershipValidator.ensureCustomerBelongsToOrg(
         organizationId,

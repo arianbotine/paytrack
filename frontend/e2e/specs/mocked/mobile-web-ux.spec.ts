@@ -88,7 +88,10 @@ test.describe('Mobile Web UX (Mocked)', () => {
       .poll(async () => (await closeBtn.boundingBox())?.height ?? 0)
       .toBeGreaterThanOrEqual(44);
 
-    const createBtn = formDialog.getByRole('button', { name: 'Criar' });
+    const createBtn = formDialog.getByRole('button', {
+      name: 'Criar',
+      exact: true,
+    });
     await expect
       .poll(async () => (await createBtn.boundingBox())?.height ?? 0)
       .toBeGreaterThanOrEqual(44);
@@ -110,10 +113,12 @@ test.describe('Mobile Web UX (Mocked)', () => {
       .getByRole('option', { name: MOBILE_UX_FIXTURES.vendor.name })
       .click();
 
-    const newTagBtn = formDialog.getByRole('button', { name: 'Nova tag' });
-    const copyTagsBtn = formDialog.getByRole('button', { name: 'Copiar tags' });
+    const newTagBtn = formDialog.getByRole('button', { name: 'Criar nova tag' });
+    const copyTagsBtn = formDialog.getByRole('button', {
+      name: /Usar últimas tags/i,
+    });
     const copyAmountBtn = formDialog.getByRole('button', {
-      name: 'Copiar último valor',
+      name: /Usar último:/i,
     });
 
     await expect(newTagBtn).toBeVisible();
@@ -128,8 +133,8 @@ test.describe('Mobile Web UX (Mocked)', () => {
     );
 
     await formDialog
-      .getByRole('button', { name: /Registrar Pagamento Agora\?/i })
-      .click();
+      .getByRole('checkbox', { name: /Já foi pago agora\?/i })
+      .check();
     await expect(
       formDialog.getByText(/Valor total do pagamento/i)
     ).toBeVisible();
@@ -138,6 +143,7 @@ test.describe('Mobile Web UX (Mocked)', () => {
     ).toHaveCount(0);
 
     await closeBtn.click();
+    await page.getByRole('button', { name: 'Descartar' }).click();
     await expect(formDialog).toBeHidden();
 
     await page.getByRole('button', { name: /Pagar 2ª parcela/i }).click();

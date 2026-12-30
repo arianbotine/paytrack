@@ -154,7 +154,9 @@ describe('Series billing links (Receivables & Recurrences)', () => {
       }),
       create: vi.fn().mockResolvedValue({ id: 'rec-series-1' }),
       updateAppointmentSeriesBillingMode: vi.fn().mockResolvedValue(undefined),
-      createMaterializedOccurrence: vi.fn().mockResolvedValue(undefined),
+      createMaterializedOccurrencesBatch: vi.fn(
+        async (inputs: unknown[]) => inputs.length
+      ),
     };
     const ownershipValidator = {
       ensureCustomerBelongsToOrg: vi.fn().mockResolvedValue(undefined),
@@ -163,6 +165,7 @@ describe('Series billing links (Receivables & Recurrences)', () => {
     };
     const transactionManager = {
       run: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb({})),
+      runBatch: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb({})),
     };
 
     const useCase = new CreateRecurrenceUseCase(

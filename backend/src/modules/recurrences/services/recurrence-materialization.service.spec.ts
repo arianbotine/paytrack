@@ -16,13 +16,16 @@ describe('RecurrenceMaterializationService', () => {
       findDueIndefiniteSeries: vi.fn().mockResolvedValue([]),
       lockSeriesRow: vi.fn().mockResolvedValue(undefined),
       findById: vi.fn().mockResolvedValue(null),
-      createMaterializedOccurrence: vi.fn().mockResolvedValue(true),
+      createMaterializedOccurrencesBatch: vi.fn(
+        async (inputs: unknown[]) => inputs.length
+      ),
       updateGenerationPointers: vi.fn().mockResolvedValue({}),
       ...repoOverrides,
     };
 
     const txManager = {
       run: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb({})),
+      runBatch: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb({})),
     };
 
     const service = new RecurrenceMaterializationService(
@@ -80,7 +83,10 @@ describe('RecurrenceMaterializationService', () => {
       'org-1',
       expect.anything()
     );
-    expect(repo.createMaterializedOccurrence).toHaveBeenCalledTimes(3);
+    expect(repo.createMaterializedOccurrencesBatch).toHaveBeenCalledTimes(1);
+    expect(
+      repo.createMaterializedOccurrencesBatch.mock.calls[0][0]
+    ).toHaveLength(3);
     expect(repo.updateGenerationPointers).toHaveBeenCalledWith(
       'rec-1',
       'org-1',
@@ -114,7 +120,7 @@ describe('RecurrenceMaterializationService', () => {
     });
 
     expect(result).toEqual({ generatedCount: 0, updatedSeriesCount: 0 });
-    expect(repo.createMaterializedOccurrence).not.toHaveBeenCalled();
+    expect(repo.createMaterializedOccurrencesBatch).not.toHaveBeenCalled();
   });
 
   it('não falha nem contabiliza duplicidade quando constraint única rejeita ocorrência concorrente', async () => {
@@ -140,7 +146,7 @@ describe('RecurrenceMaterializationService', () => {
     const { service } = createService({
       findDueIndefiniteSeries: vi.fn().mockResolvedValue([activeSeries]),
       findById: vi.fn().mockResolvedValue(activeSeries),
-      createMaterializedOccurrence: vi.fn().mockResolvedValue(false),
+      createMaterializedOccurrencesBatch: vi.fn().mockResolvedValue(0),
     });
 
     const result = await service.ensureUpToDate('org-1', {
@@ -174,11 +180,14 @@ describe('RecurrenceMaterializationService', () => {
       findDueIndefiniteSeries: vi.fn().mockResolvedValue([activeSeries]),
       lockSeriesRow: vi.fn().mockResolvedValue(undefined),
       findById: vi.fn().mockResolvedValue(activeSeries),
-      createMaterializedOccurrence: vi.fn().mockResolvedValue(true),
+      createMaterializedOccurrencesBatch: vi.fn(
+        async (inputs: unknown[]) => inputs.length
+      ),
       updateGenerationPointers: vi.fn().mockResolvedValue(activeSeries),
     };
     const txManager = {
       run: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({})),
+      runBatch: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({})),
     };
     const calendarReminderSync = {
       propagateNewRecurrenceOccurrences: vi.fn().mockResolvedValue(undefined),

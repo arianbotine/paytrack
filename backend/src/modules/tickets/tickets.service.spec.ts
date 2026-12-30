@@ -278,4 +278,106 @@ describe('TicketsService', () => {
     );
     expect(result.status).toBe(SupportTicketStatus.CLOSED);
   });
+
+  it('permite autor encerrar ticket próprio em OPEN, WAITING_USER_REPLY e WAITING_ADMIN_FINAL', async () => {
+    const activeStatuses = [
+      SupportTicketStatus.OPEN,
+      SupportTicketStatus.WAITING_USER_REPLY,
+      SupportTicketStatus.WAITING_ADMIN_FINAL,
+    ];
+
+    for (const status of activeStatuses) {
+      repo.findById.mockResolvedValueOnce(makeTicket({ status }));
+      repo.transitionWithEntry.mockResolvedValueOnce(
+        makeTicket({
+          status: SupportTicketStatus.CLOSED,
+          decision: SupportTicketDecision.CANCELLED,
+          decisionReason: SupportTicketDecisionReason.CANCELLED_BY_USER,
+          closedAt: new Date('2026-12-30T14:00:00.000Z'),
+        })
+      );
+
+      const result = await service.closeTicket(baseUser, 'ticket-1', {
+        content: 'Já entendi como funciona.',
+      });
+
+      expect(repo.transitionWithEntry).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          ticketId: 'ticket-1',
+          excludeStatus: SupportTicketStatus.CLOSED,
+          nextStatus: SupportTicketStatus.CLOSED,
+          stage: SupportTicketStage.USER_CANCELLATION,
+          authorRole: SupportTicketAuthorRole.USER,
+          authorUserId: baseUser.sub,
+          decision: SupportTicketDecision.CANCELLED,
+          decisionReason: SupportTicketDecisionReason.CANCELLED_BY_USER,
+          content: 'Já entendi como funciona.',
+        })
+      );
+      expect(result.status).toBe(SupportTicketStatus.CLOSED);
+      expect(result.decision).toBe(SupportTicketDecision.CANCELLED);
+      expect(result.decisionReason).toBe(
+        SupportTicketDecisionReason.CANCELLED_BY_USER
+      );
+    }
+  });
+
+  it('bloqueia encerramento por outro usuário com ForbiddenException', async () => {
+    repo.findById.mockResolvedValue(makeTicket({ createdByUserId: baseUser.sub }));
+
+    await expect(
+      service.closeTicket(otherUser, 'ticket-1', {
+        content: 'Tentativa indevida.',
+      })
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('lança NotFoundException ao tentar encerrar ticket inexistente', async () => {
+    repo.findById.mockResolvedValue(null);
+
+    await expect(
+      service.closeTicket(baseUser, 'missing', { content: 'Encerrar.' })
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('bloqueia encerramento quando ticket já está CLOSED ou houve corrida', async () => {
+    repo.findById.mockResolvedValueOnce(
+      makeTicket({ status: SupportTicketStatus.CLOSED })
+    );
+    await expect(
+      service.closeTicket(baseUser, 'ticket-1', { content: 'Encerrar.' })
+    ).rejects.toThrow(ConflictException);
+
+    repo.findById.mockResolvedValueOnce(
+      makeTicket({ status: SupportTicketStatus.OPEN })
+    );
+    repo.transitionWithEntry.mockResolvedValueOnce(null);
+    await expect(
+      service.closeTicket(baseUser, 'ticket-1', { content: 'Encerrar.' })
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('impede admin usar motivo CANCELLED_BY_USER ao acatar ou recusar', async () => {
+    repo.findById.mockResolvedValue(makeTicket({ status: SupportTicketStatus.OPEN }));
+
+    await expect(
+      service.adminRespond(adminUser, 'ticket-1', {
+        action: AdminFirstResponseAction.REJECT,
+        decisionReason: SupportTicketDecisionReason.CANCELLED_BY_USER,
+        content: 'Tentativa inválida.',
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    repo.findById.mockResolvedValue(
+      makeTicket({ status: SupportTicketStatus.WAITING_ADMIN_FINAL })
+    );
+
+    await expect(
+      service.adminFinalResponse(adminUser, 'ticket-1', {
+        action: AdminFinalDecisionAction.ACCEPT,
+        decisionReason: SupportTicketDecisionReason.CANCELLED_BY_USER,
+        content: 'Tentativa inválida.',
+      })
+    ).rejects.toThrow(BadRequestException);
+  });
 });

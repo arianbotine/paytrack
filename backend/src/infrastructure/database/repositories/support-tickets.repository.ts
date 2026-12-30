@@ -92,7 +92,8 @@ export interface ListAdminTicketsFilter {
 
 export interface TransitionSupportTicketInput {
   ticketId: string;
-  expectedStatus: SupportTicketStatus;
+  expectedStatus?: SupportTicketStatus;
+  excludeStatus?: SupportTicketStatus;
   nextStatus: SupportTicketStatus;
   stage: SupportTicketStage;
   authorRole: SupportTicketAuthorRole;
@@ -250,7 +251,11 @@ export class SupportTicketsRepository {
       const updated = await tx.supportTicket.updateMany({
         where: {
           id: input.ticketId,
-          status: input.expectedStatus,
+          ...(input.expectedStatus !== undefined
+            ? { status: input.expectedStatus }
+            : input.excludeStatus !== undefined
+              ? { status: { not: input.excludeStatus } }
+              : {}),
         },
         data: {
           status: input.nextStatus,

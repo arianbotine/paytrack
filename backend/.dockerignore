@@ -12,6 +12,6 @@ Dockerfile
 fly.toml
 railway.toml
 eslint.config.mjs
-vitest.config.ts
-vitest.e2e.config.ts
+vitest.config.mts
+vitest.e2e.config.mts
 *.md

@@ -21,6 +21,7 @@ export function TicketDecisionBanner({
   closedAt,
 }: Readonly<TicketDecisionBannerProps>) {
   const isAccepted = decision === 'ACCEPTED';
+  const isCancelled = decision === 'CANCELLED';
 
   return (
     <Box
@@ -29,8 +30,16 @@ export function TicketDecisionBanner({
         p: { xs: 2, sm: 2.5 },
         borderRadius: 3,
         border: 1,
-        borderColor: isAccepted ? 'success.main' : 'error.main',
-        bgcolor: isAccepted ? 'success.lighter' : 'error.lighter',
+        borderColor: isCancelled
+          ? 'divider'
+          : isAccepted
+            ? 'success.main'
+            : 'error.main',
+        bgcolor: isCancelled
+          ? 'action.hover'
+          : isAccepted
+            ? 'success.lighter'
+            : 'error.lighter',
         display: 'flex',
         alignItems: 'flex-start',
         gap: 1.5,
@@ -39,20 +48,28 @@ export function TicketDecisionBanner({
       {isAccepted ? (
         <CheckCircleOutline color="success" sx={{ mt: 0.25, flexShrink: 0 }} />
       ) : (
-        <CancelOutlined color="error" sx={{ mt: 0.25, flexShrink: 0 }} />
+        <CancelOutlined
+          color={isCancelled ? 'action' : 'error'}
+          sx={{ mt: 0.25, flexShrink: 0 }}
+        />
       )}
       <Box sx={{ minWidth: 0 }}>
         <Typography variant="subtitle1" fontWeight={700}>
           Ticket encerrado — {TICKET_DECISION_LABELS[decision]}
         </Typography>
-        {decisionReason && (
+        {decisionReason && decisionReason !== 'CANCELLED_BY_USER' && (
           <Typography variant="body2" sx={{ mt: 0.25 }}>
             Motivo: <strong>{TICKET_REASON_LABELS[decisionReason]}</strong>
           </Typography>
         )}
         {closedAt && (
-          <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
-            Decisão registrada em {formatTicketDateTime(closedAt)}
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ mt: 0.5, display: 'block' }}
+          >
+            {isCancelled ? 'Encerrado em' : 'Decisão registrada em'}{' '}
+            {formatTicketDateTime(closedAt)}
           </Typography>
         )}
       </Box>

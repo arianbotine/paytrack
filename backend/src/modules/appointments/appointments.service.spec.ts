@@ -90,8 +90,15 @@ describe('AppointmentsService', () => {
       findFirst: Mock;
       findFirstOrThrow: Mock;
       create: Mock;
+      createMany: Mock;
       update: Mock;
       updateMany: Mock;
+    };
+    appointmentParticipant: {
+      createMany: Mock;
+    };
+    appointmentSeriesCustomer: {
+      createMany: Mock;
     };
     appointmentSeries: {
       create: Mock;
@@ -100,8 +107,11 @@ describe('AppointmentsService', () => {
     };
   };
   let organizationsRepository: { findById: Mock };
-  let transactionManager: { run: Mock };
-  let ownershipValidator: { ensureCustomerBelongsToOrg: Mock };
+  let transactionManager: { run: Mock; runBatch: Mock };
+  let ownershipValidator: {
+    ensureCustomerBelongsToOrg: Mock;
+    ensureCustomersBelongToOrg: Mock;
+  };
   let service: AppointmentsService;
 
   beforeEach(() => {
@@ -131,8 +141,15 @@ describe('AppointmentsService', () => {
         findFirst: vi.fn().mockResolvedValue(null),
         findFirstOrThrow: vi.fn(),
         create: vi.fn(),
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
         update: vi.fn(),
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      appointmentParticipant: {
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      appointmentSeriesCustomer: {
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
       appointmentSeries: {
         create: vi.fn(),
@@ -154,10 +171,14 @@ describe('AppointmentsService', () => {
       run: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
         cb(prismaMock)
       ),
+      runBatch: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb(prismaMock)
+      ),
     };
 
     ownershipValidator = {
       ensureCustomerBelongsToOrg: vi.fn().mockResolvedValue(undefined),
+      ensureCustomersBelongToOrg: vi.fn().mockResolvedValue(undefined),
     };
 
     service = new AppointmentsService(
@@ -194,6 +215,9 @@ describe('AppointmentsService', () => {
     ).rejects.toThrow(UnprocessableEntityException);
 
     prismaMock.appointment.create.mockResolvedValueOnce({
+      id: 'appt-overbook',
+    });
+    prismaMock.appointment.findFirstOrThrow.mockResolvedValueOnce({
       id: 'appt-overbook',
       organizationId: 'org-1',
       customerId: 'cust-1',
@@ -423,17 +447,25 @@ describe('AppointmentsService', () => {
       billingMode: AppointmentSeriesBillingMode.NONE,
     });
 
-    let createdCounter = 0;
-    prismaMock.appointment.create.mockImplementation(async ({ data }) => {
-      createdCounter += 1;
-      return {
-        id: `appt-${createdCounter}`,
-        ...data,
-        customer: { id: 'cust-1', name: 'Maria' },
-        receivable: null,
-        series: null,
-      };
-    });
+    prismaMock.appointment.findMany
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(async ({ where }) => {
+        const ids: string[] = where.id.in;
+        return ids.map((id, i) => ({
+          id,
+          organizationId: 'org-1',
+          customerId: 'cust-1',
+          seriesId: 'series-1',
+          seriesOccurrenceIndex: i + 1,
+          startsAt: new Date(`2027-01-0${4 + i * 2}T13:00:00.000Z`),
+          endsAt: new Date(`2027-01-0${4 + i * 2}T13:50:00.000Z`),
+          customer: { id: 'cust-1', name: 'Maria' },
+          participants: [],
+          receivables: [],
+          receivable: null,
+          series: null,
+        }));
+      });
 
     const created = await service.createAppointmentSeries('org-1', {
       customerId: 'cust-1',
@@ -446,7 +478,11 @@ describe('AppointmentsService', () => {
     });
 
     expect(created.createdCount).toBe(3);
-    expect(prismaMock.appointment.create).toHaveBeenCalledTimes(3);
+    expect(transactionManager.runBatch).toHaveBeenCalledTimes(1);
+    expect(prismaMock.appointment.create).not.toHaveBeenCalled();
+    expect(prismaMock.appointment.createMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.appointmentParticipant.createMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.appointmentSeriesCustomer.createMany).toHaveBeenCalledTimes(1);
     expect(
       created.appointments.map(a => a.seriesOccurrenceIndex)
     ).toEqual([1, 2, 3]);
@@ -509,17 +545,25 @@ describe('AppointmentsService', () => {
       receivable: null,
       accountRecurrence: null,
     });
-    let idx = 2;
-    prismaMock.appointment.create.mockImplementation(async ({ data }) => {
-      idx += 1;
-      return {
-        id: `appt-${idx}`,
-        ...data,
-        customer: { id: 'cust-1', name: 'Maria' },
-        receivable: null,
-        series: null,
-      };
-    });
+    prismaMock.appointment.findMany
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(async ({ where }) => {
+        const ids: string[] = where.id.in;
+        return ids.map((id, i) => ({
+          id,
+          organizationId: 'org-1',
+          customerId: 'cust-1',
+          seriesId: 'series-1',
+          seriesOccurrenceIndex: 3 + i,
+          startsAt: new Date(`2027-01-${11 + i * 2}T13:00:00.000Z`),
+          endsAt: new Date(`2027-01-${11 + i * 2}T14:00:00.000Z`),
+          customer: { id: 'cust-1', name: 'Maria' },
+          participants: [],
+          receivables: [],
+          receivable: null,
+          series: null,
+        }));
+      });
 
     const extended = await service.extendAppointmentSeries('org-1', 'series-1', {
       endType: AppointmentSeriesEndType.OCCURRENCE_COUNT,
@@ -527,6 +571,10 @@ describe('AppointmentsService', () => {
     });
 
     expect(extended.createdCount).toBe(2);
+    expect(transactionManager.runBatch).toHaveBeenCalledTimes(1);
+    expect(prismaMock.appointment.create).not.toHaveBeenCalled();
+    expect(prismaMock.appointment.createMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.appointmentParticipant.createMany).toHaveBeenCalledTimes(1);
     expect(
       extended.appointments.map(a => a.seriesOccurrenceIndex)
     ).toEqual([3, 4]);
@@ -579,9 +627,16 @@ describe('AppointmentsService', () => {
       { dayOfWeek: 2, startTime: '08:00', endTime: '18:00' },
     ]);
     prismaMock.schedulingBlock.findMany.mockResolvedValue([]);
-    prismaMock.appointment.create.mockImplementation(async ({ data }) => ({
+    prismaMock.appointment.create.mockResolvedValueOnce({
       id: 'appt-group',
-      ...data,
+    });
+    prismaMock.appointment.findFirstOrThrow.mockResolvedValueOnce({
+      id: 'appt-group',
+      organizationId: 'org-1',
+      customerId: 'cust-1',
+      startsAt: new Date('2027-01-05T13:00:00.000Z'),
+      endsAt: new Date('2027-01-05T14:00:00.000Z'),
+      status: AppointmentStatus.SCHEDULED,
       customer: { id: 'cust-1', name: 'Ana' },
       participants: [
         {
@@ -601,7 +656,7 @@ describe('AppointmentsService', () => {
       ],
       receivables: [],
       series: null,
-    }));
+    });
 
     const created = await service.createAppointment('org-1', {
       customerIds: ['cust-1', 'cust-2'],
@@ -609,18 +664,73 @@ describe('AppointmentsService', () => {
       endsAt: '2027-01-05T14:00:00.000Z',
     });
 
-    expect(ownershipValidator.ensureCustomerBelongsToOrg).toHaveBeenCalledWith(
+    expect(ownershipValidator.ensureCustomersBelongToOrg).toHaveBeenCalledWith(
       'org-1',
-      'cust-1',
-      expect.anything()
-    );
-    expect(ownershipValidator.ensureCustomerBelongsToOrg).toHaveBeenCalledWith(
-      'org-1',
-      'cust-2',
+      ['cust-1', 'cust-2'],
       expect.anything()
     );
     expect(created.participants).toHaveLength(2);
     expect(created.customerId).toBe('cust-1');
+  });
+
+  it('executes series billing inside the same batch transaction so errors roll back the series', async () => {
+    const createReceivableUseCase = {
+      execute: vi.fn(),
+      executeInTransaction: vi
+        .fn()
+        .mockRejectedValue(new Error('Falha ao criar cobrança')),
+    };
+
+    const serviceWithBilling = new AppointmentsService(
+      prismaMock as unknown as PrismaService,
+      organizationsRepository as unknown as OrganizationsRepository,
+      transactionManager as unknown as TransactionManager,
+      ownershipValidator as unknown as TenantOwnershipValidator,
+      createReceivableUseCase as never
+    );
+
+    prismaMock.schedulingAvailabilityRule.findMany.mockResolvedValue([
+      { dayOfWeek: 1, startTime: '08:00', endTime: '18:00' },
+    ]);
+    prismaMock.appointmentSeries.create.mockResolvedValue({
+      id: 'series-billing-fail',
+      organizationId: 'org-1',
+      customerId: 'cust-1',
+      weekdays: [1],
+      startTime: '10:00',
+      durationMinutes: 50,
+      timezone: 'America/Sao_Paulo',
+      startDate: new Date('2027-01-04T00:00:00.000Z'),
+      endType: AppointmentSeriesEndType.OCCURRENCE_COUNT,
+      endDate: new Date('2027-01-11T00:00:00.000Z'),
+      plannedOccurrences: 2,
+      notes: null,
+      billingMode: AppointmentSeriesBillingMode.SINGLE_PACKAGE,
+    });
+
+    await expect(
+      serviceWithBilling.createAppointmentSeries('org-1', {
+        customerId: 'cust-1',
+        weekdays: [1],
+        startTime: '10:00',
+        durationMinutes: 50,
+        startDate: '2027-01-04',
+        endType: AppointmentSeriesEndType.OCCURRENCE_COUNT,
+        occurrenceCount: 2,
+        billing: {
+          mode: AppointmentSeriesBillingMode.SINGLE_PACKAGE,
+          amount: 480,
+          installmentCount: 1,
+          dueDates: ['2026-12-30'],
+        },
+      })
+    ).rejects.toThrow('Falha ao criar cobrança');
+
+    expect(transactionManager.runBatch).toHaveBeenCalledTimes(1);
+    expect(createReceivableUseCase.executeInTransaction).toHaveBeenCalledTimes(
+      1
+    );
+    expect(createReceivableUseCase.execute).not.toHaveBeenCalled();
   });
 
   it('updates individual participant status and blocks future NO_SHOW', async () => {

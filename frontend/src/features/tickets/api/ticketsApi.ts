@@ -3,6 +3,7 @@ import type {
   AdminFinalResponsePayload,
   AdminRespondPayload,
   AdminTicketsSummary,
+  CloseTicketPayload,
   CreateTicketPayload,
   ListAdminTicketsParams,
   ListUserTicketsParams,
@@ -41,6 +42,17 @@ export const ticketsApi = {
   ): Promise<TicketDetail> {
     const response = await api.post<TicketDetail>(
       `/tickets/${id}/reply`,
+      payload
+    );
+    return response.data;
+  },
+
+  async closeTicket(
+    id: string,
+    payload: CloseTicketPayload
+  ): Promise<TicketDetail> {
+    const response = await api.post<TicketDetail>(
+      `/tickets/${id}/close`,
       payload
     );
     return response.data;

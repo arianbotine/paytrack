@@ -28,7 +28,9 @@ describe('Recurrences Use Cases', () => {
       }),
       findById: vi.fn().mockResolvedValue(null),
       lockSeriesRow: vi.fn().mockResolvedValue(undefined),
-      createMaterializedOccurrence: vi.fn().mockResolvedValue(true),
+      createMaterializedOccurrencesBatch: vi.fn(
+        async (inputs: unknown[]) => inputs.length
+      ),
       markCancelledAndRemoveFuturePending: vi.fn().mockResolvedValue({
         recurrence: { id: 'rec-1', status: RecurrenceStatus.CANCELLED },
         removedFutureCount: 4,
@@ -47,6 +49,7 @@ describe('Recurrences Use Cases', () => {
 
     const txManager = {
       run: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb({})),
+      runBatch: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb({})),
     };
 
     return { repo, ownershipValidator, txManager };
@@ -76,7 +79,11 @@ describe('Recurrences Use Cases', () => {
       });
 
       expect(result.generatedCount).toBe(4);
-      expect(repo.createMaterializedOccurrence).toHaveBeenCalledTimes(4);
+      expect(txManager.runBatch).toHaveBeenCalledTimes(1);
+      expect(repo.createMaterializedOccurrencesBatch).toHaveBeenCalledTimes(1);
+      expect(
+        repo.createMaterializedOccurrencesBatch.mock.calls[0][0]
+      ).toHaveLength(4);
       expect(ownershipValidator.ensureVendorBelongsToOrg).toHaveBeenCalledWith(
         'org-1',
         'vendor-1',

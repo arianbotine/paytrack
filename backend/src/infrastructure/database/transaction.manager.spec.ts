@@ -8,7 +8,15 @@ describe('TransactionManager', () => {
   let prismaMock: { $transaction: Mock };
   let transactionManager: TransactionManager;
 
+  const originalEnv = process.env;
+
   beforeEach(() => {
+    process.env = { ...originalEnv };
+    delete process.env.DB_TX_MAX_WAIT_MS;
+    delete process.env.DB_TX_TIMEOUT_MS;
+    delete process.env.DB_BATCH_TX_MAX_WAIT_MS;
+    delete process.env.DB_BATCH_TX_TIMEOUT_MS;
+
     prismaMock = {
       $transaction: vi.fn(),
     };
@@ -17,7 +25,11 @@ describe('TransactionManager', () => {
     );
   });
 
-  it('executes callback inside a Prisma transaction and returns its result', async () => {
+  afterAll(() => {
+    process.env = originalEnv;
+  });
+
+  it('executes callback inside a Prisma transaction with default resilient options', async () => {
     const fakeTxClient = {
       __isFakeTx: true,
     } as unknown as Prisma.TransactionClient;
@@ -34,7 +46,49 @@ describe('TransactionManager', () => {
 
     expect(result).toBe('completed');
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+    expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      maxWait: 5000,
+      timeout: 10000,
+    });
     expect(capturedTx).toBe(fakeTxClient);
+  });
+
+  it('reads default and batch transaction limits from environment variables', async () => {
+    process.env.DB_TX_MAX_WAIT_MS = '6000';
+    process.env.DB_TX_TIMEOUT_MS = '12000';
+    process.env.DB_BATCH_TX_MAX_WAIT_MS = '9000';
+    process.env.DB_BATCH_TX_TIMEOUT_MS = '22000';
+
+    prismaMock.$transaction.mockImplementation(
+      async (fn: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+        fn({} as unknown as Prisma.TransactionClient)
+    );
+
+    await transactionManager.run(async () => 'default');
+    expect(prismaMock.$transaction).toHaveBeenLastCalledWith(
+      expect.any(Function),
+      { maxWait: 6000, timeout: 12000 }
+    );
+
+    await transactionManager.runBatch(async () => 'batch');
+    expect(prismaMock.$transaction).toHaveBeenLastCalledWith(
+      expect.any(Function),
+      { maxWait: 9000, timeout: 22000 }
+    );
+  });
+
+  it('applies batch defaults on runBatch when env vars are unset', async () => {
+    prismaMock.$transaction.mockImplementation(
+      async (fn: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+        fn({} as unknown as Prisma.TransactionClient)
+    );
+
+    await transactionManager.runBatch(async () => 'ok');
+
+    expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      maxWait: 8000,
+      timeout: 20000,
+    });
   });
 
   it('forwards transaction options when provided', async () => {

@@ -80,11 +80,12 @@ export function TicketDecisionChip({
   decision,
 }: Readonly<{ decision: SupportTicketDecision }>) {
   const isAccepted = decision === 'ACCEPTED';
+  const isCancelled = decision === 'CANCELLED';
 
   return (
     <Chip
       size="small"
-      color={isAccepted ? 'success' : 'error'}
+      color={isCancelled ? 'default' : isAccepted ? 'success' : 'error'}
       variant="outlined"
       icon={
         isAccepted ? (

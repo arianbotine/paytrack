@@ -3,6 +3,7 @@ import { ticketsApi } from '../api/ticketsApi';
 import type {
   AdminFinalResponsePayload,
   AdminRespondPayload,
+  CloseTicketPayload,
   CreateTicketPayload,
   ListAdminTicketsParams,
   ListUserTicketsParams,
@@ -65,6 +66,18 @@ export function useReplyTicket(id: string) {
   return useMutation({
     mutationFn: (payload: ReplyTicketPayload) =>
       ticketsApi.replyToTicket(id, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ticketKeys.all });
+    },
+  });
+}
+
+export function useCloseTicket(id: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: CloseTicketPayload) =>
+      ticketsApi.closeTicket(id, payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ticketKeys.all });
     },

@@ -12,6 +12,7 @@ import {
   Typography,
 } from '@mui/material';
 import ArrowBack from '@mui/icons-material/ArrowBack';
+import { CloseTicketDialog } from '../components/CloseTicketDialog';
 import { TicketContextCard } from '../components/TicketContextCard';
 import { TicketDecisionBanner } from '../components/TicketDecisionBanner';
 import { TicketProtocolStepper } from '../components/TicketProtocolStepper';
@@ -28,6 +29,7 @@ export function TicketDetailPage() {
 
   const [replyContent, setReplyContent] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [closeDialogOpen, setCloseDialogOpen] = useState(false);
 
   const handleReplySubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -88,6 +90,7 @@ export function TicketDetailPage() {
   }
 
   const canReply = ticket.status === 'WAITING_USER_REPLY';
+  const canClose = ticket.status !== 'CLOSED';
 
   return (
     <Box sx={{ maxWidth: 1120, mx: 'auto' }}>
@@ -99,24 +102,55 @@ export function TicketDetailPage() {
         Voltar para Meus Tickets
       </Button>
 
-      <Box sx={{ mb: 2.5 }}>
-        <Stack
-          direction="row"
-          spacing={1}
-          alignItems="center"
-          flexWrap="wrap"
-          useFlexGap
-          sx={{ mb: 1 }}
-        >
-          <Typography variant="subtitle1" fontWeight={700} color="primary">
-            {ticket.protocolCode}
+      <Box
+        sx={{
+          mb: 2.5,
+          display: 'flex',
+          flexDirection: { xs: 'column', sm: 'row' },
+          alignItems: { xs: 'stretch', sm: 'flex-start' },
+          justifyContent: 'space-between',
+          gap: 2,
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+            sx={{ mb: 1 }}
+          >
+            <Typography variant="subtitle1" fontWeight={700} color="primary">
+              {ticket.protocolCode}
+            </Typography>
+            <TicketTypeChip type={ticket.type} />
+            <TicketStatusChip status={ticket.status} audience="user" />
+          </Stack>
+          <Typography variant="h4" component="h1" fontWeight={700}>
+            {ticket.subject}
           </Typography>
-          <TicketTypeChip type={ticket.type} />
-          <TicketStatusChip status={ticket.status} audience="user" />
-        </Stack>
-        <Typography variant="h4" component="h1" fontWeight={700}>
-          {ticket.subject}
-        </Typography>
+        </Box>
+
+        {canClose && (
+          <Button
+            variant="outlined"
+            color="inherit"
+            onClick={() => setCloseDialogOpen(true)}
+            sx={{
+              minHeight: 44,
+              flexShrink: 0,
+              borderColor: 'divider',
+              color: 'text.secondary',
+              '&:hover': {
+                borderColor: 'text.primary',
+                color: 'text.primary',
+              },
+            }}
+          >
+            Encerrar ticket
+          </Button>
+        )}
       </Box>
 
       <Box sx={{ mb: 2.5 }}>
@@ -212,6 +246,13 @@ export function TicketDetailPage() {
           <TicketContextCard ticket={ticket} />
         </Grid>
       </Grid>
+
+      <CloseTicketDialog
+        open={closeDialogOpen}
+        ticketId={ticket.id}
+        protocolCode={ticket.protocolCode}
+        onClose={() => setCloseDialogOpen(false)}
+      />
     </Box>
   );
 }

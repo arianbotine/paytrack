@@ -8,6 +8,7 @@ import {
 import {
   SupportTicketAuthorRole,
   SupportTicketDecision,
+  SupportTicketDecisionReason,
   SupportTicketStage,
   SupportTicketStatus,
 } from '../../infrastructure/database/prisma-client';
@@ -20,6 +21,7 @@ import { JwtPayload } from '../auth/dto/auth.dto';
 import {
   AdminFinalResponseTicketDto,
   AdminRespondTicketDto,
+  CloseTicketDto,
   CreateTicketDto,
   ListAdminTicketsQueryDto,
   ListUserTicketsQueryDto,
@@ -141,6 +143,51 @@ export class TicketsService {
     if (!updated) {
       throw new ConflictException(
         'Não foi possível registrar sua réplica porque o estado do ticket foi alterado.'
+      );
+    }
+
+    return this.toDetailDto(updated);
+  }
+
+  async closeTicket(
+    user: JwtPayload,
+    ticketId: string,
+    dto: CloseTicketDto
+  ): Promise<TicketDetailResponseDto> {
+    const existing = await this.supportTicketsRepository.findById(ticketId);
+
+    if (!existing) {
+      throw new NotFoundException('Ticket não encontrado.');
+    }
+
+    if (existing.createdByUserId !== user.sub) {
+      throw new ForbiddenException(
+        'Você não tem permissão para encerrar este ticket.'
+      );
+    }
+
+    if (existing.status === SupportTicketStatus.CLOSED) {
+      throw new ConflictException(
+        'Este ticket já está encerrado.'
+      );
+    }
+
+    const updated = await this.supportTicketsRepository.transitionWithEntry({
+      ticketId,
+      excludeStatus: SupportTicketStatus.CLOSED,
+      nextStatus: SupportTicketStatus.CLOSED,
+      stage: SupportTicketStage.USER_CANCELLATION,
+      authorRole: SupportTicketAuthorRole.USER,
+      authorUserId: user.sub,
+      decision: SupportTicketDecision.CANCELLED,
+      decisionReason: SupportTicketDecisionReason.CANCELLED_BY_USER,
+      closedAt: new Date(),
+      content: dto.content,
+    });
+
+    if (!updated) {
+      throw new ConflictException(
+        'Não foi possível encerrar o ticket porque o estado foi alterado. Recarregue a página para ver a atualização.'
       );
     }
 

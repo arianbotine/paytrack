@@ -678,7 +678,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
     () => ({
       enabled: Boolean(
         googleCalendarStatus?.status === 'ACTIVE' &&
-          googleCalendarStatus.autoEnableOnCreate
+        googleCalendarStatus.autoEnableOnCreate
       ),
       reminderHour: googleCalendarStatus?.defaultReminderHour || '09:00',
       offsetsMinutes: googleCalendarStatus?.defaultOffsetsMinutes?.length
@@ -1430,8 +1430,7 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                           size="small"
                           sx={{ flexGrow: 1 }}
                           disabled={Boolean(
-                            !isEditing &&
-                              initialDuplicateData?.lockCounterparty
+                            !isEditing && initialDuplicateData?.lockCounterparty
                           )}
                           options={counterparties}
                           filterOptions={filterCounterpartiesFromStart}
@@ -1630,8 +1629,8 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                             tabIndex={-1}
                             onClick={() => setQuickTagOpen(true)}
                             sx={{
-                              minWidth: 40,
-                              minHeight: 40,
+                              minWidth: { xs: 44, sm: 40 },
+                              minHeight: { xs: 44, sm: 40 },
                               flexShrink: 0,
                               color: 'primary.main',
                               backgroundColor: 'primary.lighter',
@@ -1670,7 +1669,10 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                             }
                             onClick={copyLatestTags}
                             clickable
-                            sx={{ maxWidth: '100%' }}
+                            sx={{
+                              maxWidth: '100%',
+                              minHeight: { xs: 44, sm: undefined },
+                            }}
                           />
                         </Box>
                       )}
@@ -1797,7 +1799,10 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                             }
                             onClick={copyLatestAmount}
                             clickable
-                            sx={{ maxWidth: '100%' }}
+                            sx={{
+                              maxWidth: '100%',
+                              minHeight: { xs: 44, sm: undefined },
+                            }}
                           />
                         </Box>
                       )}
@@ -1954,10 +1959,16 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                           disabled={isSubmitting}
                           aria-label="Tipo de lançamento"
                         >
-                          <ToggleButton value="standard" sx={{ px: 2, textTransform: 'none' }}>
+                          <ToggleButton
+                            value="standard"
+                            sx={{ px: 2, textTransform: 'none' }}
+                          >
                             Única / Parcelada
                           </ToggleButton>
-                          <ToggleButton value="recurring" sx={{ px: 2, textTransform: 'none', gap: 0.75 }}>
+                          <ToggleButton
+                            value="recurring"
+                            sx={{ px: 2, textTransform: 'none', gap: 0.75 }}
+                          >
                             <EventRepeatIcon sx={{ fontSize: 16 }} />
                             Recorrente
                           </ToggleButton>
@@ -2004,7 +2015,9 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                                 clickable
                                 color={isSelected ? 'primary' : 'default'}
                                 variant={isSelected ? 'filled' : 'outlined'}
-                                onClick={() => handleInstallmentSelection(option)}
+                                onClick={() =>
+                                  handleInstallmentSelection(option)
+                                }
                                 sx={{ minHeight: 32 }}
                               />
                             );
@@ -2013,8 +2026,12 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                             size="small"
                             label="Outro"
                             clickable
-                            color={showCustomInstallments ? 'primary' : 'default'}
-                            variant={showCustomInstallments ? 'filled' : 'outlined'}
+                            color={
+                              showCustomInstallments ? 'primary' : 'default'
+                            }
+                            variant={
+                              showCustomInstallments ? 'filled' : 'outlined'
+                            }
                             onClick={() => {
                               setShowCustomInstallments(true);
                               if (installmentCount <= 1) {
@@ -2044,28 +2061,32 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                     </Stack>
                   )}
 
-                  {!isRecurring && isInstallment && installmentPreview.length > 1 && (
-                    <InstallmentPreviewCompact
-                      installmentCount={installmentCount}
-                      amount={amount}
-                      installmentPreview={installmentPreview}
-                      expanded={scheduleExpanded}
-                      onToggleExpanded={() =>
-                        setScheduleExpanded(prev => !prev)
-                      }
-                    />
-                  )}
+                  {!isRecurring &&
+                    isInstallment &&
+                    installmentPreview.length > 1 && (
+                      <InstallmentPreviewCompact
+                        installmentCount={installmentCount}
+                        amount={amount}
+                        installmentPreview={installmentPreview}
+                        expanded={scheduleExpanded}
+                        onToggleExpanded={() =>
+                          setScheduleExpanded(prev => !prev)
+                        }
+                      />
+                    )}
 
-                  {!isEditing && isRecurring && googleCalendarStatus?.connected && (
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
-                      sx={{ display: 'block', pt: 0.25 }}
-                    >
-                      Lembretes no Google Calendar podem ser ativados na
-                      listagem após criar a recorrência.
-                    </Typography>
-                  )}
+                  {!isEditing &&
+                    isRecurring &&
+                    googleCalendarStatus?.connected && (
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ display: 'block', pt: 0.25 }}
+                      >
+                        Lembretes no Google Calendar podem ser ativados na
+                        listagem após criar a recorrência.
+                      </Typography>
+                    )}
 
                   {!isEditing && !isRecurring && (
                     <CalendarReminderSection
@@ -2185,7 +2206,9 @@ export const AccountFormDialog: React.FC<AccountFormDialogProps> = ({
                   variant="contained"
                   disabled={isSubmitting}
                   startIcon={
-                    isSubmitting ? <CircularProgress size={16} color="inherit" /> : null
+                    isSubmitting ? (
+                      <CircularProgress size={16} color="inherit" />
+                    ) : null
                   }
                 >
                   {isSubmitting

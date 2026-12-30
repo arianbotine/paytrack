@@ -6,7 +6,7 @@ export type SupportTicketStatus =
   | 'WAITING_ADMIN_FINAL'
   | 'CLOSED';
 
-export type SupportTicketDecision = 'ACCEPTED' | 'REJECTED';
+export type SupportTicketDecision = 'ACCEPTED' | 'REJECTED' | 'CANCELLED';
 
 export type SupportTicketDecisionReason =
   | 'BUG_CONFIRMED'
@@ -17,13 +17,15 @@ export type SupportTicketDecisionReason =
   | 'OUT_OF_SCOPE'
   | 'DUPLICATE'
   | 'INSUFFICIENT_INFO'
-  | 'NOT_FEASIBLE_NOW';
+  | 'NOT_FEASIBLE_NOW'
+  | 'CANCELLED_BY_USER';
 
 export type SupportTicketStage =
   | 'OPENING'
   | 'ADMIN_RESPONSE'
   | 'USER_REPLY'
-  | 'ADMIN_FINAL_RESPONSE';
+  | 'ADMIN_FINAL_RESPONSE'
+  | 'USER_CANCELLATION';
 
 export type SupportTicketAuthorRole = 'USER' | 'ADMIN';
 
@@ -117,6 +119,10 @@ export interface ReplyTicketPayload {
   content: string;
 }
 
+export interface CloseTicketPayload {
+  content: string;
+}
+
 export interface AdminRespondPayload {
   action: AdminFirstResponseAction;
   content: string;
@@ -175,6 +181,7 @@ export const ADMIN_TICKET_STATUS_LABELS: Record<SupportTicketStatus, string> = {
 export const TICKET_DECISION_LABELS: Record<SupportTicketDecision, string> = {
   ACCEPTED: 'Acatado',
   REJECTED: 'Recusado',
+  CANCELLED: 'Cancelado pelo autor',
 };
 
 export const TICKET_REASON_LABELS: Record<SupportTicketDecisionReason, string> =
@@ -188,6 +195,7 @@ export const TICKET_REASON_LABELS: Record<SupportTicketDecisionReason, string> =
     DUPLICATE: 'Demanda duplicada',
     INSUFFICIENT_INFO: 'Informações insuficientes',
     NOT_FEASIBLE_NOW: 'Inviável neste momento',
+    CANCELLED_BY_USER: 'Encerrado pelo autor',
   };
 
 export const DECISION_REASONS_MAP: Record<
@@ -207,6 +215,7 @@ export const DECISION_REASONS_MAP: Record<
     'INSUFFICIENT_INFO',
     'NOT_FEASIBLE_NOW',
   ],
+  CANCELLED: ['CANCELLED_BY_USER'],
 };
 
 export const TICKET_STAGE_LABELS: Record<SupportTicketStage, string> = {
@@ -214,6 +223,7 @@ export const TICKET_STAGE_LABELS: Record<SupportTicketStage, string> = {
   ADMIN_RESPONSE: 'Resposta da equipe',
   USER_REPLY: 'Réplica do usuário',
   ADMIN_FINAL_RESPONSE: 'Tréplica final',
+  USER_CANCELLATION: 'Encerramento pelo autor',
 };
 
 export interface TicketMenuOption {

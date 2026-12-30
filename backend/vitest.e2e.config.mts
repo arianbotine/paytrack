@@ -2,13 +2,13 @@ import { resolve } from 'node:path';
 import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
 
+const rootDir = import.meta.dirname;
+
 export default defineConfig({
   oxc: false,
   plugins: [swc.vite({ module: { type: 'es6' } })],
   resolve: {
-    alias: [
-      { find: /^@\/(.*)$/, replacement: resolve(__dirname, 'src/$1') },
-    ],
+    alias: [{ find: /^@\/(.*)$/, replacement: resolve(rootDir, 'src/$1') }],
   },
   test: {
     globals: true,

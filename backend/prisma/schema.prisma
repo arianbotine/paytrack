@@ -154,6 +154,7 @@ enum SupportTicketStatus {
 enum SupportTicketDecision {
   ACCEPTED
   REJECTED
+  CANCELLED
 }
 
 enum SupportTicketDecisionReason {
@@ -166,6 +167,7 @@ enum SupportTicketDecisionReason {
   DUPLICATE
   INSUFFICIENT_INFO
   NOT_FEASIBLE_NOW
+  CANCELLED_BY_USER
 }
 
 enum SupportTicketStage {
@@ -173,6 +175,7 @@ enum SupportTicketStage {
   ADMIN_RESPONSE
   USER_REPLY
   ADMIN_FINAL_RESPONSE
+  USER_CANCELLATION
 }
 
 enum SupportTicketAuthorRole {

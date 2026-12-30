@@ -96,6 +96,19 @@ export class ReplyTicketDto {
   content!: string;
 }
 
+export class CloseTicketDto {
+  @ApiProperty({
+    example: 'Já entendi como funciona o filtro.',
+  })
+  @Transform(trimString)
+  @IsString({ message: 'Justificativa inválida.' })
+  @IsNotEmpty({ message: 'A justificativa para encerrar o ticket é obrigatória.' })
+  @MaxLength(5000, {
+    message: 'A justificativa deve ter no máximo 5000 caracteres.',
+  })
+  content!: string;
+}
+
 export class AdminRespondTicketDto {
   @ApiProperty({ enum: AdminFirstResponseAction })
   @IsEnum(AdminFirstResponseAction, {
