@@ -25,6 +25,7 @@ import {
   GoogleCalendarApiError,
 } from './google-calendar-api.client';
 import { TokenCryptoService } from './token-crypto.service';
+import { stripTrailingSlashes } from './google-calendar-url.util';
 import {
   GoogleCalendarDisconnectResponse,
   GoogleCalendarStatusResponse,
@@ -800,6 +801,6 @@ export class GoogleCalendarOAuthService {
     const raw =
       this.configService.get<string>('FRONTEND_URL')?.trim() ||
       'http://localhost:5173';
-    return raw.replace(/\/+$/, '');
+    return stripTrailingSlashes(raw);
   }
 }

@@ -2819,7 +2819,7 @@ async function main(): Promise<void> {
   const local = isLocalDatabase(databaseUrl);
 
   console.log(
-    `[seed-demo-teste] Banco alvo: ${parsedUrl.hostname}:${parsedUrl.port || '5432'}/${parsedUrl.pathname.replace(/^\//, '')} (${local ? 'LOCAL' : 'REMOTO'})`
+    `[seed-demo-teste] Ambiente do banco alvo: ${local ? 'LOCAL' : 'REMOTO'}`
   );
   console.log(
     `[seed-demo-teste] Modo: ${options.dryRun ? 'DRY-RUN (sem alterações)' : 'EXECUÇÃO REAL'}`

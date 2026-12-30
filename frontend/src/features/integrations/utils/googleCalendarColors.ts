@@ -60,7 +60,7 @@ function getRelativeLuminance(hex: string): number {
   if (clean.length !== 6) return 0;
 
   const toLinear = (offset: number): number => {
-    const channel = parseInt(clean.slice(offset, offset + 2), 16) / 255;
+    const channel = Number.parseInt(clean.slice(offset, offset + 2), 16) / 255;
     return channel <= 0.03928
       ? channel / 12.92
       : Math.pow((channel + 0.055) / 1.055, 2.4);

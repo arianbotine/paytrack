@@ -1558,7 +1558,7 @@ export function AppointmentFormDialog({
                                     checked={seriesCompensateConflicts}
                                     onChange={(_, checked) => {
                                       setSeriesCompensateConflicts(checked);
-                                      runSeriesPreview(checked);
+                                      void runSeriesPreview(checked);
                                     }}
                                   />
                                 }

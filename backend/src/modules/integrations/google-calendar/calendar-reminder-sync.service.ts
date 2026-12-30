@@ -8,6 +8,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { stripTrailingSlashes } from './google-calendar-url.util';
 import {
   AccountStatus,
   CalendarAccountType,
@@ -1839,10 +1840,10 @@ export class CalendarReminderSyncService {
     const baseTitle = `[${account.organizationName}] ${actionLabel}: ${account.counterpartyName}${installmentSuffix} — ${amountLabel}`;
     const summary = isPaid ? `[PAGO] ${baseTitle}` : baseTitle;
 
-    const frontendBase = (
+    const frontendBase = stripTrailingSlashes(
       this.configService.get<string>('FRONTEND_URL')?.trim() ||
-      'http://localhost:5173'
-    ).replace(/\/+$/, '');
+        'http://localhost:5173'
+    );
     const routeSegment =
       account.accountType === CalendarAccountType.PAYABLE
         ? 'payables'

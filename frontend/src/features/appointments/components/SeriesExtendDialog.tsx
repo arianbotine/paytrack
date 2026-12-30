@@ -324,7 +324,7 @@ export function SeriesExtendDialog({
                           checked={compensateSkippedConflicts}
                           onChange={(_, checked) => {
                             setCompensateSkippedConflicts(checked);
-                            runPreview(checked);
+                            void runPreview(checked);
                           }}
                         />
                       }
