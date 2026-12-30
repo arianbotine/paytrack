@@ -27,6 +27,7 @@ import {
   PreviewExtendAppointmentSeriesDto,
   SchedulingBlockFilterDto,
   UpdateAppointmentDto,
+  UpdateAppointmentParticipantStatusDto,
   UpdateAppointmentStatusDto,
   UpdateAvailabilityRulesDto,
 } from './dto/appointment.dto';
@@ -230,5 +231,22 @@ export class AppointmentsController {
     @Body() dto: UpdateAppointmentStatusDto
   ) {
     return this.appointmentsService.updateStatus(organizationId, id, dto);
+  }
+
+  @Patch(':id/participants/:participantId/status')
+  @Roles(UserRole.OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Atualizar status individual de um participante do agendamento' })
+  updateParticipantStatus(
+    @CurrentUser('organizationId') organizationId: string,
+    @Param('id') id: string,
+    @Param('participantId') participantId: string,
+    @Body() dto: UpdateAppointmentParticipantStatusDto
+  ) {
+    return this.appointmentsService.updateParticipantStatus(
+      organizationId,
+      id,
+      participantId,
+      dto
+    );
   }
 }

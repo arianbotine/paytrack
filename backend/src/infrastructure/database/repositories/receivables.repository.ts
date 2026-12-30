@@ -221,6 +221,7 @@ export interface CreateReceivableData {
   customerId: string;
   categoryId?: string | null;
   appointmentId?: string | null;
+  appointmentParticipantId?: string | null;
   appointmentSeriesId?: string | null;
   amount: Prisma.Decimal;
   notes?: string | null;
@@ -451,11 +452,53 @@ export class ReceivablesRepository {
         id: true,
         customerId: true,
         status: true,
-        receivable: { select: { id: true } },
+        receivables: {
+          select: {
+            id: true,
+            customerId: true,
+            appointmentParticipantId: true,
+          },
+        },
+        participants: {
+          select: {
+            id: true,
+            customerId: true,
+            receivable: { select: { id: true } },
+          },
+        },
         series: {
           select: {
             id: true,
             billingMode: true,
+          },
+        },
+      },
+    });
+  }
+
+  async findAppointmentParticipantForLink(
+    participantId: string,
+    organizationId: string,
+    tx?: TransactionContext
+  ) {
+    const db = resolveDbClient(this.prisma, tx);
+    return db.appointmentParticipant.findFirst({
+      where: { id: participantId, organizationId },
+      select: {
+        id: true,
+        appointmentId: true,
+        customerId: true,
+        receivable: { select: { id: true } },
+        appointment: {
+          select: {
+            id: true,
+            status: true,
+            series: {
+              select: {
+                id: true,
+                billingMode: true,
+              },
+            },
           },
         },
       },
@@ -504,6 +547,7 @@ export class ReceivablesRepository {
         customerId: data.customerId,
         categoryId: data.categoryId,
         appointmentId: data.appointmentId ?? null,
+        appointmentParticipantId: data.appointmentParticipantId ?? null,
         appointmentSeriesId: data.appointmentSeriesId ?? null,
         amount: data.amount,
         notes: data.notes,

@@ -127,6 +127,17 @@ enum AppointmentSeriesEndType {
   UNTIL_DATE
 }
 
+enum AppointmentSeriesFrequency {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum AppointmentSeriesMonthlyMode {
+  DAY_OF_MONTH
+  NTH_WEEKDAY_OF_MONTH
+}
+
 enum SupportTicketType {
   BUG
   IMPROVEMENT
@@ -211,6 +222,8 @@ model Organization {
   schedulingBlocks                SchedulingBlock[]
   appointments                    Appointment[]
   appointmentSeries               AppointmentSeries[]
+  appointmentParticipants         AppointmentParticipant[]
+  appointmentSeriesCustomers      AppointmentSeriesCustomer[]
   supportTickets                  SupportTicket[]
 
   @@map("organizations")
@@ -350,8 +363,10 @@ model Customer {
   organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   receivables        Receivable[]
   accountRecurrences AccountRecurrence[]
-  appointments       Appointment[]
-  appointmentSeries  AppointmentSeries[]
+  appointments               Appointment[]
+  appointmentSeries          AppointmentSeries[]
+  appointmentParticipants    AppointmentParticipant[]
+  appointmentSeriesCustomers AppointmentSeriesCustomer[]
 
   @@index([organizationId])
   @@map("customers")
@@ -508,28 +523,31 @@ model Receivable {
   recurrenceId              String? @map("recurrence_id")
   recurrenceOccurrenceIndex Int?    @map("recurrence_occurrence_index")
 
-  // Appointment traceability (1:1 or series 1:N)
-  appointmentId       String? @unique @map("appointment_id")
-  appointmentSeriesId String? @unique @map("appointment_series_id")
+  // Appointment traceability (per participant, appointment or series)
+  appointmentId            String? @map("appointment_id")
+  appointmentParticipantId String? @unique @map("appointment_participant_id")
+  appointmentSeriesId      String? @unique @map("appointment_series_id")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   // Relations
-  organization      Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  customer          Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  category          Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  recurrence        AccountRecurrence?      @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
-  appointment       Appointment?            @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  appointmentSeries AppointmentSeries?      @relation(fields: [appointmentSeriesId], references: [id], onDelete: SetNull)
-  tags              ReceivableTag[]
-  installments      ReceivableInstallment[]
+  organization           Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer               Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  category               Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  recurrence             AccountRecurrence?      @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
+  appointment            Appointment?            @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  appointmentParticipant AppointmentParticipant? @relation(fields: [appointmentParticipantId], references: [id], onDelete: SetNull)
+  appointmentSeries      AppointmentSeries?      @relation(fields: [appointmentSeriesId], references: [id], onDelete: SetNull)
+  tags                   ReceivableTag[]
+  installments           ReceivableInstallment[]
 
   @@unique([recurrenceId, recurrenceOccurrenceIndex])
   @@index([organizationId, status])
   @@index([organizationId, createdAt])
   @@index([organizationId, recurrenceId])
   @@index([organizationId, appointmentId])
+  @@index([organizationId, appointmentParticipantId])
   @@index([organizationId, appointmentSeriesId])
   @@index([customerId])
   @@index([categoryId])
@@ -882,11 +900,13 @@ model SchedulingBlock {
 }
 
 model AppointmentSeries {
-  id                 String                       @id @default(uuid())
-  organizationId     String                       @map("organization_id")
-  customerId         String                       @map("customer_id")
+  id                 String                        @id @default(uuid())
+  organizationId     String                        @map("organization_id")
+  customerId         String                        @map("customer_id")
+  frequency          AppointmentSeriesFrequency    @default(WEEKLY)
+  monthlyMode        AppointmentSeriesMonthlyMode? @map("monthly_mode")
   weekdays           Int[]
-  startTime          String                       @map("start_time") @db.VarChar(5)
+  startTime          String                        @map("start_time") @db.VarChar(5)
   durationMinutes    Int                          @map("duration_minutes")
   timezone           String                       @default("America/Sao_Paulo") @db.VarChar(64)
   startDate          DateTime                     @map("start_date") @db.Date
@@ -898,8 +918,9 @@ model AppointmentSeries {
   createdAt          DateTime                     @default(now()) @map("created_at")
   updatedAt          DateTime                     @updatedAt @map("updated_at")
 
-  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  customer          Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  organization      Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer          Customer                    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customers         AppointmentSeriesCustomer[]
   appointments      Appointment[]
   receivable        Receivable?
   accountRecurrence AccountRecurrence?
@@ -907,6 +928,23 @@ model AppointmentSeries {
   @@index([organizationId, customerId])
   @@index([organizationId, createdAt])
   @@map("appointment_series")
+}
+
+model AppointmentSeriesCustomer {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  seriesId       String   @map("series_id")
+  customerId     String   @map("customer_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  series       AppointmentSeries @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  customer     Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([seriesId, customerId])
+  @@index([organizationId, seriesId])
+  @@index([organizationId, customerId])
+  @@map("appointment_series_customers")
 }
 
 model Appointment {
@@ -925,10 +963,11 @@ model Appointment {
   createdAt             DateTime          @default(now()) @map("created_at")
   updatedAt             DateTime          @updatedAt @map("updated_at")
 
-  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  customer     Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  series       AppointmentSeries? @relation(fields: [seriesId], references: [id], onDelete: SetNull)
-  receivable   Receivable?
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer                 @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  series       AppointmentSeries?       @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  participants AppointmentParticipant[]
+  receivables  Receivable[]
 
   @@unique([seriesId, seriesOccurrenceIndex])
   @@index([organizationId, startsAt, endsAt])
@@ -936,6 +975,28 @@ model Appointment {
   @@index([organizationId, seriesId, startsAt])
   @@index([customerId])
   @@map("appointments")
+}
+
+model AppointmentParticipant {
+  id             String            @id @default(uuid())
+  organizationId String            @map("organization_id")
+  appointmentId  String            @map("appointment_id")
+  customerId     String            @map("customer_id")
+  status         AppointmentStatus @default(SCHEDULED)
+  cancelledAt    DateTime?         @map("cancelled_at")
+  cancelReason   String?           @map("cancel_reason")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  appointment  Appointment  @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  receivable   Receivable?
+
+  @@unique([appointmentId, customerId])
+  @@index([organizationId, appointmentId])
+  @@index([organizationId, customerId])
+  @@map("appointment_participants")
 }
 
 model SupportTicket {

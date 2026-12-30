@@ -150,4 +150,118 @@ describe('series.utils', () => {
     expect(window.rangeStartUtc.toISOString()).toBe('2027-01-04T03:00:00.000Z');
     expect(window.rangeEndUtc.toISOString()).toBe('2027-01-16T03:00:00.000Z');
   });
+
+  it('generates biweekly occurrences skipping alternating weeks from anchorDate', () => {
+    const result = evaluateSeriesOccurrences({
+      startDate: '2027-01-05',
+      frequency: 'BIWEEKLY',
+      weekdays: [2, 4],
+      startTime: '14:00',
+      durationMinutes: 60,
+      endType: 'OCCURRENCE_COUNT',
+      occurrenceCount: 4,
+      timeZone,
+      rules: weekdayRules,
+      blocks: [],
+      activeAppointments: [],
+    });
+
+    expect(result.occurrences.map(o => o.date)).toEqual([
+      '2027-01-05',
+      '2027-01-07',
+      '2027-01-19',
+      '2027-01-21',
+    ]);
+  });
+
+  it('preserves biweekly parity when extending from a later startDate using original anchorDate', () => {
+    const result = evaluateSeriesOccurrences({
+      startDate: '2027-01-22',
+      anchorDate: '2027-01-05',
+      frequency: 'BIWEEKLY',
+      weekdays: [2, 4],
+      startTime: '14:00',
+      durationMinutes: 60,
+      endType: 'OCCURRENCE_COUNT',
+      occurrenceCount: 2,
+      timeZone,
+      rules: weekdayRules,
+      blocks: [],
+      activeAppointments: [],
+    });
+
+    expect(result.occurrences.map(o => o.date)).toEqual([
+      '2027-02-02',
+      '2027-02-04',
+    ]);
+  });
+
+  it('generates monthly DAY_OF_MONTH occurrences clamping shorter months', () => {
+    const result = evaluateSeriesOccurrences({
+      startDate: '2027-01-31',
+      frequency: 'MONTHLY',
+      monthlyMode: 'DAY_OF_MONTH',
+      startTime: '10:00',
+      durationMinutes: 60,
+      endType: 'OCCURRENCE_COUNT',
+      occurrenceCount: 4,
+      timeZone,
+      rules: [0, 1, 2, 3, 4, 5, 6].map(dayOfWeek => ({
+        dayOfWeek,
+        startTime: '08:00',
+        endTime: '18:00',
+      })),
+      blocks: [],
+      activeAppointments: [],
+    });
+
+    expect(result.occurrences.map(o => o.date)).toEqual([
+      '2027-01-31',
+      '2027-02-28',
+      '2027-03-31',
+      '2027-04-30',
+    ]);
+  });
+
+  it('generates monthly NTH_WEEKDAY_OF_MONTH occurrences including 5th weekday as last', () => {
+    const result = evaluateSeriesOccurrences({
+      startDate: '2027-01-19',
+      frequency: 'MONTHLY',
+      monthlyMode: 'NTH_WEEKDAY_OF_MONTH',
+      startTime: '10:00',
+      durationMinutes: 60,
+      endType: 'OCCURRENCE_COUNT',
+      occurrenceCount: 3,
+      timeZone,
+      rules: weekdayRules,
+      blocks: [],
+      activeAppointments: [],
+    });
+
+    expect(result.occurrences.map(o => o.date)).toEqual([
+      '2027-01-19',
+      '2027-02-16',
+      '2027-03-16',
+    ]);
+
+    const fifthFriday = evaluateSeriesOccurrences({
+      startDate: '2027-01-29',
+      frequency: 'MONTHLY',
+      monthlyMode: 'NTH_WEEKDAY_OF_MONTH',
+      startTime: '10:00',
+      durationMinutes: 60,
+      endType: 'OCCURRENCE_COUNT',
+      occurrenceCount: 3,
+      timeZone,
+      rules: weekdayRules,
+      blocks: [],
+      activeAppointments: [],
+    });
+
+    expect(fifthFriday.occurrences.map(o => o.date)).toEqual([
+      '2027-01-29',
+      '2027-02-26',
+      '2027-03-26',
+    ]);
+  });
 });

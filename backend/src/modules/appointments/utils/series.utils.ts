@@ -9,8 +9,11 @@ import {
 } from './availability.utils';
 
 export const MAX_SERIES_OCCURRENCES = 100;
-const MAX_SERIES_SCAN_DAYS = 730;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
+
+export type SeriesFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
+export type SeriesMonthlyMode = 'DAY_OF_MONTH' | 'NTH_WEEKDAY_OF_MONTH';
 
 export type SeriesOccurrenceStatus =
   | 'AVAILABLE'
@@ -35,7 +38,10 @@ export interface EvaluatedSeriesOccurrence {
 
 export interface SeriesGenerationParams {
   startDate: string;
-  weekdays: number[];
+  anchorDate?: string;
+  frequency?: SeriesFrequency;
+  monthlyMode?: SeriesMonthlyMode | null;
+  weekdays?: number[];
   startTime: string;
   durationMinutes: number;
   endType: 'OCCURRENCE_COUNT' | 'UNTIL_DATE';
@@ -55,7 +61,57 @@ export interface EvaluateSeriesResult {
   };
 }
 
-export function normalizeWeekdays(weekdays: number[]): number[] {
+function getMaxSeriesScanDays(frequency: SeriesFrequency): number {
+  if (frequency === 'MONTHLY') return 3700;
+  if (frequency === 'BIWEEKLY') return 1500;
+  return 730;
+}
+
+function daysInUtcMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function getMondayWeekStartMs(parts: {
+  year: number;
+  month: number;
+  day: number;
+}): number {
+  const dt = new Date(Date.UTC(parts.year, parts.month - 1, parts.day));
+  const dayOfWeek = dt.getUTCDay();
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  return Date.UTC(parts.year, parts.month - 1, parts.day + diffToMonday);
+}
+
+function getTargetDayForNthWeekday(
+  year: number,
+  month: number,
+  weekday: number,
+  nth: number
+): number {
+  const dim = daysInUtcMonth(year, month);
+  const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const firstDay = 1 + ((weekday - firstWeekday + 7) % 7);
+
+  if (nth >= 5) {
+    let lastDay = firstDay;
+    while (lastDay + 7 <= dim) {
+      lastDay += 7;
+    }
+    return lastDay;
+  }
+
+  const candidate = firstDay + (nth - 1) * 7;
+  return candidate <= dim ? candidate : candidate - 7;
+}
+
+export function normalizeWeekdays(
+  weekdays: number[] | undefined,
+  frequency: SeriesFrequency = 'WEEKLY'
+): number[] {
+  if (frequency === 'MONTHLY') {
+    return [];
+  }
+
   if (!Array.isArray(weekdays) || weekdays.length === 0) {
     throw new BadRequestException(
       'Selecione pelo menos um dia da semana para a recorrência'
@@ -113,12 +169,20 @@ export function addCalendarDays(dateStr: string, days: number): string {
 }
 
 export function validateSeriesRule(params: SeriesGenerationParams): {
+  frequency: SeriesFrequency;
+  monthlyMode: SeriesMonthlyMode | null;
   weekdays: number[];
   startMinutes: number;
   startDateParts: { year: number; month: number; day: number };
+  anchorDateParts: { year: number; month: number; day: number };
   endDateParts?: { year: number; month: number; day: number };
 } {
-  const weekdays = normalizeWeekdays(params.weekdays);
+  const frequency: SeriesFrequency = params.frequency ?? 'WEEKLY';
+  const monthlyMode: SeriesMonthlyMode | null =
+    frequency === 'MONTHLY'
+      ? (params.monthlyMode ?? 'DAY_OF_MONTH')
+      : null;
+  const weekdays = normalizeWeekdays(params.weekdays, frequency);
   const startMinutes = parseTimeToMinutes(params.startTime);
 
   if (
@@ -132,6 +196,9 @@ export function validateSeriesRule(params: SeriesGenerationParams): {
   }
 
   const startDateParts = parseIsoDateParts(params.startDate);
+  const anchorDateParts = params.anchorDate
+    ? parseIsoDateParts(params.anchorDate)
+    : startDateParts;
 
   if (params.endType === 'OCCURRENCE_COUNT') {
     if (
@@ -148,7 +215,14 @@ export function validateSeriesRule(params: SeriesGenerationParams): {
         `O limite máximo é de ${MAX_SERIES_OCCURRENCES} sessões por operação. Reduza a quantidade ou utilize a opção "Estender série" posteriormente.`
       );
     }
-    return { weekdays, startMinutes, startDateParts };
+    return {
+      frequency,
+      monthlyMode,
+      weekdays,
+      startMinutes,
+      startDateParts,
+      anchorDateParts,
+    };
   }
 
   if (!params.endDate) {
@@ -175,17 +249,26 @@ export function validateSeriesRule(params: SeriesGenerationParams): {
     );
   }
 
-  return { weekdays, startMinutes, startDateParts, endDateParts };
+  return {
+    frequency,
+    monthlyMode,
+    weekdays,
+    startMinutes,
+    startDateParts,
+    anchorDateParts,
+    endDateParts,
+  };
 }
 
 /**
  * Estima a janela UTC necessária para buscar bloqueios e agendamentos ativos em uma única consulta,
- * considerando folga adicional quando há compensação de conflitos.
+ * considerando frequência e folga adicional quando há compensação de conflitos.
  */
 export function computeSeriesSearchWindow(
   params: SeriesGenerationParams & { compensateSkippedConflicts?: boolean }
 ): { rangeStartUtc: Date; rangeEndUtc: Date } {
-  const { weekdays, startDateParts, endDateParts } = validateSeriesRule(params);
+  const { frequency, weekdays, startDateParts, endDateParts } =
+    validateSeriesRule(params);
   const { startUtc: rangeStartUtc } = getDayRangeUtc(
     params.startDate,
     params.timeZone
@@ -201,9 +284,21 @@ export function computeSeriesSearchWindow(
 
   const targetCount = params.occurrenceCount ?? 1;
   const multiplier = params.compensateSkippedConflicts ? 2 : 1;
-  const estimatedWeeks =
-    Math.ceil((targetCount * multiplier) / weekdays.length) + 4;
-  const estimatedDays = Math.min(MAX_SERIES_SCAN_DAYS, estimatedWeeks * 7);
+  const maxScanDays = getMaxSeriesScanDays(frequency);
+
+  let estimatedDays: number;
+  if (frequency === 'MONTHLY') {
+    estimatedDays = Math.min(maxScanDays, targetCount * multiplier * 32 + 32);
+  } else if (frequency === 'BIWEEKLY') {
+    const estimatedBiweeks =
+      Math.ceil((targetCount * multiplier) / weekdays.length) + 2;
+    estimatedDays = Math.min(maxScanDays, estimatedBiweeks * 14);
+  } else {
+    const estimatedWeeks =
+      Math.ceil((targetCount * multiplier) / weekdays.length) + 4;
+    estimatedDays = Math.min(maxScanDays, estimatedWeeks * 7);
+  }
+
   const endCursor = new Date(
     Date.UTC(
       startDateParts.year,
@@ -230,12 +325,31 @@ export function evaluateSeriesOccurrences(
     compensateSkippedConflicts?: boolean;
   }
 ): EvaluateSeriesResult {
-  const { weekdays, startMinutes, startDateParts, endDateParts } =
-    validateSeriesRule(params);
+  const {
+    frequency,
+    monthlyMode,
+    weekdays,
+    startMinutes,
+    startDateParts,
+    anchorDateParts,
+    endDateParts,
+  } = validateSeriesRule(params);
   const weekdaySet = new Set(weekdays);
   const hour = Math.floor(startMinutes / 60);
   const minute = startMinutes % 60;
   const durationMs = params.durationMinutes * 60_000;
+  const maxScanDays = getMaxSeriesScanDays(frequency);
+  const anchorWeekStartMs = getMondayWeekStartMs(anchorDateParts);
+  const anchorUtc = new Date(
+    Date.UTC(
+      anchorDateParts.year,
+      anchorDateParts.month - 1,
+      anchorDateParts.day
+    )
+  );
+  const anchorWeekday = anchorUtc.getUTCDay();
+  const anchorNth = Math.ceil(anchorDateParts.day / 7);
+
   const compensate =
     params.endType === 'OCCURRENCE_COUNT' &&
     Boolean(params.compensateSkippedConflicts);
@@ -252,7 +366,7 @@ export function evaluateSeriesOccurrences(
   let nonConflictCount = 0;
   let baseMatchedCount = 0;
 
-  for (let offset = 0; offset < MAX_SERIES_SCAN_DAYS; offset++) {
+  for (let offset = 0; offset < maxScanDays; offset++) {
     const cursor = new Date(
       Date.UTC(
         startDateParts.year,
@@ -265,7 +379,35 @@ export function evaluateSeriesOccurrences(
       break;
     }
 
-    if (!weekdaySet.has(cursor.getUTCDay())) {
+    const year = cursor.getUTCFullYear();
+    const month = cursor.getUTCMonth() + 1;
+    const day = cursor.getUTCDate();
+
+    let matches = false;
+    if (frequency === 'WEEKLY') {
+      matches = weekdaySet.has(cursor.getUTCDay());
+    } else if (frequency === 'BIWEEKLY') {
+      if (weekdaySet.has(cursor.getUTCDay())) {
+        const cursorWeekStartMs = getMondayWeekStartMs({ year, month, day });
+        const weekDiff = Math.round(
+          (cursorWeekStartMs - anchorWeekStartMs) / MS_PER_WEEK
+        );
+        matches = weekDiff >= 0 && weekDiff % 2 === 0;
+      }
+    } else if (monthlyMode === 'NTH_WEEKDAY_OF_MONTH') {
+      const targetDay = getTargetDayForNthWeekday(
+        year,
+        month,
+        anchorWeekday,
+        anchorNth
+      );
+      matches = day === targetDay;
+    } else {
+      const targetDay = Math.min(anchorDateParts.day, daysInUtcMonth(year, month));
+      matches = day === targetDay;
+    }
+
+    if (!matches) {
       continue;
     }
 
@@ -280,9 +422,6 @@ export function evaluateSeriesOccurrences(
       );
     }
 
-    const year = cursor.getUTCFullYear();
-    const month = cursor.getUTCMonth() + 1;
-    const day = cursor.getUTCDate();
     const dateStr = formatUtcDate(cursor);
     const startsAt = zonedLocalToUtc(
       year,

@@ -21,6 +21,8 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   AppointmentSeriesBillingMode,
   AppointmentSeriesEndType,
+  AppointmentSeriesFrequency,
+  AppointmentSeriesMonthlyMode,
   AppointmentStatus,
   RecurrenceEndType,
   RecurrenceFrequency,
@@ -160,9 +162,20 @@ export class NextAvailabilityQueryDto {
 }
 
 export class CreateAppointmentDto {
-  @ApiProperty({ example: 'uuid-do-cliente' })
+  @ApiPropertyOptional({ example: 'uuid-do-cliente' })
   @IsUUID('4', { message: 'Cliente inválido' })
-  customerId!: string;
+  @IsOptional()
+  customerId?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['uuid-do-cliente-1', 'uuid-do-cliente-2'],
+  })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Selecione pelo menos um cliente' })
+  @IsUUID('4', { each: true, message: 'Cliente inválido' })
+  @IsOptional()
+  customerIds?: string[];
 
   @ApiProperty({ example: '2026-12-29T13:00:00.000Z' })
   @IsDateString({}, { message: 'Horário inicial inválido' })
@@ -193,6 +206,16 @@ export class UpdateAppointmentDto {
   @IsUUID('4', { message: 'Cliente inválido' })
   @IsOptional()
   customerId?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['uuid-do-cliente-1', 'uuid-do-cliente-2'],
+  })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Selecione pelo menos um cliente' })
+  @IsUUID('4', { each: true, message: 'Cliente inválido' })
+  @IsOptional()
+  customerIds?: string[];
 
   @ApiPropertyOptional({ example: '2026-12-29T13:00:00.000Z' })
   @IsDateString({}, { message: 'Horário inicial inválido' })
@@ -242,6 +265,18 @@ export class UpdateAppointmentStatusDto {
   @IsEnum(AppointmentMutationScope, { message: 'Escopo de alteração inválido' })
   @IsOptional()
   scope?: AppointmentMutationScope;
+}
+
+export class UpdateAppointmentParticipantStatusDto {
+  @ApiProperty({ enum: AppointmentStatus })
+  @IsEnum(AppointmentStatus, { message: 'Status de participante inválido' })
+  status!: AppointmentStatus;
+
+  @ApiPropertyOptional({ example: 'Paciente desmarcou' })
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  cancelReason?: string;
 }
 
 export class SeriesBillingRecurrenceInputDto {
@@ -331,17 +366,48 @@ export class SeriesBillingInputDto {
 }
 
 export class PreviewAppointmentSeriesDto {
-  @ApiProperty({ example: 'uuid-do-cliente' })
+  @ApiPropertyOptional({ example: 'uuid-do-cliente' })
   @IsUUID('4', { message: 'Cliente inválido' })
-  customerId!: string;
+  @IsOptional()
+  customerId?: string;
 
-  @ApiProperty({ type: [Number], example: [1, 3, 5] })
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['uuid-do-cliente-1', 'uuid-do-cliente-2'],
+  })
   @IsArray()
-  @ArrayMinSize(1, { message: 'Selecione pelo menos um dia da semana' })
+  @ArrayMinSize(1, { message: 'Selecione pelo menos um cliente' })
+  @IsUUID('4', { each: true, message: 'Cliente inválido' })
+  @IsOptional()
+  customerIds?: string[];
+
+  @ApiPropertyOptional({
+    enum: AppointmentSeriesFrequency,
+    default: AppointmentSeriesFrequency.WEEKLY,
+  })
+  @IsEnum(AppointmentSeriesFrequency, {
+    message: 'Frequência da série inválida',
+  })
+  @IsOptional()
+  frequency?: AppointmentSeriesFrequency;
+
+  @ApiPropertyOptional({
+    enum: AppointmentSeriesMonthlyMode,
+    default: AppointmentSeriesMonthlyMode.DAY_OF_MONTH,
+  })
+  @IsEnum(AppointmentSeriesMonthlyMode, {
+    message: 'Modo mensal da série inválido',
+  })
+  @IsOptional()
+  monthlyMode?: AppointmentSeriesMonthlyMode;
+
+  @ApiPropertyOptional({ type: [Number], example: [1, 3, 5] })
+  @IsArray()
   @IsInt({ each: true })
   @Min(0, { each: true })
   @Max(6, { each: true })
-  weekdays!: number[];
+  @IsOptional()
+  weekdays?: number[];
 
   @ApiProperty({ example: '10:00' })
   @IsString()

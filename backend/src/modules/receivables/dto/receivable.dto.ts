@@ -26,11 +26,19 @@ export class CreateReceivableDto extends BaseCreateAccountDto {
 
   @ApiPropertyOptional({
     example: 'uuid-do-agendamento',
-    description: 'Agendamento vinculado 1:1 para rastreabilidade',
+    description: 'Agendamento vinculado para rastreabilidade',
   })
   @IsUUID()
   @IsOptional()
   appointmentId?: string;
+
+  @ApiPropertyOptional({
+    example: 'uuid-do-participante-do-agendamento',
+    description: 'Participante específico vinculado em agendamentos multi-cliente',
+  })
+  @IsUUID()
+  @IsOptional()
+  appointmentParticipantId?: string;
 
   @ApiPropertyOptional({
     example: 'uuid-da-serie-de-agendamentos',
@@ -46,6 +54,7 @@ export class UpdateReceivableDto extends PartialType(
     'installmentCount',
     'dueDates',
     'appointmentId',
+    'appointmentParticipantId',
     'appointmentSeriesId',
   ] as const)
 ) {}

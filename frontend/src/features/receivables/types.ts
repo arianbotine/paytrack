@@ -119,6 +119,7 @@ export const receivableSchema = z.object({
 
 export type ReceivableFormData = z.infer<typeof receivableSchema> & {
   appointmentId?: string;
+  appointmentParticipantId?: string;
   appointmentSeriesId?: string;
   calendarReminder?: CalendarReminderInput;
   recurrence?: RecurrenceInput;

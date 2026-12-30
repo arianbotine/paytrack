@@ -39,10 +39,14 @@ import {
 import { groupNextSlotsByDate } from '../utils/nextSlots';
 import {
   DAY_OF_WEEK_SHORT,
+  describeMonthlyDateRule,
+  getAppointmentParticipants,
   type Appointment,
   type AppointmentMutationScope,
   type AppointmentSeriesBillingMode,
   type AppointmentSeriesEndType,
+  type AppointmentSeriesFrequency,
+  type AppointmentSeriesMonthlyMode,
   type AppointmentSeriesRecurrenceSummary,
   type CreateAppointmentPayload,
   type CreateAppointmentSeriesPayload,
@@ -171,7 +175,7 @@ export function AppointmentFormDialog({
   const [formMode, setFormMode] = useState<'SINGLE' | 'SERIES'>('SINGLE');
   const [editScope, setEditScope] =
     useState<AppointmentMutationScope>('SINGLE');
-  const [customerId, setCustomerId] = useState('');
+  const [customerIds, setCustomerIds] = useState<string[]>([]);
   const [date, setDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState(() =>
@@ -188,6 +192,10 @@ export function AppointmentFormDialog({
     useState(false);
   const [nextSlotsExpanded, setNextSlotsExpanded] = useState(false);
 
+  const [seriesFrequency, setSeriesFrequency] =
+    useState<AppointmentSeriesFrequency>('WEEKLY');
+  const [seriesMonthlyMode, setSeriesMonthlyMode] =
+    useState<AppointmentSeriesMonthlyMode>('DAY_OF_MONTH');
   const [seriesWeekdays, setSeriesWeekdays] = useState<number[]>([1, 3, 5]);
   const [seriesEndType, setSeriesEndType] =
     useState<AppointmentSeriesEndType>('OCCURRENCE_COUNT');
@@ -236,6 +244,8 @@ export function AppointmentFormDialog({
     setEditScope('SINGLE');
     setSeriesPreview(null);
     setSeriesPreviewError(null);
+    setSeriesFrequency('WEEKLY');
+    setSeriesMonthlyMode('DAY_OF_MONTH');
     setSeriesSkipConflicts(true);
     setSeriesCompensateConflicts(false);
     setSeriesAllowOverbooks(false);
@@ -255,7 +265,9 @@ export function AppointmentFormDialog({
       );
       const localStart = toLocalTimeInput(appointment.startsAt);
       const localEnd = toLocalTimeInput(appointment.endsAt);
-      setCustomerId(appointment.customerId);
+      setCustomerIds(
+        getAppointmentParticipants(appointment).map(p => p.customerId)
+      );
       setDate(toLocalDateInput(appointment.startsAt));
       setStartTime(localStart);
       setEndTime(localEnd);
@@ -274,7 +286,9 @@ export function AppointmentFormDialog({
       );
       const nextStart =
         initialStartTime || toLocalTimeInput(rescheduleSource.startsAt);
-      setCustomerId(rescheduleSource.customerId);
+      setCustomerIds(
+        getAppointmentParticipants(rescheduleSource).map(p => p.customerId)
+      );
       setDate(initialDate || format(new Date(), 'yyyy-MM-dd'));
       setStartTime(nextStart);
       setEndTime(computeEndTime(nextStart, diffMin));
@@ -295,7 +309,7 @@ export function AppointmentFormDialog({
       );
       const defaultDateStr = initialDate || format(new Date(), 'yyyy-MM-dd');
       const weekdayOfDate = new Date(`${defaultDateStr}T12:00:00`).getDay();
-      setCustomerId('');
+      setCustomerIds([]);
       setDate(defaultDateStr);
       setBillingFirstDueDate(defaultDateStr);
       setSeriesWeekdays([weekdayOfDate]);
@@ -363,10 +377,25 @@ export function AppointmentFormDialog({
     [nextAvailability?.slots]
   );
 
-  const selectedCustomer = useMemo(
-    () => customers.find(c => c.id === customerId) ?? null,
-    [customers, customerId]
+  const selectedCustomers = useMemo(
+    () =>
+      customerIds
+        .map(id => customers.find(c => c.id === id))
+        .filter((c): c is Customer => Boolean(c)),
+    [customers, customerIds]
   );
+
+  const isMultiCustomerSelection = customerIds.length > 1;
+
+  useEffect(() => {
+    if (
+      isMultiCustomerSelection &&
+      (billingMode === 'SINGLE_PACKAGE' ||
+        billingMode === 'PERIODIC_RECURRENCE')
+    ) {
+      setBillingMode('NONE');
+    }
+  }, [isMultiCustomerSelection, billingMode]);
 
   const startMinutes = useMemo(() => parseTimeToMinutes(startTime), [startTime]);
   const endMinutes = useMemo(() => parseTimeToMinutes(endTime), [endTime]);
@@ -509,10 +538,10 @@ export function AppointmentFormDialog({
 
   const canPreviewSeries =
     isSeriesMode &&
-    Boolean(customerId) &&
+    customerIds.length > 0 &&
     Boolean(date) &&
     Boolean(startTime) &&
-    seriesWeekdays.length > 0 &&
+    (seriesFrequency === 'MONTHLY' || seriesWeekdays.length > 0) &&
     !durationError &&
     !endTimeError &&
     isValidDuration(parsedDuration) &&
@@ -522,6 +551,8 @@ export function AppointmentFormDialog({
         parsedSeriesCount <= 100
       : Boolean(seriesEndDate));
 
+  const monthlyRuleLabels = useMemo(() => describeMonthlyDateRule(date), [date]);
+
   const runSeriesPreview = async (
     nextCompensate = seriesCompensateConflicts
   ) => {
@@ -530,8 +561,12 @@ export function AppointmentFormDialog({
     onClearWarnings?.();
     try {
       const result = await previewSeriesMutation.mutateAsync({
-        customerId,
-        weekdays: seriesWeekdays,
+        customerId: customerIds[0],
+        customerIds,
+        frequency: seriesFrequency,
+        monthlyMode:
+          seriesFrequency === 'MONTHLY' ? seriesMonthlyMode : undefined,
+        weekdays: seriesFrequency === 'MONTHLY' ? undefined : seriesWeekdays,
         startTime,
         durationMinutes: parsedDuration,
         startDate: date,
@@ -593,7 +628,7 @@ export function AppointmentFormDialog({
       (seriesConflictItems.length === 0 || seriesSkipConflicts) &&
       isBillingValid
     : !isSubmitting &&
-      Boolean(customerId) &&
+      customerIds.length > 0 &&
       Boolean(date) &&
       Boolean(startTime) &&
       !durationError &&
@@ -647,8 +682,12 @@ export function AppointmentFormDialog({
       }
 
       const seriesPayload: CreateAppointmentSeriesPayload = {
-        customerId,
-        weekdays: seriesWeekdays,
+        customerId: customerIds[0],
+        customerIds,
+        frequency: seriesFrequency,
+        monthlyMode:
+          seriesFrequency === 'MONTHLY' ? seriesMonthlyMode : undefined,
+        weekdays: seriesFrequency === 'MONTHLY' ? undefined : seriesWeekdays,
         startTime,
         durationMinutes: parsedDuration,
         startDate: date,
@@ -683,7 +722,8 @@ export function AppointmentFormDialog({
     );
 
     const payload: CreateAppointmentPayload | UpdateAppointmentPayload = {
-      customerId,
+      customerId: customerIds[0],
+      customerIds,
       startsAt: selectedStartDate.toISOString(),
       endsAt: endsAtDate.toISOString(),
       notes: notes.trim() || undefined,
@@ -825,18 +865,27 @@ export function AppointmentFormDialog({
             )}
 
             <Autocomplete
+              multiple
               size="small"
+              limitTags={3}
               options={customers}
               getOptionLabel={option => option.name}
-              value={selectedCustomer}
-              onChange={(_, value) => setCustomerId(value?.id ?? '')}
+              value={selectedCustomers}
+              onChange={(_, values) => {
+                setCustomerIds(values.map(v => v.id));
+                setSeriesPreview(null);
+              }}
               isOptionEqualToValue={(option, value) => option.id === value.id}
               renderInput={params => (
                 <TextField
                   {...params}
-                  label="Cliente"
-                  placeholder="Selecione um cliente cadastrado"
-                  required
+                  label="Clientes"
+                  placeholder={
+                    customerIds.length === 0
+                      ? 'Selecione um ou mais clientes cadastrados'
+                      : 'Adicionar outro cliente...'
+                  }
+                  required={customerIds.length === 0}
                   fullWidth
                   sx={mobileInputSx}
                 />
@@ -1049,31 +1098,100 @@ export function AppointmentFormDialog({
                     fontWeight={600}
                     sx={{ display: 'block', mb: 0.75 }}
                   >
-                    Dias da semana
+                    Frequência da recorrência
                   </Typography>
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                    {[1, 2, 3, 4, 5, 6, 0].map(day => {
-                      const active = seriesWeekdays.includes(day);
-                      return (
-                        <Chip
-                          key={day}
-                          label={DAY_OF_WEEK_SHORT[day]}
-                          color={active ? 'primary' : 'default'}
-                          variant={active ? 'filled' : 'outlined'}
-                          onClick={() => {
-                            setSeriesWeekdays(prev =>
-                              prev.includes(day)
-                                ? prev.filter(d => d !== day)
-                                : [...prev, day].sort((a, b) => a - b)
-                            );
-                            setSeriesPreview(null);
-                          }}
-                          sx={{ minHeight: isMobile ? 36 : 28 }}
-                        />
-                      );
-                    })}
-                  </Box>
+                  <ToggleButtonGroup
+                    value={seriesFrequency}
+                    exclusive
+                    size="small"
+                    fullWidth
+                    onChange={(_, val) => {
+                      if (!val) return;
+                      setSeriesFrequency(val);
+                      setSeriesPreview(null);
+                    }}
+                  >
+                    <ToggleButton value="WEEKLY">Semanal</ToggleButton>
+                    <ToggleButton value="BIWEEKLY">Quinzenal</ToggleButton>
+                    <ToggleButton value="MONTHLY">Mensal</ToggleButton>
+                  </ToggleButtonGroup>
                 </Box>
+
+                {seriesFrequency === 'MONTHLY' ? (
+                  <Box>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      fontWeight={600}
+                      sx={{ display: 'block', mb: 0.5 }}
+                    >
+                      Regra mensal (a partir da data inicial)
+                    </Typography>
+                    <RadioGroup
+                      value={seriesMonthlyMode}
+                      onChange={e => {
+                        setSeriesMonthlyMode(
+                          e.target.value as AppointmentSeriesMonthlyMode
+                        );
+                        setSeriesPreview(null);
+                      }}
+                    >
+                      <FormControlLabel
+                        value="DAY_OF_MONTH"
+                        control={<Radio size="small" />}
+                        label={monthlyRuleLabels.dayOfMonthLabel}
+                      />
+                      <FormControlLabel
+                        value="NTH_WEEKDAY_OF_MONTH"
+                        control={<Radio size="small" />}
+                        label={monthlyRuleLabels.nthWeekdayLabel}
+                      />
+                    </RadioGroup>
+                  </Box>
+                ) : (
+                  <Box>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      fontWeight={600}
+                      sx={{ display: 'block', mb: 0.75 }}
+                    >
+                      Dias da semana
+                    </Typography>
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                      {[1, 2, 3, 4, 5, 6, 0].map(day => {
+                        const active = seriesWeekdays.includes(day);
+                        return (
+                          <Chip
+                            key={day}
+                            label={DAY_OF_WEEK_SHORT[day]}
+                            color={active ? 'primary' : 'default'}
+                            variant={active ? 'filled' : 'outlined'}
+                            onClick={() => {
+                              setSeriesWeekdays(prev =>
+                                prev.includes(day)
+                                  ? prev.filter(d => d !== day)
+                                  : [...prev, day].sort((a, b) => a - b)
+                              );
+                              setSeriesPreview(null);
+                            }}
+                            sx={{ minHeight: isMobile ? 36 : 28 }}
+                          />
+                        );
+                      })}
+                    </Box>
+                    {seriesFrequency === 'BIWEEKLY' && (
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ display: 'block', mt: 0.75 }}
+                      >
+                        Repete semana sim, semana não a partir da semana da data
+                        inicial.
+                      </Typography>
+                    )}
+                  </Box>
+                )}
 
                 <Box>
                   <Typography
@@ -1164,16 +1282,35 @@ export function AppointmentFormDialog({
                     <MenuItem value="NONE">
                       Sem cobrança agora (definir depois)
                     </MenuItem>
-                    <MenuItem value="PERIODIC_RECURRENCE">
+                    <MenuItem
+                      value="PERIODIC_RECURRENCE"
+                      disabled={isMultiCustomerSelection}
+                    >
                       Cobrança periódica (ex.: toda sexta ou mensal)
                     </MenuItem>
-                    <MenuItem value="SINGLE_PACKAGE">
+                    <MenuItem
+                      value="SINGLE_PACKAGE"
+                      disabled={isMultiCustomerSelection}
+                    >
                       Pacote fechado (1 conta única ou parcelada)
                     </MenuItem>
                     <MenuItem value="PER_APPOINTMENT">
-                      1 conta a receber por sessão (1:1)
+                      {isMultiCustomerSelection
+                        ? '1 conta a receber por cliente em cada sessão'
+                        : '1 conta a receber por sessão (1:1)'}
                     </MenuItem>
                   </TextField>
+                  {isMultiCustomerSelection && (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ display: 'block', mt: 0.75 }}
+                    >
+                      Para séries com múltiplos clientes, gere cobranças
+                      individuais por participante no detalhe ou escolha 1 conta
+                      por cliente em cada sessão.
+                    </Typography>
+                  )}
 
                   {billingMode !== 'NONE' && (
                     <Stack spacing={1.5} sx={{ mt: 1.5 }}>

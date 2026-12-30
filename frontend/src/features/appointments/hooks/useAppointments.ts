@@ -10,6 +10,7 @@ import type {
   NextAvailableSlotsParams,
   PreviewAppointmentSeriesPayload,
   PreviewExtendAppointmentSeriesPayload,
+  UpdateAppointmentParticipantStatusPayload,
   UpdateAppointmentPayload,
   UpdateAppointmentStatusPayload,
 } from '../types';
@@ -100,6 +101,29 @@ export function useUpdateAppointmentStatus() {
       id: string;
       payload: UpdateAppointmentStatusPayload;
     }) => appointmentsService.updateStatus(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['appointments'] });
+    },
+  });
+}
+
+export function useUpdateAppointmentParticipantStatus() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      appointmentId,
+      participantId,
+      payload,
+    }: {
+      appointmentId: string;
+      participantId: string;
+      payload: UpdateAppointmentParticipantStatusPayload;
+    }) =>
+      appointmentsService.updateParticipantStatus(
+        appointmentId,
+        participantId,
+        payload
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['appointments'] });
     },

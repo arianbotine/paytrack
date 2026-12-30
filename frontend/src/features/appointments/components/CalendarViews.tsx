@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   Box,
   Button,
@@ -25,12 +26,15 @@ import {
 } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { formatCurrency } from '@/shared/utils/currencyUtils';
+import { useCurrentTime } from '../hooks/useCurrentTime';
 import {
   APPOINTMENT_STATUS_ACCENT_COLOR,
   APPOINTMENT_STATUS_COLORS,
   APPOINTMENT_STATUS_LABELS,
   DAY_OF_WEEK_SHORT,
+  formatAppointmentCustomerLabel,
   getAppointmentFinancialBadge,
+  getAppointmentParticipants,
   isActiveAppointmentStatus,
   type Appointment,
   type AvailabilityRule,
@@ -85,6 +89,7 @@ interface CommonCalendarProps {
   appointments: Appointment[];
   rules: AvailabilityRule[];
   blocks: SchedulingBlock[];
+  timeZone?: string;
   selectedAppointmentId: string | null;
   canManageAppointments: boolean;
   canCreateReceivable: boolean;
@@ -99,14 +104,19 @@ export function WeekGridView({
   appointments,
   rules,
   blocks,
+  timeZone = 'America/Sao_Paulo',
   selectedAppointmentId,
   canManageAppointments,
   onSelectAppointment,
   onSelectSlot,
 }: Readonly<CommonCalendarProps>) {
   const theme = useTheme();
+  const nowInfo = useCurrentTime(timeZone);
   const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const weekContainsToday = days.some(
+    day => format(day, 'yyyy-MM-dd') === nowInfo.dateKey
+  );
 
   return (
     <Paper
@@ -177,10 +187,15 @@ export function WeekGridView({
 
         {HOURS.map(hour => {
           const hourLabel = `${String(hour).padStart(2, '0')}:00`;
+          const isCurrentHourRow =
+            weekContainsToday &&
+            nowInfo.isWithinVisibleHours &&
+            nowInfo.hour === hour;
           return (
             <Box key={hour} sx={{ display: 'contents' }}>
               <Box
                 sx={{
+                  position: 'relative',
                   px: 1,
                   py: 1,
                   borderBottom: '1px solid',
@@ -193,10 +208,36 @@ export function WeekGridView({
                 }}
               >
                 {hourLabel}
+                {isCurrentHourRow && (
+                  <Box
+                    aria-label={`Horário atual ${nowInfo.formattedTime}`}
+                    sx={{
+                      position: 'absolute',
+                      top: `${nowInfo.minutePercent}%`,
+                      right: 4,
+                      transform: 'translateY(-50%)',
+                      px: 0.6,
+                      py: 0.15,
+                      borderRadius: 1,
+                      bgcolor: 'error.main',
+                      color: 'error.contrastText',
+                      fontSize: '0.65rem',
+                      fontWeight: 700,
+                      lineHeight: 1.2,
+                      fontVariantNumeric: 'tabular-nums',
+                      pointerEvents: 'none',
+                      zIndex: 3,
+                    }}
+                  >
+                    {nowInfo.formattedTime}
+                  </Box>
+                )}
               </Box>
 
               {days.map(day => {
                 const dateStr = format(day, 'yyyy-MM-dd');
+                const showNowLine =
+                  isCurrentHourRow && dateStr === nowInfo.dateKey;
                 const inRules = isHourWithinRules(day.getDay(), hour, rules);
                 const block = isHourBlocked(day, hour, blocks);
                 const cellAppointments = appointments
@@ -226,6 +267,7 @@ export function WeekGridView({
                       }
                     }}
                     sx={{
+                      position: 'relative',
                       minHeight: 68,
                       p: 0.5,
                       borderBottom: '1px solid',
@@ -243,6 +285,33 @@ export function WeekGridView({
                         : undefined,
                     }}
                   >
+                    {showNowLine && (
+                      <Box
+                        aria-hidden="true"
+                        sx={{
+                          position: 'absolute',
+                          top: `${nowInfo.minutePercent}%`,
+                          left: 0,
+                          right: 0,
+                          height: '2px',
+                          bgcolor: 'error.main',
+                          boxShadow: `0 0 0 1px ${theme.palette.background.paper}`,
+                          pointerEvents: 'none',
+                          zIndex: 2,
+                          '&::before': {
+                            content: '""',
+                            position: 'absolute',
+                            left: -3.5,
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            bgcolor: 'error.main',
+                          },
+                        }}
+                      />
+                    )}
                     {block && !block.allDay && cellAppointments.length === 0 && (
                       <Typography
                         variant="caption"
@@ -262,6 +331,8 @@ export function WeekGridView({
 
                     <Stack spacing={0.5}>
                       {cellAppointments.map(appt => {
+                        const participants = getAppointmentParticipants(appt);
+                        const isMultiCustomer = participants.length > 1;
                         const fin = getAppointmentFinancialBadge(appt);
                         const isSelected = appt.id === selectedAppointmentId;
                         const isCancelled = appt.status === 'CANCELLED';
@@ -317,7 +388,7 @@ export function WeekGridView({
                                 whiteSpace: 'nowrap',
                               }}
                             >
-                              {appt.customer.name}
+                              {formatAppointmentCustomerLabel(appt)}
                             </Typography>
                             <Typography
                               variant="caption"
@@ -344,7 +415,14 @@ export function WeekGridView({
                                 size="small"
                                 sx={{ height: 18, fontSize: '0.65rem' }}
                               />
-                              {appt.series && appt.seriesOccurrenceIndex && (
+                              {isMultiCustomer && (
+                          <Chip
+                            label={`${participants.length} clientes`}
+                            variant="outlined"
+                            size="small"
+                          />
+                        )}
+                        {appt.series && appt.seriesOccurrenceIndex && (
                                 <Chip
                                   icon={
                                     <EventRepeatIcon
@@ -424,6 +502,7 @@ export function DayTimelineView({
   appointments,
   rules,
   blocks,
+  timeZone = 'America/Sao_Paulo',
   selectedAppointmentId,
   canManageAppointments,
   canCreateReceivable,
@@ -433,11 +512,31 @@ export function DayTimelineView({
   onQuickCreateReceivable,
   showMobileDayStrip = false,
 }: Readonly<CommonCalendarProps & { showMobileDayStrip?: boolean }>) {
+  const theme = useTheme();
+  const nowInfo = useCurrentTime(timeZone);
+  const nowLineRef = useRef<HTMLDivElement | null>(null);
+  const hasScrolledRef = useRef(false);
   const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const dateStr = format(currentDate, 'yyyy-MM-dd');
+  const isViewingToday = dateStr === nowInfo.dateKey;
   const dayBlocks = getBlocksForDay(currentDate, blocks);
   const allDayBlock = dayBlocks.find(b => b.allDay);
+
+  useEffect(() => {
+    if (
+      !hasScrolledRef.current &&
+      isViewingToday &&
+      nowInfo.isWithinVisibleHours &&
+      nowLineRef.current
+    ) {
+      hasScrolledRef.current = true;
+      nowLineRef.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }
+  }, [isViewingToday, nowInfo.isWithinVisibleHours]);
 
   return (
     <Stack spacing={2}>
@@ -547,6 +646,10 @@ export function DayTimelineView({
         {HOURS.map(hour => {
           const hourLabel = `${String(hour).padStart(2, '0')}:00`;
           const nextHourLabel = `${String(hour + 1).padStart(2, '0')}:00`;
+          const showNowLine =
+            isViewingToday &&
+            nowInfo.isWithinVisibleHours &&
+            nowInfo.hour === hour;
           const inRules = isHourWithinRules(currentDate.getDay(), hour, rules);
           const block = isHourBlocked(currentDate, hour, blocks);
           const hourAppointments = appointments
@@ -573,27 +676,87 @@ export function DayTimelineView({
                 alignItems: 'start',
               }}
             >
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{
-                  pt: 1,
-                  fontVariantNumeric: 'tabular-nums',
-                  fontWeight: 500,
-                }}
-              >
-                {hourLabel}
-              </Typography>
+              <Box sx={{ position: 'relative', minHeight: 32 }}>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{
+                    display: 'block',
+                    pt: 1,
+                    fontVariantNumeric: 'tabular-nums',
+                    fontWeight: 500,
+                  }}
+                >
+                  {hourLabel}
+                </Typography>
+                {showNowLine && (
+                  <Box
+                    aria-label={`Horário atual ${nowInfo.formattedTime}`}
+                    sx={{
+                      position: 'absolute',
+                      top: `${nowInfo.minutePercent}%`,
+                      left: 0,
+                      transform: 'translateY(-50%)',
+                      px: 0.6,
+                      py: 0.15,
+                      borderRadius: 1,
+                      bgcolor: 'error.main',
+                      color: 'error.contrastText',
+                      fontSize: '0.65rem',
+                      fontWeight: 700,
+                      lineHeight: 1.2,
+                      fontVariantNumeric: 'tabular-nums',
+                      pointerEvents: 'none',
+                      zIndex: 3,
+                    }}
+                  >
+                    {nowInfo.formattedTime}
+                  </Box>
+                )}
+              </Box>
 
-              <Stack spacing={1} sx={{ minWidth: 0 }}>
+              <Stack spacing={1} sx={{ position: 'relative', minWidth: 0 }}>
+                {showNowLine && (
+                  <Box
+                    ref={nowLineRef}
+                    aria-hidden="true"
+                    sx={{
+                      position: 'absolute',
+                      top: `${nowInfo.minutePercent}%`,
+                      left: 0,
+                      right: 0,
+                      height: '2px',
+                      bgcolor: 'error.main',
+                      boxShadow: `0 0 0 1px ${theme.palette.background.paper}`,
+                      pointerEvents: 'none',
+                      zIndex: 2,
+                      '&::before': {
+                        content: '""',
+                        position: 'absolute',
+                        left: -3.5,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        bgcolor: 'error.main',
+                      },
+                    }}
+                  />
+                )}
                 {hourAppointments.map(appt => {
+                  const participants = getAppointmentParticipants(appt);
+                  const isMultiCustomer = participants.length > 1;
                   const fin = getAppointmentFinancialBadge(appt);
                   const isSelected = appt.id === selectedAppointmentId;
                   const isCancelled = appt.status === 'CANCELLED';
                   const isInactive = !isActiveAppointmentStatus(appt.status);
                   const showFinancialChip = !isCancelled || fin.hasBilling;
                   const showQuickReceivable =
-                    canCreateReceivable && !fin.hasBilling && !isCancelled;
+                    canCreateReceivable &&
+                    !isMultiCustomer &&
+                    !fin.hasBilling &&
+                    !isCancelled;
                   const accentColor =
                     APPOINTMENT_STATUS_ACCENT_COLOR[appt.status];
 
@@ -640,7 +803,7 @@ export function DayTimelineView({
                             }}
                             noWrap
                           >
-                            {appt.customer.name}
+                            {formatAppointmentCustomerLabel(appt)}
                           </Typography>
                           <Typography
                             variant="caption"
@@ -666,6 +829,13 @@ export function DayTimelineView({
                         alignItems="center"
                         sx={{ mt: 1 }}
                       >
+                        {isMultiCustomer && (
+                          <Chip
+                            label={`${participants.length} clientes`}
+                            variant="outlined"
+                            size="small"
+                          />
+                        )}
                         {appt.series && appt.seriesOccurrenceIndex && (
                           <Chip
                             icon={<EventRepeatIcon sx={{ fontSize: 14 }} />}
@@ -900,9 +1070,9 @@ export function MonthGridView({
                 {dayAppts.slice(0, 3).map(appt => (
                   <Chip
                     key={appt.id}
-                    label={`${format(new Date(appt.startsAt), 'HH:mm')} ${
-                      appt.customer.name
-                    }`}
+                    label={`${format(new Date(appt.startsAt), 'HH:mm')} ${formatAppointmentCustomerLabel(
+                      appt
+                    )}`}
                     color={APPOINTMENT_STATUS_COLORS[appt.status]}
                     size="small"
                     onClick={e => {
@@ -932,14 +1102,17 @@ export function MonthGridView({
 
 export function AppointmentListView({
   appointments,
+  timeZone = 'America/Sao_Paulo',
   selectedAppointmentId,
   onSelectAppointment,
 }: Readonly<
   Pick<
     CommonCalendarProps,
-    'appointments' | 'selectedAppointmentId' | 'onSelectAppointment'
+    'appointments' | 'timeZone' | 'selectedAppointmentId' | 'onSelectAppointment'
   >
 >) {
+  const nowInfo = useCurrentTime(timeZone);
+
   if (appointments.length === 0) {
     return (
       <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', borderRadius: 2 }}>
@@ -954,9 +1127,45 @@ export function AppointmentListView({
     );
   }
 
+  const hasTodayInList = appointments.some(
+    appt => format(new Date(appt.startsAt), 'yyyy-MM-dd') === nowInfo.dateKey
+  );
+  const firstUpcomingIndex = appointments.findIndex(
+    appt => new Date(appt.startsAt).getTime() >= nowInfo.nowMs
+  );
+  const showDividerAtIndex =
+    hasTodayInList && firstUpcomingIndex >= 0 ? firstUpcomingIndex : null;
+  const showDividerAtEnd = hasTodayInList && firstUpcomingIndex === -1;
+
+  const nowDivider = (
+    <Stack
+      direction="row"
+      alignItems="center"
+      spacing={1.25}
+      sx={{ py: 0.5 }}
+      aria-label={`Momento atual ${nowInfo.formattedTime}`}
+    >
+      <Box sx={{ flex: 1, height: '2px', bgcolor: 'error.main', opacity: 0.7 }} />
+      <Chip
+        label={`Agora • ${nowInfo.formattedTime}`}
+        color="error"
+        size="small"
+        sx={{
+          height: 22,
+          fontSize: '0.7rem',
+          fontWeight: 700,
+          fontVariantNumeric: 'tabular-nums',
+        }}
+      />
+      <Box sx={{ flex: 1, height: '2px', bgcolor: 'error.main', opacity: 0.7 }} />
+    </Stack>
+  );
+
   return (
     <Stack spacing={1.25}>
-      {appointments.map(appt => {
+      {appointments.map((appt, index) => {
+        const participants = getAppointmentParticipants(appt);
+        const isMultiCustomer = participants.length > 1;
         const start = new Date(appt.startsAt);
         const end = new Date(appt.endsAt);
         const fin = getAppointmentFinancialBadge(appt);
@@ -967,102 +1176,112 @@ export function AppointmentListView({
         const accentColor = APPOINTMENT_STATUS_ACCENT_COLOR[appt.status];
 
         return (
-          <Paper
-            key={appt.id}
-            variant="outlined"
-            onClick={() => onSelectAppointment(appt)}
-            sx={{
-              p: 2,
-              borderRadius: 2,
-              borderColor: isSelected ? 'primary.main' : 'divider',
-              borderLeftWidth: 4,
-              borderLeftColor: accentColor,
-              bgcolor: isSelected
-                ? 'primary.lighter'
-                : isInactive
-                  ? 'action.hover'
-                  : 'background.paper',
-              opacity: isCancelled ? 0.75 : isInactive ? 0.9 : 1,
-              cursor: 'pointer',
-              transition:
-                'border-color 150ms ease, background-color 150ms ease',
-              '&:hover': {
-                borderColor: 'primary.main',
+          <Stack key={appt.id} spacing={1.25}>
+            {showDividerAtIndex === index && nowDivider}
+            <Paper
+              variant="outlined"
+              onClick={() => onSelectAppointment(appt)}
+              sx={{
+                p: 2,
+                borderRadius: 2,
+                borderColor: isSelected ? 'primary.main' : 'divider',
+                borderLeftWidth: 4,
                 borderLeftColor: accentColor,
-              },
-            }}
-          >
-            <Stack
-              direction={{ xs: 'column', sm: 'row' }}
-              justifyContent="space-between"
-              alignItems={{ sm: 'center' }}
-              spacing={1}
+                bgcolor: isSelected
+                  ? 'primary.lighter'
+                  : isInactive
+                    ? 'action.hover'
+                    : 'background.paper',
+                opacity: isCancelled ? 0.75 : isInactive ? 0.9 : 1,
+                cursor: 'pointer',
+                transition:
+                  'border-color 150ms ease, background-color 150ms ease',
+                '&:hover': {
+                  borderColor: 'primary.main',
+                  borderLeftColor: accentColor,
+                },
+              }}
             >
-              <Box>
-                <Typography
-                  variant="subtitle1"
-                  fontWeight={600}
-                  sx={{
-                    textDecoration: isCancelled ? 'line-through' : 'none',
-                  }}
-                >
-                  {appt.customer.name}
-                </Typography>
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{ fontVariantNumeric: 'tabular-nums' }}
-                >
-                  {format(start, "EEEE, dd 'de' MMM • HH:mm", { locale: ptBR })}{' '}
-                  – {format(end, 'HH:mm')}
-                </Typography>
-              </Box>
-              <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-                <Chip
-                  label={APPOINTMENT_STATUS_LABELS[appt.status]}
-                  color={APPOINTMENT_STATUS_COLORS[appt.status]}
-                  size="small"
-                />
-                {appt.series && appt.seriesOccurrenceIndex && (
-                  <Chip
-                    icon={<EventRepeatIcon sx={{ fontSize: 14 }} />}
-                    label={`${appt.seriesOccurrenceIndex}/${appt.series.plannedOccurrences}`}
-                    variant="outlined"
-                    size="small"
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                justifyContent="space-between"
+                alignItems={{ sm: 'center' }}
+                spacing={1}
+              >
+                <Box>
+                  <Typography
+                    variant="subtitle1"
+                    fontWeight={600}
+                    sx={{
+                      textDecoration: isCancelled ? 'line-through' : 'none',
+                    }}
+                  >
+                    {formatAppointmentCustomerLabel(appt)}
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
                     sx={{ fontVariantNumeric: 'tabular-nums' }}
-                  />
-                )}
-                {appt.isOverbook && (
+                  >
+                    {format(start, "EEEE, dd 'de' MMM • HH:mm", { locale: ptBR })}{' '}
+                    – {format(end, 'HH:mm')}
+                  </Typography>
+                </Box>
+                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
                   <Chip
-                    label="Encaixe"
-                    color="warning"
-                    variant="outlined"
+                    label={APPOINTMENT_STATUS_LABELS[appt.status]}
+                    color={APPOINTMENT_STATUS_COLORS[appt.status]}
                     size="small"
                   />
-                )}
-                {showFinancialChip && (
-                  <Chip
-                    label={
-                      appt.receivable
-                        ? `${fin.label} • ${formatCurrency(
-                            appt.receivable.amount
-                          )}`
-                        : appt.series?.receivable
+                  {isMultiCustomer && (
+                    <Chip
+                      label={`${participants.length} clientes`}
+                      variant="outlined"
+                      size="small"
+                    />
+                  )}
+                  {appt.series && appt.seriesOccurrenceIndex && (
+                    <Chip
+                      icon={<EventRepeatIcon sx={{ fontSize: 14 }} />}
+                      label={`${appt.seriesOccurrenceIndex}/${appt.series.plannedOccurrences}`}
+                      variant="outlined"
+                      size="small"
+                      sx={{ fontVariantNumeric: 'tabular-nums' }}
+                    />
+                  )}
+                  {appt.isOverbook && (
+                    <Chip
+                      label="Encaixe"
+                      color="warning"
+                      variant="outlined"
+                      size="small"
+                    />
+                  )}
+                  {showFinancialChip && (
+                    <Chip
+                      label={
+                        appt.receivable
                           ? `${fin.label} • ${formatCurrency(
-                              appt.series.receivable.amount
+                              appt.receivable.amount
                             )}`
-                          : fin.label
-                    }
-                    color={fin.color}
-                    variant="outlined"
-                    size="small"
-                  />
-                )}
+                          : appt.series?.receivable
+                            ? `${fin.label} • ${formatCurrency(
+                                appt.series.receivable.amount
+                              )}`
+                            : fin.label
+                      }
+                      color={fin.color}
+                      variant="outlined"
+                      size="small"
+                    />
+                  )}
+                </Stack>
               </Stack>
-            </Stack>
-          </Paper>
+            </Paper>
+          </Stack>
         );
       })}
+      {showDividerAtEnd && nowDivider}
     </Stack>
   );
 }

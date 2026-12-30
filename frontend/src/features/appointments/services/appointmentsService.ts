@@ -16,6 +16,7 @@ import type {
   SchedulingBlock,
   SeriesMutationResponse,
   SeriesPreviewResponse,
+  UpdateAppointmentParticipantStatusPayload,
   UpdateAppointmentPayload,
   UpdateAppointmentStatusPayload,
 } from '../types';
@@ -63,6 +64,18 @@ export const appointmentsService = {
   ): Promise<Appointment> {
     const response = await api.patch<Appointment>(
       `/appointments/${id}/status`,
+      payload
+    );
+    return response.data;
+  },
+
+  async updateParticipantStatus(
+    appointmentId: string,
+    participantId: string,
+    payload: UpdateAppointmentParticipantStatusPayload
+  ): Promise<Appointment> {
+    const response = await api.patch<Appointment>(
+      `/appointments/${appointmentId}/participants/${participantId}/status`,
       payload
     );
     return response.data;

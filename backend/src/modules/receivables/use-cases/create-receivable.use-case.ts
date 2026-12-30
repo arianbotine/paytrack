@@ -78,13 +78,69 @@ export class CreateReceivableUseCase {
         tx
       );
 
-      if (baseData.appointmentId && baseData.appointmentSeriesId) {
+      if (
+        (baseData.appointmentId || baseData.appointmentParticipantId) &&
+        baseData.appointmentSeriesId
+      ) {
         throw new BadRequestException(
           'Informe apenas um vínculo: agendamento individual ou série de agendamentos'
         );
       }
 
-      if (baseData.appointmentId) {
+      let resolvedAppointmentId: string | null = baseData.appointmentId ?? null;
+      let resolvedParticipantId: string | null =
+        baseData.appointmentParticipantId ?? null;
+
+      if (baseData.appointmentParticipantId) {
+        const participant =
+          await this.receivablesRepository.findAppointmentParticipantForLink(
+            baseData.appointmentParticipantId,
+            organizationId,
+            tx
+          );
+
+        if (!participant) {
+          throw new BadRequestException(
+            'Participante do agendamento não encontrado nesta organização'
+          );
+        }
+
+        if (
+          baseData.appointmentId &&
+          participant.appointmentId !== baseData.appointmentId
+        ) {
+          throw new BadRequestException(
+            'O participante informado não pertence ao agendamento selecionado'
+          );
+        }
+
+        if (participant.customerId !== baseData.customerId) {
+          throw new BadRequestException(
+            'O cliente da conta a receber deve ser o mesmo do participante vinculado'
+          );
+        }
+
+        if (participant.receivable) {
+          throw new ConflictException(
+            'Este participante do agendamento já possui uma conta a receber vinculada'
+          );
+        }
+
+        const series = participant.appointment?.series;
+        if (
+          series &&
+          (series.billingMode === AppointmentSeriesBillingMode.SINGLE_PACKAGE ||
+            series.billingMode ===
+              AppointmentSeriesBillingMode.PERIODIC_RECURRENCE)
+        ) {
+          throw new ConflictException(
+            'Esta sessão já está coberta pela cobrança da série de agendamentos'
+          );
+        }
+
+        resolvedAppointmentId = participant.appointmentId;
+        resolvedParticipantId = participant.id;
+      } else if (baseData.appointmentId) {
         const appointment =
           await this.receivablesRepository.findAppointmentForLink(
             baseData.appointmentId,
@@ -98,16 +154,49 @@ export class CreateReceivableUseCase {
           );
         }
 
-        if (appointment.customerId !== baseData.customerId) {
-          throw new BadRequestException(
-            'O cliente da conta a receber deve ser o mesmo do agendamento vinculado'
+        const participants = appointment.participants ?? [];
+        if (participants.length > 0) {
+          const matchingParticipant = participants.find(
+            p => p.customerId === baseData.customerId
           );
-        }
 
-        if (appointment.receivable) {
-          throw new ConflictException(
-            'Este agendamento já possui uma conta a receber vinculada'
-          );
+          if (!matchingParticipant) {
+            throw new BadRequestException(
+              'O cliente da conta a receber deve ser um dos participantes do agendamento vinculado'
+            );
+          }
+
+          if (matchingParticipant.receivable) {
+            throw new ConflictException(
+              'Este participante do agendamento já possui uma conta a receber vinculada'
+            );
+          }
+
+          resolvedParticipantId = matchingParticipant.id;
+        } else {
+          if (appointment.customerId !== baseData.customerId) {
+            throw new BadRequestException(
+              'O cliente da conta a receber deve ser o mesmo do agendamento vinculado'
+            );
+          }
+
+          const legacyReceivable = (
+            appointment as {
+              receivable?: { id: string } | null;
+              receivables?: Array<{ id: string; customerId: string }>;
+            }
+          ).receivable;
+          const existingForCustomer =
+            legacyReceivable ||
+            appointment.receivables?.some(
+              r => r.customerId === baseData.customerId
+            );
+
+          if (existingForCustomer) {
+            throw new ConflictException(
+              'Este agendamento já possui uma conta a receber vinculada'
+            );
+          }
         }
 
         if (
@@ -157,7 +246,8 @@ export class CreateReceivableUseCase {
             organizationId,
             customerId: baseData.customerId,
             categoryId: baseData.categoryId,
-            appointmentId: baseData.appointmentId ?? null,
+            appointmentId: resolvedAppointmentId,
+            appointmentParticipantId: resolvedParticipantId,
             appointmentSeriesId: baseData.appointmentSeriesId ?? null,
             amount: MoneyUtils.toDecimal(baseData.amount),
             notes: baseData.notes,

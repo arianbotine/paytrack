@@ -22,6 +22,7 @@ import type { CalendarReminderSubmissionError } from '../../integrations/compone
 
 export interface InitialAppointmentForReceivable {
   id: string;
+  participantId?: string;
   customerId: string;
   startsAt: string;
   endsAt: string;
@@ -167,7 +168,14 @@ export const ReceivableFormDialog: React.FC<ReceivableFormDialogProps> = ({
       {
         ...rest,
         customerId: counterpartyId,
-        ...(initialAppointment ? { appointmentId: initialAppointment.id } : {}),
+        ...(initialAppointment
+          ? {
+              appointmentId: initialAppointment.id,
+              ...(initialAppointment.participantId
+                ? { appointmentParticipantId: initialAppointment.participantId }
+                : {}),
+            }
+          : {}),
         ...(initialAppointmentSeries
           ? { appointmentSeriesId: initialAppointmentSeries.id }
           : {}),

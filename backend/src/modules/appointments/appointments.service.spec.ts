@@ -572,4 +572,132 @@ describe('AppointmentsService', () => {
       })
     );
   });
+
+  it('creates an appointment with multiple customers and validates all belong to org', async () => {
+    prismaMock.appointment.findFirst.mockResolvedValue(null);
+    prismaMock.schedulingAvailabilityRule.findMany.mockResolvedValue([
+      { dayOfWeek: 2, startTime: '08:00', endTime: '18:00' },
+    ]);
+    prismaMock.schedulingBlock.findMany.mockResolvedValue([]);
+    prismaMock.appointment.create.mockImplementation(async ({ data }) => ({
+      id: 'appt-group',
+      ...data,
+      customer: { id: 'cust-1', name: 'Ana' },
+      participants: [
+        {
+          id: 'part-1',
+          customerId: 'cust-1',
+          status: AppointmentStatus.SCHEDULED,
+          customer: { id: 'cust-1', name: 'Ana' },
+          receivable: null,
+        },
+        {
+          id: 'part-2',
+          customerId: 'cust-2',
+          status: AppointmentStatus.SCHEDULED,
+          customer: { id: 'cust-2', name: 'Bruno' },
+          receivable: null,
+        },
+      ],
+      receivables: [],
+      series: null,
+    }));
+
+    const created = await service.createAppointment('org-1', {
+      customerIds: ['cust-1', 'cust-2'],
+      startsAt: '2027-01-05T13:00:00.000Z',
+      endsAt: '2027-01-05T14:00:00.000Z',
+    });
+
+    expect(ownershipValidator.ensureCustomerBelongsToOrg).toHaveBeenCalledWith(
+      'org-1',
+      'cust-1',
+      expect.anything()
+    );
+    expect(ownershipValidator.ensureCustomerBelongsToOrg).toHaveBeenCalledWith(
+      'org-1',
+      'cust-2',
+      expect.anything()
+    );
+    expect(created.participants).toHaveLength(2);
+    expect(created.customerId).toBe('cust-1');
+  });
+
+  it('updates individual participant status and blocks future NO_SHOW', async () => {
+    prismaMock.appointmentParticipant = {
+      update: vi.fn().mockResolvedValue({}),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      create: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    const futureStart = new Date(Date.now() + 3600_000);
+    prismaMock.appointment.findFirst.mockResolvedValueOnce({
+      id: 'appt-group',
+      organizationId: 'org-1',
+      startsAt: futureStart,
+      participants: [
+        { id: 'part-1', status: AppointmentStatus.SCHEDULED },
+        { id: 'part-2', status: AppointmentStatus.SCHEDULED },
+      ],
+    });
+
+    await expect(
+      service.updateParticipantStatus('org-1', 'appt-group', 'part-2', {
+        status: AppointmentStatus.NO_SHOW,
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    const pastStart = new Date(Date.now() - 3600_000);
+    prismaMock.appointment.findFirst.mockResolvedValueOnce({
+      id: 'appt-group',
+      organizationId: 'org-1',
+      startsAt: pastStart,
+      participants: [
+        { id: 'part-1', status: AppointmentStatus.COMPLETED },
+        { id: 'part-2', status: AppointmentStatus.SCHEDULED },
+      ],
+    });
+    prismaMock.appointment.findFirstOrThrow.mockResolvedValueOnce({
+      id: 'appt-group',
+      organizationId: 'org-1',
+      customerId: 'cust-1',
+      status: AppointmentStatus.SCHEDULED,
+      customer: { id: 'cust-1', name: 'Ana' },
+      participants: [
+        {
+          id: 'part-1',
+          customerId: 'cust-1',
+          status: AppointmentStatus.COMPLETED,
+          customer: { id: 'cust-1', name: 'Ana' },
+          receivable: null,
+        },
+        {
+          id: 'part-2',
+          customerId: 'cust-2',
+          status: AppointmentStatus.NO_SHOW,
+          customer: { id: 'cust-2', name: 'Bruno' },
+          receivable: null,
+        },
+      ],
+      receivables: [],
+      series: null,
+    });
+
+    const updated = await service.updateParticipantStatus(
+      'org-1',
+      'appt-group',
+      'part-2',
+      { status: AppointmentStatus.NO_SHOW }
+    );
+
+    expect(prismaMock.appointmentParticipant.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'part-2' },
+        data: expect.objectContaining({ status: AppointmentStatus.NO_SHOW }),
+      })
+    );
+    expect(updated.participants[1].status).toBe(AppointmentStatus.NO_SHOW);
+  });
 });

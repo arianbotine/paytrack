@@ -52,6 +52,7 @@ import {
   useDeleteSchedulingBlock,
   useSchedulingBlocks,
   useUpdateAppointment,
+  useUpdateAppointmentParticipantStatus,
   useUpdateAppointmentStatus,
   useUpdateAvailabilityRules,
 } from '../hooks/useAppointments';
@@ -67,13 +68,15 @@ import { AvailabilityDialog } from '../components/AvailabilityDialog';
 import { PeriodDatePicker } from '../components/PeriodDatePicker';
 import { NextAvailableSlotsPopover } from '../components/NextAvailableSlotsPopover';
 import { SeriesExtendDialog } from '../components/SeriesExtendDialog';
-import type {
-  Appointment,
-  AppointmentMutationScope,
-  AppointmentStatus,
-  CreateAppointmentPayload,
-  CreateAppointmentSeriesPayload,
-  UpdateAppointmentPayload,
+import {
+  formatAppointmentCustomerLabel,
+  type Appointment,
+  type AppointmentMutationScope,
+  type AppointmentParticipant,
+  type AppointmentStatus,
+  type CreateAppointmentPayload,
+  type CreateAppointmentSeriesPayload,
+  type UpdateAppointmentPayload,
 } from '../types';
 
 type DesktopViewMode = 'day' | 'week' | 'month' | 'list';
@@ -122,8 +125,10 @@ export function AppointmentsPage() {
   const [availabilityOpen, setAvailabilityOpen] = useState(false);
   const [nextSlotsAnchorEl, setNextSlotsAnchorEl] =
     useState<HTMLElement | null>(null);
-  const [receivableAppointment, setReceivableAppointment] =
-    useState<Appointment | null>(null);
+  const [receivableTarget, setReceivableTarget] = useState<{
+    appointment: Appointment;
+    participant?: AppointmentParticipant;
+  } | null>(null);
   const [receivableSeriesTarget, setReceivableSeriesTarget] = useState<{
     appointment: Appointment;
     mode: 'SINGLE_PACKAGE' | 'PERIODIC_RECURRENCE';
@@ -159,13 +164,14 @@ export function AppointmentsPage() {
   const createAppointmentSeries = useCreateAppointmentSeries();
   const updateAppointment = useUpdateAppointment();
   const updateStatus = useUpdateAppointmentStatus();
+  const updateParticipantStatus = useUpdateAppointmentParticipantStatus();
   const updateRules = useUpdateAvailabilityRules();
   const createBlock = useCreateSchedulingBlock();
   const deleteBlock = useDeleteSchedulingBlock();
   const receivableOperations = useReceivableOperations({
     onCreateSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['appointments'] });
-      setReceivableAppointment(null);
+      setReceivableTarget(null);
       setReceivableSeriesTarget(null);
     },
   });
@@ -335,6 +341,30 @@ export function AppointmentsPage() {
     } catch (error: any) {
       showNotification(
         error?.response?.data?.message || 'Erro ao atualizar status',
+        'error'
+      );
+    }
+  };
+
+  const handleChangeParticipantStatus = async (
+    appointment: Appointment,
+    participant: AppointmentParticipant,
+    status: AppointmentStatus
+  ) => {
+    try {
+      await updateParticipantStatus.mutateAsync({
+        appointmentId: appointment.id,
+        participantId: participant.id,
+        payload: { status },
+      });
+      showNotification(
+        `Presença de ${participant.customer.name} atualizada!`,
+        'success'
+      );
+    } catch (error: any) {
+      showNotification(
+        error?.response?.data?.message ||
+          'Erro ao atualizar presença do participante',
         'error'
       );
     }
@@ -515,13 +545,16 @@ export function AppointmentsPage() {
           appointments={appointments}
           rules={rulesData?.rules ?? []}
           blocks={blocks}
+          timeZone={rulesData?.timeZone ?? 'America/Sao_Paulo'}
           selectedAppointmentId={selectedAppointmentId}
           canManageAppointments={canManageAppointments}
           canCreateReceivable={canCreateReceivable}
           onSelectAppointment={a => setSelectedAppointmentId(a.id)}
           onSelectSlot={handleOpenCreate}
           onSelectDate={d => setCurrentDate(d)}
-          onQuickCreateReceivable={a => setReceivableAppointment(a)}
+          onQuickCreateReceivable={a =>
+            setReceivableTarget({ appointment: a })
+          }
         />
       ) : activeView === 'month' ? (
         <MonthGridView
@@ -538,11 +571,14 @@ export function AppointmentsPage() {
             setCurrentDate(d);
             setDesktopView('day');
           }}
-          onQuickCreateReceivable={a => setReceivableAppointment(a)}
+          onQuickCreateReceivable={a =>
+            setReceivableTarget({ appointment: a })
+          }
         />
       ) : activeView === 'list' ? (
         <AppointmentListView
           appointments={appointments}
+          timeZone={rulesData?.timeZone ?? 'America/Sao_Paulo'}
           selectedAppointmentId={selectedAppointmentId}
           onSelectAppointment={a => setSelectedAppointmentId(a.id)}
         />
@@ -552,13 +588,16 @@ export function AppointmentsPage() {
           appointments={appointments}
           rules={rulesData?.rules ?? []}
           blocks={blocks}
+          timeZone={rulesData?.timeZone ?? 'America/Sao_Paulo'}
           selectedAppointmentId={selectedAppointmentId}
           canManageAppointments={canManageAppointments}
           canCreateReceivable={canCreateReceivable}
           onSelectAppointment={a => setSelectedAppointmentId(a.id)}
           onSelectSlot={handleOpenCreate}
           onSelectDate={d => setCurrentDate(d)}
-          onQuickCreateReceivable={a => setReceivableAppointment(a)}
+          onQuickCreateReceivable={a =>
+            setReceivableTarget({ appointment: a })
+          }
           showMobileDayStrip={isMobile}
         />
       )}
@@ -568,13 +607,18 @@ export function AppointmentsPage() {
         open={Boolean(selectedAppointment)}
         canManageAppointments={canManageAppointments}
         canCreateReceivable={canCreateReceivable}
-        isUpdatingStatus={updateStatus.isPending}
+        isUpdatingStatus={
+          updateStatus.isPending || updateParticipantStatus.isPending
+        }
         onClose={handleCloseDrawer}
         onEdit={handleOpenEdit}
         onRescheduleAsNew={handleOpenRescheduleAsNew}
         onExtendSeries={appt => setExtendingAppointment(appt)}
         onChangeStatus={handleChangeStatus}
-        onCreateReceivable={appt => setReceivableAppointment(appt)}
+        onChangeParticipantStatus={handleChangeParticipantStatus}
+        onCreateReceivable={(appt, participant) =>
+          setReceivableTarget({ appointment: appt, participant })
+        }
         onCreateSeriesReceivable={(appt, mode) =>
           setReceivableSeriesTarget({ appointment: appt, mode })
         }
@@ -615,7 +659,11 @@ export function AppointmentsPage() {
       <SeriesExtendDialog
         open={Boolean(extendingAppointment?.series)}
         series={extendingAppointment?.series ?? null}
-        customerName={extendingAppointment?.customer.name}
+        customerName={
+          extendingAppointment
+            ? formatAppointmentCustomerLabel(extendingAppointment)
+            : undefined
+        }
         onSuccess={createdCount => {
           showNotification(
             `${createdCount} nova(s) sessão(ões) adicionada(s) à série!`,
@@ -673,16 +721,19 @@ export function AppointmentsPage() {
       />
 
       <ReceivableFormDialog
-        open={Boolean(receivableAppointment || receivableSeriesTarget)}
+        open={Boolean(receivableTarget || receivableSeriesTarget)}
         receivable={null}
         initialAppointment={
-          receivableAppointment
+          receivableTarget
             ? {
-                id: receivableAppointment.id,
-                customerId: receivableAppointment.customerId,
-                startsAt: receivableAppointment.startsAt,
-                endsAt: receivableAppointment.endsAt,
-                notes: receivableAppointment.notes,
+                id: receivableTarget.appointment.id,
+                participantId: receivableTarget.participant?.id,
+                customerId:
+                  receivableTarget.participant?.customerId ??
+                  receivableTarget.appointment.customerId,
+                startsAt: receivableTarget.appointment.startsAt,
+                endsAt: receivableTarget.appointment.endsAt,
+                notes: receivableTarget.appointment.notes,
               }
             : null
         }
@@ -708,7 +759,7 @@ export function AppointmentsPage() {
         isSubmitting={receivableOperations.isSubmitting}
         onSubmit={handleCreateReceivableSubmit}
         onClose={() => {
-          setReceivableAppointment(null);
+          setReceivableTarget(null);
           setReceivableSeriesTarget(null);
         }}
       />

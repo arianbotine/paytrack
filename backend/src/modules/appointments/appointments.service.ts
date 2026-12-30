@@ -9,6 +9,8 @@ import {
 import {
   AppointmentSeriesBillingMode,
   AppointmentSeriesEndType,
+  AppointmentSeriesFrequency,
+  AppointmentSeriesMonthlyMode,
   AppointmentStatus,
   Prisma,
   RecurrenceAccountType,
@@ -37,6 +39,7 @@ import {
   PreviewExtendAppointmentSeriesDto,
   SchedulingBlockFilterDto,
   UpdateAppointmentDto,
+  UpdateAppointmentParticipantStatusDto,
   UpdateAppointmentStatusDto,
   UpdateAvailabilityRulesDto,
 } from './dto/appointment.dto';
@@ -72,6 +75,8 @@ const MUTABLE_FUTURE_SERIES_STATUSES: AppointmentStatus[] = [
 
 const seriesSummarySelect = {
   id: true,
+  frequency: true,
+  monthlyMode: true,
   weekdays: true,
   startTime: true,
   durationMinutes: true,
@@ -113,13 +118,38 @@ const appointmentInclude = {
       document: true,
     },
   },
-  receivable: {
+  receivables: {
     select: {
       id: true,
+      customerId: true,
+      appointmentParticipantId: true,
       amount: true,
       receivedAmount: true,
       status: true,
       totalInstallments: true,
+    },
+  },
+  participants: {
+    orderBy: { createdAt: 'asc' },
+    include: {
+      customer: {
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          email: true,
+          document: true,
+        },
+      },
+      receivable: {
+        select: {
+          id: true,
+          amount: true,
+          receivedAmount: true,
+          status: true,
+          totalInstallments: true,
+        },
+      },
     },
   },
   series: {
@@ -407,7 +437,10 @@ export class AppointmentsService {
     }
 
     if (filter.customerId) {
-      where.customerId = filter.customerId;
+      where.OR = [
+        { customerId: filter.customerId },
+        { participants: { some: { customerId: filter.customerId } } },
+      ];
     }
 
     if (filter.status && filter.status.length > 0) {
@@ -437,6 +470,10 @@ export class AppointmentsService {
   }
 
   async createAppointment(organizationId: string, dto: CreateAppointmentDto) {
+    const customerIds = this.resolveCustomerIds(
+      dto.customerIds,
+      dto.customerId
+    );
     const startsAt = new Date(dto.startsAt);
     const endsAt = new Date(dto.endsAt);
 
@@ -449,11 +486,7 @@ export class AppointmentsService {
     const created = await this.transactionManager.run(async tx => {
       const db = resolveDbClient(this.prisma, tx);
 
-      await this.ownershipValidator.ensureCustomerBelongsToOrg(
-        organizationId,
-        dto.customerId,
-        tx
-      );
+      await this.ensureCustomersBelongToOrg(organizationId, customerIds, tx);
 
       await this.ensureNoActiveOverlap(organizationId, startsAt, endsAt, undefined, tx);
 
@@ -468,12 +501,19 @@ export class AppointmentsService {
       return db.appointment.create({
         data: {
           organizationId,
-          customerId: dto.customerId,
+          customerId: customerIds[0],
           startsAt,
           endsAt,
           notes: dto.notes?.trim() || null,
           isOverbook,
           status: AppointmentStatus.SCHEDULED,
+          participants: {
+            create: customerIds.map(cid => ({
+              organizationId,
+              customerId: cid,
+              status: AppointmentStatus.SCHEDULED,
+            })),
+          },
         },
         include: appointmentInclude,
       });
@@ -486,22 +526,30 @@ export class AppointmentsService {
     organizationId: string,
     dto: PreviewAppointmentSeriesDto
   ) {
+    const customerIds = this.resolveCustomerIds(
+      dto.customerIds,
+      dto.customerId
+    );
     const organization =
       await this.organizationsRepository.findById(organizationId);
     if (!organization) {
       throw new NotFoundException('Organização não encontrada');
     }
 
-    await this.ownershipValidator.ensureCustomerBelongsToOrg(
-      organizationId,
-      dto.customerId
-    );
+    await this.ensureCustomersBelongToOrg(organizationId, customerIds);
 
     const timeZone = organization.schedulingTimeZone;
+    const frequency = dto.frequency ?? AppointmentSeriesFrequency.WEEKLY;
+    const monthlyMode =
+      frequency === AppointmentSeriesFrequency.MONTHLY
+        ? (dto.monthlyMode ?? AppointmentSeriesMonthlyMode.DAY_OF_MONTH)
+        : null;
     const evaluation = await this.evaluateSeriesAgainstDatabase(
       organizationId,
       {
         startDate: dto.startDate,
+        frequency,
+        monthlyMode,
         weekdays: dto.weekdays,
         startTime: dto.startTime,
         durationMinutes: dto.durationMinutes,
@@ -533,6 +581,10 @@ export class AppointmentsService {
     organizationId: string,
     dto: CreateAppointmentSeriesDto
   ) {
+    const customerIds = this.resolveCustomerIds(
+      dto.customerIds,
+      dto.customerId
+    );
     const organization =
       await this.organizationsRepository.findById(organizationId);
     if (!organization) {
@@ -540,19 +592,30 @@ export class AppointmentsService {
     }
 
     const timeZone = organization.schedulingTimeZone;
-    const normalizedWeekdays = normalizeWeekdays(dto.weekdays);
+    const frequency = dto.frequency ?? AppointmentSeriesFrequency.WEEKLY;
+    const monthlyMode =
+      frequency === AppointmentSeriesFrequency.MONTHLY
+        ? (dto.monthlyMode ?? AppointmentSeriesMonthlyMode.DAY_OF_MONTH)
+        : null;
+    const normalizedWeekdays = normalizeWeekdays(dto.weekdays, frequency);
     const billingMode = dto.billing?.mode ?? AppointmentSeriesBillingMode.NONE;
+
+    if (
+      customerIds.length > 1 &&
+      (billingMode === AppointmentSeriesBillingMode.SINGLE_PACKAGE ||
+        billingMode === AppointmentSeriesBillingMode.PERIODIC_RECURRENCE)
+    ) {
+      throw new BadRequestException(
+        'Cobrança de pacote único ou periódica está disponível apenas para séries com 1 cliente. Para múltiplos clientes, utilize "Sem cobrança agora" ou "1 conta por sessão".'
+      );
+    }
 
     this.validateSeriesBillingInput(billingMode, dto.billing);
 
     const result = await this.transactionManager.run(async tx => {
       const db = resolveDbClient(this.prisma, tx);
 
-      await this.ownershipValidator.ensureCustomerBelongsToOrg(
-        organizationId,
-        dto.customerId,
-        tx
-      );
+      await this.ensureCustomersBelongToOrg(organizationId, customerIds, tx);
       if (dto.billing?.categoryId) {
         await this.ownershipValidator.ensureCategoryBelongsToOrg(
           organizationId,
@@ -572,6 +635,8 @@ export class AppointmentsService {
         organizationId,
         {
           startDate: dto.startDate,
+          frequency,
+          monthlyMode,
           weekdays: normalizedWeekdays,
           startTime: dto.startTime,
           durationMinutes: dto.durationMinutes,
@@ -607,7 +672,9 @@ export class AppointmentsService {
       const series = await db.appointmentSeries.create({
         data: {
           organizationId,
-          customerId: dto.customerId,
+          customerId: customerIds[0],
+          frequency,
+          monthlyMode,
           weekdays: normalizedWeekdays,
           startTime: dto.startTime,
           durationMinutes: dto.durationMinutes,
@@ -618,6 +685,12 @@ export class AppointmentsService {
           plannedOccurrences: toCreate.length,
           notes: dto.notes?.trim() || null,
           billingMode,
+          customers: {
+            create: customerIds.map(cid => ({
+              organizationId,
+              customerId: cid,
+            })),
+          },
         },
       });
 
@@ -627,7 +700,7 @@ export class AppointmentsService {
         const created = await db.appointment.create({
           data: {
             organizationId,
-            customerId: dto.customerId,
+            customerId: customerIds[0],
             seriesId: series.id,
             seriesOccurrenceIndex: i + 1,
             startsAt: occ.startsAt,
@@ -635,6 +708,13 @@ export class AppointmentsService {
             notes: dto.notes?.trim() || null,
             isOverbook: occ.isOverbook,
             status: AppointmentStatus.SCHEDULED,
+            participants: {
+              create: customerIds.map(cid => ({
+                organizationId,
+                customerId: cid,
+                status: AppointmentStatus.SCHEDULED,
+              })),
+            },
           },
           include: appointmentInclude,
         });
@@ -653,7 +733,7 @@ export class AppointmentsService {
     ) {
       await this.createSeriesBilling(
         organizationId,
-        dto.customerId,
+        customerIds[0],
         result.series.id,
         timeZone,
         result.appointments,
@@ -743,6 +823,9 @@ export class AppointmentsService {
       organizationId,
       {
         startDate: nextStartDate,
+        anchorDate: series.startDate.toISOString().slice(0, 10),
+        frequency: series.frequency,
+        monthlyMode: series.monthlyMode,
         weekdays: series.weekdays,
         startTime: series.startTime,
         durationMinutes: series.durationMinutes,
@@ -786,6 +869,9 @@ export class AppointmentsService {
         organizationId,
         {
           startDate: nextStartDate,
+          anchorDate: series.startDate.toISOString().slice(0, 10),
+          frequency: series.frequency,
+          monthlyMode: series.monthlyMode,
           weekdays: series.weekdays,
           startTime: series.startTime,
           durationMinutes: series.durationMinutes,
@@ -819,13 +905,18 @@ export class AppointmentsService {
         select: seriesSummarySelect,
       });
 
+      const seriesCustomerIds =
+        series.customers && series.customers.length > 0
+          ? series.customers.map(c => c.customerId)
+          : [series.customerId];
+
       const createdAppointments: AppointmentWithRelations[] = [];
       for (let i = 0; i < toCreate.length; i++) {
         const occ = toCreate[i];
         const created = await db.appointment.create({
           data: {
             organizationId,
-            customerId: series.customerId,
+            customerId: seriesCustomerIds[0],
             seriesId: series.id,
             seriesOccurrenceIndex: lastIndex + i + 1,
             startsAt: occ.startsAt,
@@ -833,6 +924,13 @@ export class AppointmentsService {
             notes: series.notes,
             isOverbook: occ.isOverbook,
             status: AppointmentStatus.SCHEDULED,
+            participants: {
+              create: seriesCustomerIds.map(cid => ({
+                organizationId,
+                customerId: cid,
+                status: AppointmentStatus.SCHEDULED,
+              })),
+            },
           },
           include: appointmentInclude,
         });
@@ -872,10 +970,15 @@ export class AppointmentsService {
         throw new NotFoundException('Agendamento não encontrado');
       }
 
-      if (dto.customerId && dto.customerId !== existing.customerId) {
-        await this.ownershipValidator.ensureCustomerBelongsToOrg(
+      const nextCustomerIds =
+        dto.customerIds !== undefined || dto.customerId !== undefined
+          ? this.resolveCustomerIds(dto.customerIds, dto.customerId)
+          : null;
+
+      if (nextCustomerIds) {
+        await this.ensureCustomersBelongToOrg(
           organizationId,
-          dto.customerId,
+          nextCustomerIds,
           tx
         );
       }
@@ -975,9 +1078,19 @@ export class AppointmentsService {
 
         let updatedTarget: AppointmentWithRelations | null = null;
         for (const plan of plannedUpdates) {
+          if (nextCustomerIds) {
+            await this.syncAppointmentParticipants(
+              db,
+              organizationId,
+              plan.id,
+              nextCustomerIds
+            );
+          }
+
           const updated = await db.appointment.update({
             where: { id: plan.id },
             data: {
+              ...(nextCustomerIds ? { customerId: nextCustomerIds[0] } : {}),
               ...(dto.startsAt !== undefined || dto.endsAt !== undefined
                 ? { startsAt: plan.startsAt, endsAt: plan.endsAt }
                 : {}),
@@ -1026,12 +1139,19 @@ export class AppointmentsService {
         );
       }
 
+      if (nextCustomerIds) {
+        await this.syncAppointmentParticipants(
+          db,
+          organizationId,
+          existing.id,
+          nextCustomerIds
+        );
+      }
+
       const updated = await db.appointment.update({
         where: { id: existing.id },
         data: {
-          ...(dto.customerId !== undefined
-            ? { customerId: dto.customerId }
-            : {}),
+          ...(nextCustomerIds ? { customerId: nextCustomerIds[0] } : {}),
           ...(dto.startsAt !== undefined ? { startsAt: nextStartsAt } : {}),
           ...(dto.endsAt !== undefined ? { endsAt: nextEndsAt } : {}),
           ...(dto.notes !== undefined
@@ -1109,6 +1229,20 @@ export class AppointmentsService {
               cancelReason: reason,
             },
           });
+          if (db.appointmentParticipant?.updateMany) {
+            await db.appointmentParticipant.updateMany({
+              where: {
+                appointmentId: { in: targetIds },
+                organizationId,
+                status: { in: MUTABLE_FUTURE_SERIES_STATUSES },
+              },
+              data: {
+                status: AppointmentStatus.CANCELLED,
+                cancelledAt: now,
+                cancelReason: reason,
+              },
+            });
+          }
         }
 
         const refreshed = await db.appointment.findFirstOrThrow({
@@ -1137,13 +1271,38 @@ export class AppointmentsService {
       }
 
       const isCancelling = dto.status === AppointmentStatus.CANCELLED;
+      const now = new Date();
+      const cancelReason = isCancelling ? dto.cancelReason?.trim() || null : null;
+
+      if (db.appointmentParticipant?.findMany) {
+        const currentParticipants = await db.appointmentParticipant.findMany({
+          where: { appointmentId: existing.id, organizationId },
+          select: { id: true, status: true },
+        });
+        if (currentParticipants.length <= 1 || isCancelling) {
+          await db.appointmentParticipant.updateMany({
+            where: {
+              appointmentId: existing.id,
+              organizationId,
+              ...(isCancelling
+                ? { status: { in: MUTABLE_FUTURE_SERIES_STATUSES } }
+                : {}),
+            },
+            data: {
+              status: dto.status,
+              cancelledAt: isCancelling ? now : null,
+              cancelReason,
+            },
+          });
+        }
+      }
 
       const updated = await db.appointment.update({
         where: { id: existing.id },
         data: {
           status: dto.status,
-          cancelledAt: isCancelling ? new Date() : null,
-          cancelReason: isCancelling ? dto.cancelReason?.trim() || null : null,
+          cancelledAt: isCancelling ? now : null,
+          cancelReason,
         },
         include: appointmentInclude,
       });
@@ -1157,11 +1316,89 @@ export class AppointmentsService {
     };
   }
 
+  async updateParticipantStatus(
+    organizationId: string,
+    appointmentId: string,
+    participantId: string,
+    dto: UpdateAppointmentParticipantStatusDto
+  ) {
+    const result = await this.transactionManager.run(async tx => {
+      const db = resolveDbClient(this.prisma, tx);
+
+      const appointment = await db.appointment.findFirst({
+        where: { id: appointmentId, organizationId },
+        include: {
+          participants: {
+            select: { id: true, status: true },
+          },
+        },
+      });
+
+      if (!appointment) {
+        throw new NotFoundException('Agendamento não encontrado');
+      }
+
+      const participant = appointment.participants.find(
+        p => p.id === participantId
+      );
+      if (!participant) {
+        throw new NotFoundException(
+          'Participante não encontrado neste agendamento'
+        );
+      }
+
+      if (
+        dto.status === AppointmentStatus.NO_SHOW &&
+        appointment.startsAt.getTime() > Date.now()
+      ) {
+        throw new BadRequestException(
+          'Não é possível marcar falta para um agendamento futuro. Utilize o cancelamento.'
+        );
+      }
+
+      const isCancelling = dto.status === AppointmentStatus.CANCELLED;
+      const now = new Date();
+      const cancelReason = isCancelling
+        ? dto.cancelReason?.trim() || null
+        : null;
+
+      await db.appointmentParticipant.update({
+        where: { id: participant.id },
+        data: {
+          status: dto.status,
+          cancelledAt: isCancelling ? now : null,
+          cancelReason,
+        },
+      });
+
+      if (appointment.participants.length <= 1) {
+        await db.appointment.update({
+          where: { id: appointment.id },
+          data: {
+            status: dto.status,
+            cancelledAt: isCancelling ? now : null,
+            cancelReason,
+          },
+        });
+      }
+
+      return db.appointment.findFirstOrThrow({
+        where: { id: appointment.id, organizationId },
+        include: appointmentInclude,
+      });
+    });
+
+    return this.transformAppointment(result);
+  }
+
   private async evaluateSeriesAgainstDatabase(
     organizationId: string,
     params: {
       startDate: string;
-      weekdays: number[];
+      anchorDate?: string;
+      frequency?: AppointmentSeriesFrequency;
+      monthlyMode?: AppointmentSeriesMonthlyMode | null;
+      weekdays?: number[];
       startTime: string;
       durationMinutes: number;
       endType: AppointmentSeriesEndType;
@@ -1308,6 +1545,10 @@ export class AppointmentsService {
     const series = await db.appointmentSeries.findFirst({
       where: { id: seriesId, organizationId },
       include: {
+        customers: {
+          select: { customerId: true },
+          orderBy: { createdAt: 'asc' },
+        },
         appointments: {
           orderBy: { startsAt: 'desc' },
           take: 1,
@@ -1554,18 +1795,122 @@ export class AppointmentsService {
       for (const appt of appointments) {
         const local = getZonedDateParts(appt.startsAt, timeZone);
         const dueDate = `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`;
-        await this.createReceivableUseCase.execute(organizationId, {
-          customerId,
-          categoryId: billing.categoryId,
-          tagIds: billing.tagIds,
-          amount: billing.amount!,
-          notes:
-            billing.notes ||
-            `Sessão ${appt.seriesOccurrenceIndex ?? ''}/${appointments.length}`.trim(),
-          installmentCount: 1,
-          dueDates: [dueDate],
-          appointmentId: appt.id,
+        const participants = appt.participants ?? [];
+        if (participants.length > 0) {
+          for (const participant of participants) {
+            await this.createReceivableUseCase.execute(organizationId, {
+              customerId: participant.customerId,
+              categoryId: billing.categoryId,
+              tagIds: billing.tagIds,
+              amount: billing.amount!,
+              notes:
+                billing.notes ||
+                `Sessão ${appt.seriesOccurrenceIndex ?? ''}/${appointments.length}`.trim(),
+              installmentCount: 1,
+              dueDates: [dueDate],
+              appointmentId: appt.id,
+              appointmentParticipantId: participant.id,
+            });
+          }
+        } else {
+          await this.createReceivableUseCase.execute(organizationId, {
+            customerId,
+            categoryId: billing.categoryId,
+            tagIds: billing.tagIds,
+            amount: billing.amount!,
+            notes:
+              billing.notes ||
+              `Sessão ${appt.seriesOccurrenceIndex ?? ''}/${appointments.length}`.trim(),
+            installmentCount: 1,
+            dueDates: [dueDate],
+            appointmentId: appt.id,
+          });
+        }
+      }
+    }
+  }
+
+  private resolveCustomerIds(
+    customerIds?: string[],
+    customerId?: string
+  ): string[] {
+    const raw =
+      Array.isArray(customerIds) && customerIds.length > 0
+        ? customerIds
+        : customerId
+          ? [customerId]
+          : [];
+    const unique = Array.from(new Set(raw.filter(Boolean)));
+    if (unique.length === 0) {
+      throw new BadRequestException('Selecione pelo menos um cliente');
+    }
+    return unique;
+  }
+
+  private async ensureCustomersBelongToOrg(
+    organizationId: string,
+    customerIds: string[],
+    tx?: TransactionContext
+  ) {
+    for (const cid of customerIds) {
+      await this.ownershipValidator.ensureCustomerBelongsToOrg(
+        organizationId,
+        cid,
+        tx
+      );
+    }
+  }
+
+  private async syncAppointmentParticipants(
+    db: ReturnType<typeof resolveDbClient>,
+    organizationId: string,
+    appointmentId: string,
+    nextCustomerIds: string[]
+  ) {
+    if (!db.appointmentParticipant?.findMany) {
+      return;
+    }
+
+    const current = await db.appointmentParticipant.findMany({
+      where: { appointmentId, organizationId },
+      select: {
+        id: true,
+        customerId: true,
+        receivable: { select: { id: true } },
+      },
+    });
+
+    const currentByCustomer = new Map(current.map(p => [p.customerId, p]));
+    const nextSet = new Set(nextCustomerIds);
+
+    for (const cid of nextCustomerIds) {
+      if (!currentByCustomer.has(cid)) {
+        await db.appointmentParticipant.create({
+          data: {
+            organizationId,
+            appointmentId,
+            customerId: cid,
+            status: AppointmentStatus.SCHEDULED,
+          },
         });
+      }
+    }
+
+    for (const participant of current) {
+      if (!nextSet.has(participant.customerId)) {
+        if (participant.receivable) {
+          await db.appointmentParticipant.update({
+            where: { id: participant.id },
+            data: {
+              status: AppointmentStatus.CANCELLED,
+              cancelledAt: new Date(),
+            },
+          });
+        } else {
+          await db.appointmentParticipant.delete({
+            where: { id: participant.id },
+          });
+        }
       }
     }
   }
@@ -1604,14 +1949,55 @@ export class AppointmentsService {
   }
 
   private transformAppointment(appointment: AppointmentWithRelations) {
-    return {
-      ...appointment,
-      receivable: appointment.receivable
-        ? MoneyUtils.transformMoneyFields(appointment.receivable, [
+    const rawParticipants = Array.isArray(appointment.participants)
+      ? appointment.participants
+      : [];
+    const participants = rawParticipants.map(p => ({
+      ...p,
+      receivable: p.receivable
+        ? MoneyUtils.transformMoneyFields(p.receivable, [
             'amount',
             'receivedAmount',
           ])
         : null,
+    }));
+
+    const rawReceivables = Array.isArray(appointment.receivables)
+      ? appointment.receivables
+      : [];
+    const receivables = rawReceivables.map(r =>
+      MoneyUtils.transformMoneyFields(r, ['amount', 'receivedAmount'])
+    );
+
+    const legacyReceivable = (
+      appointment as unknown as {
+        receivable?: {
+          id: string;
+          amount: Prisma.Decimal | number;
+          receivedAmount: Prisma.Decimal | number;
+          status: string;
+          totalInstallments: number;
+        } | null;
+      }
+    ).receivable;
+
+    const singleReceivable =
+      participants.length <= 1
+        ? (participants[0]?.receivable ??
+          receivables[0] ??
+          (legacyReceivable
+            ? MoneyUtils.transformMoneyFields(legacyReceivable, [
+                'amount',
+                'receivedAmount',
+              ])
+            : null))
+        : null;
+
+    return {
+      ...appointment,
+      participants,
+      receivables,
+      receivable: singleReceivable,
       series: appointment.series
         ? this.transformSeriesSummary(appointment.series)
         : null,

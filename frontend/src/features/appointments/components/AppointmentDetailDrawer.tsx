@@ -36,12 +36,16 @@ import { formatCurrency } from '@/shared/utils/currencyUtils';
 import {
   APPOINTMENT_STATUS_COLORS,
   APPOINTMENT_STATUS_LABELS,
-  DAY_OF_WEEK_SHORT,
   SERIES_RECURRENCE_FREQUENCY_LABELS,
+  formatAppointmentCustomerLabel,
+  formatSeriesRuleSummary,
   getAppointmentFinancialBadge,
+  getAppointmentParticipants,
+  getFinancialBadge,
   isActiveAppointmentStatus,
   type Appointment,
   type AppointmentMutationScope,
+  type AppointmentParticipant,
   type AppointmentStatus,
 } from '../types';
 
@@ -61,7 +65,15 @@ interface AppointmentDetailDrawerProps {
     cancelReason?: string,
     scope?: AppointmentMutationScope
   ) => void;
-  onCreateReceivable: (appointment: Appointment) => void;
+  onChangeParticipantStatus?: (
+    appointment: Appointment,
+    participant: AppointmentParticipant,
+    status: AppointmentStatus
+  ) => void;
+  onCreateReceivable: (
+    appointment: Appointment,
+    participant?: AppointmentParticipant
+  ) => void;
   onCreateSeriesReceivable?: (
     appointment: Appointment,
     mode: 'SINGLE_PACKAGE' | 'PERIODIC_RECURRENCE'
@@ -81,6 +93,7 @@ export function AppointmentDetailDrawer({
   onRescheduleAsNew,
   onExtendSeries,
   onChangeStatus,
+  onChangeParticipantStatus,
   onCreateReceivable,
   onCreateSeriesReceivable,
   onOpenReceivable,
@@ -110,6 +123,8 @@ export function AppointmentDetailDrawer({
     'HH:mm'
   )} (${durationMinutes} min)`;
 
+  const participants = getAppointmentParticipants(appointment);
+  const isMultiCustomer = participants.length > 1;
   const financialBadge = getAppointmentFinancialBadge(appointment);
   const series = appointment.series ?? null;
   const isInactive = !isActiveAppointmentStatus(appointment.status);
@@ -117,7 +132,11 @@ export function AppointmentDetailDrawer({
   const hasSeriesBilling = Boolean(
     series?.receivable || series?.accountRecurrence
   );
-  const hasAnyBilling = Boolean(appointment.receivable || hasSeriesBilling);
+  const hasAnyBilling = Boolean(
+    appointment.receivable ||
+      hasSeriesBilling ||
+      participants.some(p => Boolean(p.receivable))
+  );
   const canGenerateReceivableNow =
     canCreateReceivable && !appointment.receivable && !hasSeriesBilling;
 
@@ -156,13 +175,20 @@ export function AppointmentDetailDrawer({
         <Box sx={{ minWidth: 0 }}>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
             <Typography variant="h6" fontWeight={600} noWrap>
-              {appointment.customer.name}
+              {formatAppointmentCustomerLabel(appointment)}
             </Typography>
             <Chip
               label={APPOINTMENT_STATUS_LABELS[appointment.status]}
               color={APPOINTMENT_STATUS_COLORS[appointment.status]}
               size="small"
             />
+            {isMultiCustomer && (
+              <Chip
+                label={`${participants.length} clientes`}
+                variant="outlined"
+                size="small"
+              />
+            )}
             {appointment.isOverbook && (
               <Chip
                 label="Encaixe"
@@ -191,25 +217,234 @@ export function AppointmentDetailDrawer({
 
       <Box sx={{ flex: 1, overflowY: 'auto', p: 2.5 }}>
         <Stack spacing={2.5}>
-          {(appointment.customer.phone || appointment.customer.email) && (
-            <Stack spacing={0.75}>
-              {appointment.customer.phone && (
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <PhoneIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
-                  <Typography variant="body2">
-                    {appointment.customer.phone}
-                  </Typography>
-                </Stack>
-              )}
-              {appointment.customer.email && (
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <EmailIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
-                  <Typography variant="body2">
-                    {appointment.customer.email}
-                  </Typography>
-                </Stack>
-              )}
-            </Stack>
+          {!isMultiCustomer &&
+            (appointment.customer.phone || appointment.customer.email) && (
+              <Stack spacing={0.75}>
+                {appointment.customer.phone && (
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <PhoneIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+                    <Typography variant="body2">
+                      {appointment.customer.phone}
+                    </Typography>
+                  </Stack>
+                )}
+                {appointment.customer.email && (
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <EmailIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+                    <Typography variant="body2">
+                      {appointment.customer.email}
+                    </Typography>
+                  </Stack>
+                )}
+              </Stack>
+            )}
+
+          {isMultiCustomer && (
+            <Box>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                fontWeight={600}
+                sx={{ display: 'block', mb: 1 }}
+              >
+                Participantes ({participants.length})
+              </Typography>
+              <Stack spacing={1.25}>
+                {participants.map(participant => {
+                  const pFin = getFinancialBadge(participant.receivable);
+                  const canActOnParticipant =
+                    canManageAppointments &&
+                    Boolean(onChangeParticipantStatus) &&
+                    participant.status !== 'CANCELLED';
+
+                  return (
+                    <Box
+                      key={participant.id}
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 1.5,
+                        border: '1px solid',
+                        borderColor: 'divider',
+                        bgcolor: 'background.default',
+                      }}
+                    >
+                      <Stack
+                        direction="row"
+                        justifyContent="space-between"
+                        alignItems="flex-start"
+                        spacing={1}
+                      >
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography
+                            variant="body2"
+                            fontWeight={600}
+                            sx={{
+                              textDecoration:
+                                participant.status === 'CANCELLED'
+                                  ? 'line-through'
+                                  : 'none',
+                            }}
+                            noWrap
+                          >
+                            {participant.customer.name}
+                          </Typography>
+                          {(participant.customer.phone ||
+                            participant.customer.email) && (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ display: 'block' }}
+                              noWrap
+                            >
+                              {[
+                                participant.customer.phone,
+                                participant.customer.email,
+                              ]
+                                .filter(Boolean)
+                                .join(' • ')}
+                            </Typography>
+                          )}
+                        </Box>
+                        <Chip
+                          label={APPOINTMENT_STATUS_LABELS[participant.status]}
+                          color={APPOINTMENT_STATUS_COLORS[participant.status]}
+                          size="small"
+                        />
+                      </Stack>
+
+                      {canActOnParticipant && (
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          flexWrap="wrap"
+                          useFlexGap
+                          sx={{ mt: 1 }}
+                        >
+                          {participant.status === 'SCHEDULED' && (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              disabled={isUpdatingStatus}
+                              onClick={() =>
+                                onChangeParticipantStatus!(
+                                  appointment,
+                                  participant,
+                                  'CONFIRMED'
+                                )
+                              }
+                            >
+                              Confirmar
+                            </Button>
+                          )}
+                          {participant.status !== 'COMPLETED' && (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="success"
+                              disabled={isUpdatingStatus}
+                              onClick={() =>
+                                onChangeParticipantStatus!(
+                                  appointment,
+                                  participant,
+                                  'COMPLETED'
+                                )
+                              }
+                            >
+                              Concluir
+                            </Button>
+                          )}
+                          {hasStarted && participant.status !== 'NO_SHOW' && (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="warning"
+                              disabled={isUpdatingStatus}
+                              onClick={() =>
+                                onChangeParticipantStatus!(
+                                  appointment,
+                                  participant,
+                                  'NO_SHOW'
+                                )
+                              }
+                            >
+                              Faltou
+                            </Button>
+                          )}
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="error"
+                            disabled={isUpdatingStatus}
+                            onClick={() =>
+                              onChangeParticipantStatus!(
+                                appointment,
+                                participant,
+                                'CANCELLED'
+                              )
+                            }
+                          >
+                            Cancelar
+                          </Button>
+                        </Stack>
+                      )}
+
+                      <Stack
+                        direction="row"
+                        justifyContent="space-between"
+                        alignItems="center"
+                        spacing={1}
+                        sx={{
+                          mt: 1,
+                          pt: 1,
+                          borderTop: '1px solid',
+                          borderColor: 'divider',
+                        }}
+                      >
+                        <Chip
+                          label={
+                            participant.receivable
+                              ? `${pFin.label} • ${formatCurrency(
+                                  participant.receivable.amount
+                                )}`
+                              : pFin.label
+                          }
+                          color={pFin.color}
+                          variant="outlined"
+                          size="small"
+                          sx={{ fontVariantNumeric: 'tabular-nums' }}
+                        />
+                        {participant.receivable ? (
+                          <Button
+                            size="small"
+                            variant="text"
+                            endIcon={<OpenInNewIcon fontSize="small" />}
+                            onClick={() =>
+                              onOpenReceivable(participant.receivable!.id)
+                            }
+                          >
+                            Abrir conta
+                          </Button>
+                        ) : (
+                          canCreateReceivable &&
+                          !hasSeriesBilling && (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<ReceiptLongIcon fontSize="small" />}
+                              onClick={() =>
+                                onCreateReceivable(appointment, participant)
+                              }
+                            >
+                              Gerar conta
+                            </Button>
+                          )
+                        )}
+                      </Stack>
+                    </Box>
+                  );
+                })}
+              </Stack>
+            </Box>
           )}
 
           {series && (
@@ -245,8 +480,7 @@ export function AppointmentDetailDrawer({
                 )}
               </Stack>
               <Typography variant="body2" color="text.secondary">
-                {series.weekdays.map(d => DAY_OF_WEEK_SHORT[d]).join(', ')} •{' '}
-                {series.startTime} ({series.durationMinutes} min)
+                {formatSeriesRuleSummary(series)}
               </Typography>
               {canManageAppointments && onExtendSeries && (
                 <Box sx={{ mt: 1.25 }}>
@@ -359,7 +593,41 @@ export function AppointmentDetailDrawer({
               Financeiro
             </Typography>
 
-            {appointment.receivable ? (
+            {isMultiCustomer ? (
+              <Box
+                sx={{
+                  p: 1.75,
+                  borderRadius: 2,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  bgcolor: 'background.default',
+                }}
+              >
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  spacing={1}
+                >
+                  <Typography variant="body2" fontWeight={600}>
+                    Cobranças individuais por participante
+                  </Typography>
+                  <Chip
+                    label={financialBadge.label}
+                    color={financialBadge.color}
+                    size="small"
+                  />
+                </Stack>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: 'block', mt: 0.75 }}
+                >
+                  Cada cliente possui sua própria conta a receber vinculada na
+                  seção de participantes acima.
+                </Typography>
+              </Box>
+            ) : appointment.receivable ? (
               <Box
                 sx={{
                   p: 2,

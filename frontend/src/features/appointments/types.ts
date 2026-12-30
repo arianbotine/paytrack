@@ -21,6 +21,17 @@ export interface AppointmentReceivableSummary {
   totalInstallments: number;
 }
 
+export interface AppointmentParticipant {
+  id: string;
+  appointmentId: string;
+  customerId: string;
+  status: AppointmentStatus;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  customer: AppointmentCustomerSummary;
+  receivable?: AppointmentReceivableSummary | null;
+}
+
 export type AppointmentMutationScope = 'SINGLE' | 'THIS_AND_FOLLOWING';
 
 export type AppointmentSeriesBillingMode =
@@ -30,6 +41,12 @@ export type AppointmentSeriesBillingMode =
   | 'SINGLE_PACKAGE';
 
 export type AppointmentSeriesEndType = 'OCCURRENCE_COUNT' | 'UNTIL_DATE';
+
+export type AppointmentSeriesFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
+
+export type AppointmentSeriesMonthlyMode =
+  | 'DAY_OF_MONTH'
+  | 'NTH_WEEKDAY_OF_MONTH';
 
 export type SeriesOccurrencePreviewStatus =
   | 'AVAILABLE'
@@ -54,6 +71,8 @@ export interface AppointmentSeriesRecurrenceSummary {
 
 export interface AppointmentSeriesSummary {
   id: string;
+  frequency?: AppointmentSeriesFrequency;
+  monthlyMode?: AppointmentSeriesMonthlyMode | null;
   weekdays: number[];
   startTime: string;
   durationMinutes: number;
@@ -84,6 +103,7 @@ export interface Appointment {
   createdAt: string;
   updatedAt: string;
   customer: AppointmentCustomerSummary;
+  participants?: AppointmentParticipant[];
   receivable?: AppointmentReceivableSummary | null;
   series?: AppointmentSeriesSummary | null;
   affectedCount?: number;
@@ -147,7 +167,8 @@ export interface NextAvailableSlotsParams {
 }
 
 export interface CreateAppointmentPayload {
-  customerId: string;
+  customerId?: string;
+  customerIds?: string[];
   startsAt: string;
   endsAt: string;
   notes?: string;
@@ -156,6 +177,7 @@ export interface CreateAppointmentPayload {
 
 export interface UpdateAppointmentPayload {
   customerId?: string;
+  customerIds?: string[];
   startsAt?: string;
   endsAt?: string;
   notes?: string | null;
@@ -167,6 +189,11 @@ export interface UpdateAppointmentStatusPayload {
   status: AppointmentStatus;
   cancelReason?: string;
   scope?: AppointmentMutationScope;
+}
+
+export interface UpdateAppointmentParticipantStatusPayload {
+  status: AppointmentStatus;
+  cancelReason?: string;
 }
 
 export interface SeriesBillingInput {
@@ -188,8 +215,11 @@ export interface SeriesBillingInput {
 }
 
 export interface PreviewAppointmentSeriesPayload {
-  customerId: string;
-  weekdays: number[];
+  customerId?: string;
+  customerIds?: string[];
+  frequency?: AppointmentSeriesFrequency;
+  monthlyMode?: AppointmentSeriesMonthlyMode;
+  weekdays?: number[];
   startTime: string;
   durationMinutes: number;
   startDate: string;
@@ -315,6 +345,91 @@ export const DAY_OF_WEEK_SHORT: Record<number, string> = {
   6: 'Sáb',
 };
 
+export const SERIES_FREQUENCY_LABELS: Record<
+  AppointmentSeriesFrequency,
+  string
+> = {
+  WEEKLY: 'Semanal',
+  BIWEEKLY: 'Quinzenal',
+  MONTHLY: 'Mensal',
+};
+
+const ORDINAL_FEMININE: Record<number, string> = {
+  1: '1ª',
+  2: '2ª',
+  3: '3ª',
+  4: '4ª',
+};
+
+const ORDINAL_MASCULINE: Record<number, string> = {
+  1: '1º',
+  2: '2º',
+  3: '3º',
+  4: '4º',
+};
+
+export function describeMonthlyDateRule(dateStr: string): {
+  dayOfMonthLabel: string;
+  nthWeekdayLabel: string;
+} {
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
+    return {
+      dayOfMonthLabel: 'No mesmo dia do mês',
+      nthWeekdayLabel: 'No mesmo dia da semana do mês',
+    };
+  }
+  const [year, month, day] = parts;
+  const dt = new Date(year, month - 1, day, 12, 0, 0);
+  const weekday = dt.getDay();
+  const nth = Math.ceil(day / 7);
+  const isMasculine = weekday === 0 || weekday === 6;
+  const dayName = DAY_OF_WEEK_LABELS[weekday].toLowerCase();
+  const prefix = isMasculine ? 'Todo' : 'Toda';
+
+  let nthLabel: string;
+  if (nth >= 5) {
+    nthLabel = isMasculine
+      ? `Último ${dayName} do mês`
+      : `Última ${dayName} do mês`;
+  } else {
+    const ord = isMasculine ? ORDINAL_MASCULINE[nth] : ORDINAL_FEMININE[nth];
+    nthLabel = `${prefix} ${ord} ${dayName} do mês`;
+  }
+
+  return {
+    dayOfMonthLabel: `Todo dia ${day} do mês`,
+    nthWeekdayLabel: nthLabel,
+  };
+}
+
+export function formatSeriesRuleSummary(series: {
+  frequency?: AppointmentSeriesFrequency;
+  monthlyMode?: AppointmentSeriesMonthlyMode | null;
+  weekdays: number[];
+  startDate: string;
+  startTime: string;
+  durationMinutes: number;
+}): string {
+  const freq = series.frequency ?? 'WEEKLY';
+  const freqLabel = SERIES_FREQUENCY_LABELS[freq];
+  const timePart = `${series.startTime} (${series.durationMinutes} min)`;
+
+  if (freq === 'MONTHLY') {
+    const dateKey = series.startDate.slice(0, 10);
+    const { dayOfMonthLabel, nthWeekdayLabel } =
+      describeMonthlyDateRule(dateKey);
+    const ruleLabel =
+      series.monthlyMode === 'NTH_WEEKDAY_OF_MONTH'
+        ? nthWeekdayLabel.replace(' do mês', '')
+        : dayOfMonthLabel.replace(' do mês', '');
+    return `${freqLabel} • ${ruleLabel} • ${timePart}`;
+  }
+
+  const daysLabel = series.weekdays.map(d => DAY_OF_WEEK_SHORT[d]).join(', ');
+  return `${freqLabel} • ${daysLabel} • ${timePart}`;
+}
+
 export const SERIES_RECURRENCE_FREQUENCY_LABELS: Record<
   AppointmentSeriesRecurrenceSummary['frequency'],
   string
@@ -328,7 +443,45 @@ export const SERIES_RECURRENCE_FREQUENCY_LABELS: Record<
   ANNUAL: 'Anual',
 };
 
+export function getAppointmentParticipants(
+  appointment: Pick<
+    Appointment,
+    'id' | 'customerId' | 'customer' | 'status' | 'receivable' | 'participants'
+  >
+): AppointmentParticipant[] {
+  if (appointment.participants && appointment.participants.length > 0) {
+    return appointment.participants;
+  }
+  return [
+    {
+      id: `primary-${appointment.id}`,
+      appointmentId: appointment.id,
+      customerId: appointment.customerId,
+      status: appointment.status,
+      customer: appointment.customer,
+      receivable: appointment.receivable ?? null,
+    },
+  ];
+}
+
+export function formatAppointmentCustomerLabel(
+  appointment: Pick<
+    Appointment,
+    'id' | 'customerId' | 'customer' | 'status' | 'receivable' | 'participants'
+  >
+): string {
+  const participants = getAppointmentParticipants(appointment);
+  if (participants.length <= 1) {
+    return participants[0]?.customer.name ?? appointment.customer.name;
+  }
+  if (participants.length === 2) {
+    return `${participants[0].customer.name}, ${participants[1].customer.name}`;
+  }
+  return `${participants[0].customer.name} +${participants.length - 1}`;
+}
+
 export function getAppointmentFinancialBadge(appointment: {
+  participants?: AppointmentParticipant[];
   receivable?: AppointmentReceivableSummary | null;
   series?: AppointmentSeriesSummary | null;
 }): {
@@ -336,6 +489,22 @@ export function getAppointmentFinancialBadge(appointment: {
   color: 'success' | 'warning' | 'info' | 'default';
   hasBilling: boolean;
 } {
+  if (appointment.participants && appointment.participants.length > 1) {
+    const total = appointment.participants.length;
+    const billed = appointment.participants.filter(p => Boolean(p.receivable));
+    if (billed.length === 0) {
+      return { label: 'Sem cobrança', color: 'warning', hasBilling: false };
+    }
+    const paidCount = billed.filter(p => p.receivable?.status === 'PAID').length;
+    if (billed.length === total && paidCount === total) {
+      return { label: 'Pago', color: 'success', hasBilling: true };
+    }
+    return {
+      label: `${billed.length}/${total} cobrados`,
+      color: 'info',
+      hasBilling: true,
+    };
+  }
   if (appointment.receivable) {
     const base = getFinancialBadge(appointment.receivable);
     return { ...base, hasBilling: true };
