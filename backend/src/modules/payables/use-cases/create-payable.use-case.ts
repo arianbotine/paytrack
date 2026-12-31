@@ -10,7 +10,10 @@ import { InstallmentsCalculator } from '../domain';
 import { CreatePayableDto } from '../dto/payable.dto';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 import { CreatePaymentUseCase } from '../../payments/use-cases/create-payment.use-case';
-import { validatePaymentOnAccountCreation } from '../../../shared/utils/account.utils';
+import {
+  clampPaymentDateToNow,
+  validatePaymentOnAccountCreation,
+} from '../../../shared/utils/account.utils';
 
 @Injectable()
 export class CreatePayableUseCase {
@@ -135,7 +138,7 @@ export class CreatePayableUseCase {
 
     await this.createPaymentUseCase.executeInTransaction(tx, organizationId, {
       amount: totalAmount,
-      paymentDate: payment.paymentDate,
+      paymentDate: clampPaymentDateToNow(payment.paymentDate),
       paymentMethod: payment.paymentMethod,
       notes: payment.notes,
       reference: payment.reference,

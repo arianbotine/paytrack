@@ -111,11 +111,15 @@ export function calculateInstallmentAmountsFromCents(
 /**
  * Valida a seleção de parcelas e a data de liquidação quando uma conta é criada
  * já com pagamento ou recebimento inicial.
+ *
+ * A validação compara apenas a data de calendário em UTC para evitar rejeições
+ * falsas por diferença de relógio (clock skew) entre o dispositivo e o servidor.
  */
 export function validatePaymentOnAccountCreation(
   payment: { installmentNumbers: number[]; paymentDate: string } | undefined,
   totalInstallments: number,
-  operationLabel: 'pagamento' | 'recebimento'
+  operationLabel: 'pagamento' | 'recebimento',
+  now: Date = new Date()
 ): void {
   if (!payment) return;
 
@@ -138,9 +142,32 @@ export function validatePaymentOnAccountCreation(
   }
 
   const paymentDate = parseDatetime(payment.paymentDate);
-  if (paymentDate > new Date()) {
+  const paymentDateUTC = Date.UTC(
+    paymentDate.getUTCFullYear(),
+    paymentDate.getUTCMonth(),
+    paymentDate.getUTCDate()
+  );
+  const todayUTC = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate()
+  );
+
+  if (paymentDateUTC > todayUTC) {
     throw new BadRequestException(
       `Data do ${operationLabel} não pode ser futura`
     );
   }
+}
+
+/**
+ * Limita o timestamp de pagamento ao instante atual do servidor quando o
+ * relógio do cliente está adiantado dentro do mesmo dia.
+ */
+export function clampPaymentDateToNow(
+  paymentDate: string,
+  now: Date = new Date()
+): string {
+  const parsed = parseDatetime(paymentDate);
+  return parsed > now ? now.toISOString() : paymentDate;
 }

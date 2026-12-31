@@ -21,6 +21,7 @@ import {
 import { CreateReceivableDto } from '../dto/receivable.dto';
 import { MoneyUtils } from '../../../shared/utils/money.utils';
 import {
+  clampPaymentDateToNow,
   generateInstallments,
   validatePaymentOnAccountCreation,
 } from '../../../shared/utils/account.utils';
@@ -361,7 +362,7 @@ export class CreateReceivableUseCase {
 
     await this.createPaymentUseCase.executeInTransaction(tx, organizationId, {
       amount: totalAmount,
-      paymentDate: payment.paymentDate,
+      paymentDate: clampPaymentDateToNow(payment.paymentDate),
       paymentMethod: payment.paymentMethod,
       notes: payment.notes,
       reference: payment.reference,
