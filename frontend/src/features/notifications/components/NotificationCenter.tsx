@@ -26,27 +26,42 @@ import SettingsIcon from '@mui/icons-material/Settings';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import EventBusyIcon from '@mui/icons-material/EventBusy';
 import { useNavigate } from 'react-router-dom';
 import { formatCurrency } from '@/shared/utils/currencyUtils';
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { useUIStore } from '@/lib/stores/uiStore';
 import { QuickPaymentDialog } from '@/features/payments/components/QuickPaymentDialog';
 import { usePaymentOperations } from '@/features/payments/hooks/usePayments';
 import type { PaymentFormData } from '@/features/payments/types';
 import type { PayableInstallment } from '@/features/payables/types';
 import type { ReceivableInstallment } from '@/features/receivables/types';
+import {
+  useGoogleCalendarIntegration,
+  useRetryCalendarReminder,
+  useScheduleAccountCalendarReminders,
+} from '@/features/integrations/hooks/useGoogleCalendarIntegration';
+import { CalendarColorDot } from '@/features/integrations/components/CalendarColorDot';
+import { formatReminderOffset } from '@/features/integrations/components/ReminderOffsetsSelector';
 import { useDueAlerts } from '../hooks/useDueAlerts';
 import type { DueAlertItem } from '../types';
 import {
   buildAccountNavigationUrl,
   computeAlertSummary,
+  computeCalendarAlertSummary,
+  deduplicateEligibleAccountsForCalendarSync,
   filterDueAlerts,
   getBadgeUrgencyColor,
   groupDueAlerts,
   sumPendingAmount,
+  type AlertCalendarFilter,
   type AlertTypeFilter,
+  type CalendarSyncAccountItem,
 } from '../utils/alertPresentation';
 import { NotificationAlertCard } from './NotificationAlertCard';
+import { NotificationCalendarSyncDialog } from './NotificationCalendarSyncDialog';
 
 type OverpaymentIssue = {
   installmentId: string;
@@ -65,8 +80,15 @@ interface AlertSectionProps {
   color: 'error.main' | 'warning.dark' | 'text.secondary';
   canRegisterPayment: boolean;
   isMobile: boolean;
+  calendarActive: boolean;
+  calendarName?: string | null;
+  calendarColor?: string | null;
+  syncingAccountKey: string | null;
+  retryingReminderId: string | null;
   onRegisterPayment: (alert: DueAlertItem) => void;
   onViewAccount: (alert: DueAlertItem) => void;
+  onSyncToCalendar: (alert: DueAlertItem) => void;
+  onRetryCalendarReminder: (reminderId: string) => void;
 }
 
 function AlertSection({
@@ -75,8 +97,15 @@ function AlertSection({
   color,
   canRegisterPayment,
   isMobile,
+  calendarActive,
+  calendarName,
+  calendarColor,
+  syncingAccountKey,
+  retryingReminderId,
   onRegisterPayment,
   onViewAccount,
+  onSyncToCalendar,
+  onRetryCalendarReminder,
 }: AlertSectionProps) {
   if (items.length === 0) return null;
 
@@ -115,8 +144,17 @@ function AlertSection({
             alert={alert}
             canRegisterPayment={canRegisterPayment}
             isMobile={isMobile}
+            calendarActive={calendarActive}
+            calendarName={calendarName}
+            calendarColor={calendarColor}
+            calendarSyncing={
+              syncingAccountKey === `${alert.accountType}:${alert.accountId}`
+            }
+            retryingReminderId={retryingReminderId}
             onRegisterPayment={onRegisterPayment}
             onViewAccount={onViewAccount}
+            onSyncToCalendar={onSyncToCalendar}
+            onRetryCalendarReminder={onRetryCalendarReminder}
           />
         ))}
       </Stack>
@@ -163,6 +201,7 @@ export function NotificationCenter() {
   const role = useAuthStore(state => state.user?.currentOrganization?.role);
   const canRegisterPayment = role !== 'VIEWER';
   const canOpenSettings = role === 'OWNER' || role === 'ADMIN';
+  const { showNotification } = useUIStore();
 
   const {
     data: alerts = [],
@@ -176,7 +215,38 @@ export function NotificationCenter() {
 
   const [open, setOpen] = useState(false);
   const [typeFilter, setTypeFilter] = useState<AlertTypeFilter>('ALL');
+  const [calendarFilter, setCalendarFilter] =
+    useState<AlertCalendarFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [syncingAccountKey, setSyncingAccountKey] = useState<string | null>(
+    null
+  );
+  const [retryingReminderId, setRetryingReminderId] = useState<string | null>(
+    null
+  );
+  const [calendarSyncDialogState, setCalendarSyncDialogState] = useState<{
+    open: boolean;
+    accounts: CalendarSyncAccountItem[];
+    ignoredSyncedCount: number;
+    ignoredOverdueCount: number;
+  }>({
+    open: false,
+    accounts: [],
+    ignoredSyncedCount: 0,
+    ignoredOverdueCount: 0,
+  });
+
+  const { data: calendarStatus } = useGoogleCalendarIntegration(open);
+  const scheduleSingleMutation = useScheduleAccountCalendarReminders();
+  const retryReminderMutation = useRetryCalendarReminder();
+
+  const isCalendarActive = Boolean(
+    calendarStatus?.configured && calendarStatus.status === 'ACTIVE'
+  );
+  const isCalendarReauth = Boolean(
+    calendarStatus?.configured && calendarStatus.status === 'REAUTH_REQUIRED'
+  );
+  const calendarName = calendarStatus?.calendarName || 'PayTrack — Vencimentos';
   const [selectedNotificationId, setSelectedNotificationId] = useState<
     string | null
   >(null);
@@ -214,9 +284,29 @@ export function NotificationCenter() {
   const badgeColor = useMemo(() => getBadgeUrgencyColor(alerts), [alerts]);
   const badgeCount = total > 0 ? total : alerts.length;
 
-  const filteredAlerts = useMemo(
-    () => filterDueAlerts(alerts, typeFilter, searchQuery),
+  const scopedAlerts = useMemo(
+    () => filterDueAlerts(alerts, typeFilter, searchQuery, 'ALL'),
     [alerts, typeFilter, searchQuery]
+  );
+
+  const calendarSummary = useMemo(
+    () => computeCalendarAlertSummary(scopedAlerts),
+    [scopedAlerts]
+  );
+
+  const eligibleBatchAccounts = useMemo(
+    () => deduplicateEligibleAccountsForCalendarSync(scopedAlerts),
+    [scopedAlerts]
+  );
+
+  const effectiveCalendarFilter: AlertCalendarFilter = isCalendarActive
+    ? calendarFilter
+    : 'ALL';
+
+  const filteredAlerts = useMemo(
+    () =>
+      filterDueAlerts(alerts, typeFilter, searchQuery, effectiveCalendarFilter),
+    [alerts, typeFilter, searchQuery, effectiveCalendarFilter]
   );
 
   const groupedAlerts = useMemo(
@@ -225,7 +315,9 @@ export function NotificationCenter() {
   );
 
   const hasActiveFilters =
-    typeFilter !== 'ALL' || searchQuery.trim().length > 0;
+    typeFilter !== 'ALL' ||
+    effectiveCalendarFilter !== 'ALL' ||
+    searchQuery.trim().length > 0;
 
   const handleOpen = () => {
     setOpen(true);
@@ -238,7 +330,111 @@ export function NotificationCenter() {
 
   const handleClearFilters = () => {
     setTypeFilter('ALL');
+    setCalendarFilter('ALL');
     setSearchQuery('');
+  };
+
+  const handleOpenBatchCalendarSync = () => {
+    if (!isCalendarActive || eligibleBatchAccounts.length === 0) return;
+
+    setCalendarSyncDialogState({
+      open: true,
+      accounts: eligibleBatchAccounts,
+      ignoredSyncedCount: calendarSummary.syncedCount,
+      ignoredOverdueCount: calendarSummary.overdueCount,
+    });
+  };
+
+  const handleSyncSingleAlertToCalendar = async (alert: DueAlertItem) => {
+    if (!calendarStatus || !isCalendarActive) return;
+
+    const eligibleCount = alert.accountEligibleFutureInstallmentsCount ?? 1;
+    const accountKey = `${alert.accountType}:${alert.accountId}`;
+
+    if (eligibleCount > 1) {
+      setCalendarSyncDialogState({
+        open: true,
+        accounts: [
+          {
+            key: accountKey,
+            accountType: alert.accountType,
+            accountId: alert.accountId,
+            counterpartyName: alert.counterpartyName,
+            nextDueDate: alert.dueDate,
+            nextDaysUntilDue: alert.daysUntilDue,
+            pendingAmount: alert.pendingAmount,
+            installmentNumber: alert.installmentNumber,
+            totalInstallments: alert.totalInstallments,
+            eligibleFutureInstallmentsCount: eligibleCount,
+            alertCountInWindow: 1,
+          },
+        ],
+        ignoredSyncedCount: 0,
+        ignoredOverdueCount: 0,
+      });
+      return;
+    }
+
+    setSyncingAccountKey(accountKey);
+    try {
+      const result = await scheduleSingleMutation.mutateAsync({
+        accountType: alert.accountType === 'PAYABLE' ? 'payable' : 'receivable',
+        accountId: alert.accountId,
+        payload: {
+          reminderHour: calendarStatus.defaultReminderHour || '09:00',
+          offsetsMinutes: calendarStatus.defaultOffsetsMinutes?.length
+            ? calendarStatus.defaultOffsetsMinutes
+            : [1440],
+          method: calendarStatus.defaultMethod || 'POPUP',
+        },
+      });
+
+      if (result.reauthRequired) {
+        showNotification(
+          'Sua conexão com o Google Calendar expirou. Reconecte para continuar.',
+          'warning'
+        );
+      } else if (result.failed > 0 && result.synced === 0) {
+        showNotification(
+          'Não foi possível adicionar este lembrete ao Google Calendar.',
+          'error'
+        );
+      } else if (result.synced > 0) {
+        const offsetsLabel = (
+          calendarStatus.defaultOffsetsMinutes?.length
+            ? calendarStatus.defaultOffsetsMinutes
+            : [1440]
+        )
+          .map(formatReminderOffset)
+          .join(', ');
+        showNotification(
+          `Adicionado à agenda ${calendarName} (${offsetsLabel} às ${calendarStatus.defaultReminderHour || '09:00'}).`,
+          'success'
+        );
+      } else {
+        showNotification(
+          'Nenhuma parcela futura elegível para sincronizar.',
+          'info'
+        );
+      }
+    } catch (error) {
+      const message = (error as { response?: { data?: { message?: string } } })
+        ?.response?.data?.message;
+      showNotification(
+        message ||
+          'Não foi possível adicionar este lembrete ao Google Calendar.',
+        'error'
+      );
+    } finally {
+      setSyncingAccountKey(null);
+    }
+  };
+
+  const handleRetryCalendarReminder = (reminderId: string) => {
+    setRetryingReminderId(reminderId);
+    retryReminderMutation.mutate(reminderId, {
+      onSettled: () => setRetryingReminderId(null),
+    });
   };
 
   const handleOpenSettings = () => {
@@ -651,55 +847,226 @@ export function NotificationCenter() {
                 Todas as parcelas dentro da janela configurada estão em dia.
               </Typography>
             </Stack>
-          ) : filteredAlerts.length === 0 ? (
-            <Stack
-              spacing={1.5}
-              alignItems="center"
-              justifyContent="center"
-              sx={{ py: 6, textAlign: 'center' }}
-            >
-              <Typography variant="body2" color="text.secondary">
-                Nenhum alerta encontrado para os filtros aplicados.
-              </Typography>
-              {hasActiveFilters && (
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={handleClearFilters}
-                >
-                  Limpar filtros
-                </Button>
-              )}
-            </Stack>
           ) : (
             <>
-              <AlertSection
-                title="Vencidas"
-                items={groupedAlerts.overdue}
-                color="error.main"
-                canRegisterPayment={canRegisterPayment}
-                isMobile={isMobile}
-                onRegisterPayment={handleOpenQuickPayment}
-                onViewAccount={handleViewAccount}
-              />
-              <AlertSection
-                title="Vence hoje"
-                items={groupedAlerts.dueToday}
-                color="warning.dark"
-                canRegisterPayment={canRegisterPayment}
-                isMobile={isMobile}
-                onRegisterPayment={handleOpenQuickPayment}
-                onViewAccount={handleViewAccount}
-              />
-              <AlertSection
-                title="Próximas"
-                items={groupedAlerts.upcoming}
-                color="text.secondary"
-                canRegisterPayment={canRegisterPayment}
-                isMobile={isMobile}
-                onRegisterPayment={handleOpenQuickPayment}
-                onViewAccount={handleViewAccount}
-              />
+              {isCalendarReauth && (
+                <Alert
+                  severity="warning"
+                  icon={<EventBusyIcon fontSize="small" />}
+                  sx={{ mb: 2 }}
+                  action={
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => {
+                        handleClose();
+                        navigate('/integrations');
+                      }}
+                      sx={{ minHeight: isMobile ? 40 : 30, fontWeight: 600 }}
+                    >
+                      Reconectar
+                    </Button>
+                  }
+                >
+                  Google Calendar precisa reconectar para sincronizar novos
+                  lembretes.
+                </Alert>
+              )}
+
+              {isCalendarActive && scopedAlerts.length > 0 && (
+                <Box
+                  data-testid="notification-calendar-bar"
+                  sx={{
+                    mb: 2,
+                    p: 1.25,
+                    borderRadius: 2,
+                    border: 1,
+                    borderColor: 'divider',
+                    bgcolor: 'background.paper',
+                  }}
+                >
+                  <Stack spacing={1}>
+                    <Stack
+                      direction="row"
+                      justifyContent="space-between"
+                      alignItems="center"
+                      spacing={1}
+                    >
+                      <Stack
+                        direction="row"
+                        spacing={0.75}
+                        alignItems="center"
+                        minWidth={0}
+                      >
+                        <CalendarColorDot
+                          color={calendarStatus?.calendarColor}
+                          size={9}
+                        />
+                        <Typography variant="caption" fontWeight={700} noWrap>
+                          {calendarName}
+                        </Typography>
+                      </Stack>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{
+                          fontVariantNumeric: 'tabular-nums',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {calendarSummary.syncedCount} na agenda
+                        {` • ${calendarSummary.pendingCount} pendente${calendarSummary.pendingCount === 1 ? '' : 's'}`}
+                        {calendarSummary.overdueCount > 0
+                          ? ` • ${calendarSummary.overdueCount} vencida${calendarSummary.overdueCount === 1 ? '' : 's'}`
+                          : ''}
+                      </Typography>
+                    </Stack>
+
+                    <Stack
+                      direction="row"
+                      justifyContent="space-between"
+                      alignItems="center"
+                      spacing={1}
+                      flexWrap="wrap"
+                      useFlexGap
+                    >
+                      {(calendarSummary.pendingCount > 0 ||
+                        calendarFilter === 'PENDING_CALENDAR') && (
+                        <ToggleButtonGroup
+                          exclusive
+                          size="small"
+                          value={calendarFilter}
+                          onChange={(_, value: AlertCalendarFilter | null) => {
+                            if (value) setCalendarFilter(value);
+                          }}
+                          aria-label="Filtrar por status do Google Calendar"
+                        >
+                          <ToggleButton
+                            value="ALL"
+                            sx={{
+                              minHeight: isMobile ? 36 : 28,
+                              px: 1.25,
+                              fontSize: '0.75rem',
+                              textTransform: 'none',
+                            }}
+                          >
+                            Todos
+                          </ToggleButton>
+                          <ToggleButton
+                            value="PENDING_CALENDAR"
+                            sx={{
+                              minHeight: isMobile ? 36 : 28,
+                              px: 1.25,
+                              fontSize: '0.75rem',
+                              textTransform: 'none',
+                            }}
+                          >
+                            Pendentes ({calendarSummary.pendingCount})
+                          </ToggleButton>
+                        </ToggleButtonGroup>
+                      )}
+
+                      {calendarSummary.eligibleAccountCount > 0 && (
+                        <Button
+                          size="small"
+                          variant="contained"
+                          color="primary"
+                          startIcon={<EventAvailableIcon fontSize="small" />}
+                          onClick={handleOpenBatchCalendarSync}
+                          sx={{
+                            ml: 'auto',
+                            minHeight: isMobile ? 40 : 30,
+                            fontWeight: 600,
+                            textTransform: 'none',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          Sincronizar {calendarSummary.eligibleAccountCount}
+                        </Button>
+                      )}
+                    </Stack>
+                  </Stack>
+                </Box>
+              )}
+
+              {filteredAlerts.length === 0 ? (
+                <Stack
+                  spacing={1.5}
+                  alignItems="center"
+                  justifyContent="center"
+                  sx={{ py: 6, textAlign: 'center' }}
+                >
+                  <Typography variant="body2" color="text.secondary">
+                    Nenhum alerta encontrado para os filtros aplicados.
+                  </Typography>
+                  {hasActiveFilters && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={handleClearFilters}
+                    >
+                      Limpar filtros
+                    </Button>
+                  )}
+                </Stack>
+              ) : (
+                <>
+                  <AlertSection
+                    title="Vencidas"
+                    items={groupedAlerts.overdue}
+                    color="error.main"
+                    canRegisterPayment={canRegisterPayment}
+                    isMobile={isMobile}
+                    calendarActive={isCalendarActive}
+                    calendarName={calendarStatus?.calendarName}
+                    calendarColor={calendarStatus?.calendarColor}
+                    syncingAccountKey={syncingAccountKey}
+                    retryingReminderId={retryingReminderId}
+                    onRegisterPayment={handleOpenQuickPayment}
+                    onViewAccount={handleViewAccount}
+                    onSyncToCalendar={alert =>
+                      void handleSyncSingleAlertToCalendar(alert)
+                    }
+                    onRetryCalendarReminder={handleRetryCalendarReminder}
+                  />
+                  <AlertSection
+                    title="Vence hoje"
+                    items={groupedAlerts.dueToday}
+                    color="warning.dark"
+                    canRegisterPayment={canRegisterPayment}
+                    isMobile={isMobile}
+                    calendarActive={isCalendarActive}
+                    calendarName={calendarStatus?.calendarName}
+                    calendarColor={calendarStatus?.calendarColor}
+                    syncingAccountKey={syncingAccountKey}
+                    retryingReminderId={retryingReminderId}
+                    onRegisterPayment={handleOpenQuickPayment}
+                    onViewAccount={handleViewAccount}
+                    onSyncToCalendar={alert =>
+                      void handleSyncSingleAlertToCalendar(alert)
+                    }
+                    onRetryCalendarReminder={handleRetryCalendarReminder}
+                  />
+                  <AlertSection
+                    title="Próximas"
+                    items={groupedAlerts.upcoming}
+                    color="text.secondary"
+                    canRegisterPayment={canRegisterPayment}
+                    isMobile={isMobile}
+                    calendarActive={isCalendarActive}
+                    calendarName={calendarStatus?.calendarName}
+                    calendarColor={calendarStatus?.calendarColor}
+                    syncingAccountKey={syncingAccountKey}
+                    retryingReminderId={retryingReminderId}
+                    onRegisterPayment={handleOpenQuickPayment}
+                    onViewAccount={handleViewAccount}
+                    onSyncToCalendar={alert =>
+                      void handleSyncSingleAlertToCalendar(alert)
+                    }
+                    onRetryCalendarReminder={handleRetryCalendarReminder}
+                  />
+                </>
+              )}
             </>
           )}
         </Box>
@@ -721,6 +1088,19 @@ export function NotificationCenter() {
           </Box>
         )}
       </Drawer>
+
+      {calendarStatus && isCalendarActive && (
+        <NotificationCalendarSyncDialog
+          open={calendarSyncDialogState.open}
+          accounts={calendarSyncDialogState.accounts}
+          ignoredSyncedCount={calendarSyncDialogState.ignoredSyncedCount}
+          ignoredOverdueCount={calendarSyncDialogState.ignoredOverdueCount}
+          statusData={calendarStatus}
+          onClose={() =>
+            setCalendarSyncDialogState(prev => ({ ...prev, open: false }))
+          }
+        />
+      )}
 
       <QuickPaymentDialog
         open={quickPaymentDialogOpen}

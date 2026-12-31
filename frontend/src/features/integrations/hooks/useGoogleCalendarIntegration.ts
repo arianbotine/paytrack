@@ -61,6 +61,7 @@ export function useValidateGoogleCalendarConnection() {
       ) {
         void queryClient.invalidateQueries({ queryKey: ['payables'] });
         void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       }
     },
   });
@@ -76,6 +77,7 @@ export function useDisconnectGoogleCalendar() {
       queryClient.invalidateQueries({ queryKey: GOOGLE_CALENDAR_STATUS_KEY });
       queryClient.invalidateQueries({ queryKey: ['payables'] });
       queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       if (result.calendarDeleted) {
         showNotification(
           'Google Calendar desconectado e agenda dedicada removida.',
@@ -112,6 +114,7 @@ export function useRetryCalendarReminder() {
     onSuccess: result => {
       queryClient.invalidateQueries({ queryKey: ['payables'] });
       queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: GOOGLE_CALENDAR_STATUS_KEY });
       if (result.syncStatus === 'SYNCED') {
         showNotification(
@@ -157,6 +160,7 @@ export function useScheduleAccountCalendarReminders() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['payables'] });
       void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       void queryClient.invalidateQueries({
         queryKey: GOOGLE_CALENDAR_STATUS_KEY,
       });
@@ -180,6 +184,7 @@ export function useRemoveAccountCalendarReminders() {
     onSuccess: result => {
       void queryClient.invalidateQueries({ queryKey: ['payables'] });
       void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       void queryClient.invalidateQueries({
         queryKey: GOOGLE_CALENDAR_STATUS_KEY,
       });
@@ -225,6 +230,7 @@ export function useScheduleAccountCalendarRemindersBatch() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['payables'] });
       void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       void queryClient.invalidateQueries({
         queryKey: GOOGLE_CALENDAR_STATUS_KEY,
       });
@@ -247,6 +253,7 @@ export function useSubscribeRecurrenceCalendar() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['payables'] });
       void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       void queryClient.invalidateQueries({
         queryKey: GOOGLE_CALENDAR_STATUS_KEY,
       });
@@ -264,6 +271,7 @@ export function useUnsubscribeRecurrenceCalendar() {
     onSuccess: result => {
       void queryClient.invalidateQueries({ queryKey: ['payables'] });
       void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       void queryClient.invalidateQueries({
         queryKey: GOOGLE_CALENDAR_STATUS_KEY,
       });
@@ -296,6 +304,7 @@ export function useSyncRecurrenceCalendarPending() {
     onSuccess: result => {
       void queryClient.invalidateQueries({ queryKey: ['payables'] });
       void queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       void queryClient.invalidateQueries({
         queryKey: GOOGLE_CALENDAR_STATUS_KEY,
       });

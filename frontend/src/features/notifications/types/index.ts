@@ -1,3 +1,5 @@
+import type { CalendarReminderSummary } from '@/features/integrations/services/integrationsService';
+
 export interface NotificationTag {
   id: string;
   name: string;
@@ -23,6 +25,8 @@ export interface DueAlertItem {
   installmentNumber: number;
   totalInstallments: number;
   status: 'PENDING' | 'PARTIAL' | 'PAID';
+  calendarReminder?: CalendarReminderSummary | null;
+  accountEligibleFutureInstallmentsCount?: number;
 }
 
 export interface DueAlertsResponse {

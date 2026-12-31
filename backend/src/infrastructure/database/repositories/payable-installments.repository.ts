@@ -260,6 +260,43 @@ export class PayableInstallmentsRepository {
     });
   }
 
+  async countEligibleFutureWithoutReminderByPayableIds(
+    organizationId: string,
+    userId: string,
+    payableIds: string[],
+    minDueDate: Date,
+    tx?: TransactionContext
+  ): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (payableIds.length === 0) return counts;
+
+    const db = resolveDbClient(this.prisma, tx);
+    const rows = await db.payableInstallment.groupBy({
+      by: ['payableId'],
+      where: {
+        organizationId,
+        payableId: { in: payableIds },
+        status: { in: [AccountStatus.PENDING, AccountStatus.PARTIAL] },
+        dueDate: { gte: minDueDate },
+        calendarReminderEvents: {
+          none: {
+            organizationId,
+            userId,
+          },
+        },
+      },
+      _count: {
+        _all: true,
+      },
+    });
+
+    for (const row of rows) {
+      counts.set(row.payableId, row._count._all);
+    }
+
+    return counts;
+  }
+
   async createMany(
     data: CreatePayableInstallmentData[],
     tx?: TransactionContext

@@ -1,6 +1,13 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { AccountStatus } from '../../infrastructure/database/prisma-client';
 import {
+  AccountStatus,
+  CalendarReminderEvent,
+  CalendarReminderMethod,
+  CalendarSyncStatus,
+} from '../../infrastructure/database/prisma-client';
+import {
+  CalendarReminderEventsRepository,
+  GoogleCalendarConnectionsRepository,
   OrganizationsRepository,
   PayableInstallmentsRepository,
   ReceivableInstallmentsRepository,
@@ -13,6 +20,15 @@ interface TagDto {
   id: string;
   name: string;
   color: string | null;
+}
+
+export interface DueAlertCalendarReminder {
+  id: string;
+  syncStatus: CalendarSyncStatus;
+  reminderHour: string;
+  offsetsMinutes: number[];
+  method: CalendarReminderMethod;
+  lastError: string | null;
 }
 
 export interface DueAlertItem {
@@ -34,6 +50,8 @@ export interface DueAlertItem {
   installmentNumber: number;
   totalInstallments: number;
   status: AccountStatus;
+  calendarReminder?: DueAlertCalendarReminder | null;
+  accountEligibleFutureInstallmentsCount?: number;
 }
 
 @Injectable()
@@ -43,10 +61,18 @@ export class NotificationsService {
     private readonly payableInstallmentsRepository: PayableInstallmentsRepository,
     private readonly receivableInstallmentsRepository: ReceivableInstallmentsRepository,
     @Optional()
-    private readonly recurrenceMaterializationService?: RecurrenceMaterializationService
+    private readonly recurrenceMaterializationService?: RecurrenceMaterializationService,
+    @Optional()
+    private readonly googleCalendarConnectionsRepository?: GoogleCalendarConnectionsRepository,
+    @Optional()
+    private readonly calendarReminderEventsRepository?: CalendarReminderEventsRepository
   ) {}
 
-  async getDueAlerts(organizationId: string, requestedLimit?: number) {
+  async getDueAlerts(
+    organizationId: string,
+    requestedLimit?: number,
+    userId?: string
+  ) {
     if (this.recurrenceMaterializationService) {
       await this.recurrenceMaterializationService.ensureUpToDate(
         organizationId
@@ -147,7 +173,13 @@ export class NotificationsService {
       }
     );
 
-    const data = sortedAlerts.slice(0, limit);
+    const slicedAlerts = sortedAlerts.slice(0, limit);
+    const data = await this.enrichWithCalendarStatus(
+      organizationId,
+      userId,
+      today,
+      slicedAlerts
+    );
 
     return {
       data,
@@ -157,6 +189,125 @@ export class NotificationsService {
         notificationPollingSeconds: organization.notificationPollingSeconds,
         showOverdueNotifications: organization.showOverdueNotifications,
       },
+    };
+  }
+
+  private async enrichWithCalendarStatus(
+    organizationId: string,
+    userId: string | undefined,
+    today: Date,
+    alerts: DueAlertItem[]
+  ): Promise<DueAlertItem[]> {
+    if (
+      !userId ||
+      alerts.length === 0 ||
+      !this.googleCalendarConnectionsRepository ||
+      !this.calendarReminderEventsRepository
+    ) {
+      return alerts;
+    }
+
+    const connection =
+      await this.googleCalendarConnectionsRepository.findByUserId(userId);
+    if (!connection) {
+      return alerts;
+    }
+
+    const payableInstallmentIds: string[] = [];
+    const receivableInstallmentIds: string[] = [];
+    const payableIds = new Set<string>();
+    const receivableIds = new Set<string>();
+
+    for (const alert of alerts) {
+      if (alert.accountType === 'PAYABLE') {
+        payableInstallmentIds.push(alert.installmentId);
+        payableIds.add(alert.accountId);
+      } else {
+        receivableInstallmentIds.push(alert.installmentId);
+        receivableIds.add(alert.accountId);
+      }
+    }
+
+    const [
+      payableReminders,
+      receivableReminders,
+      payableEligibleCounts,
+      receivableEligibleCounts,
+    ] = await Promise.all([
+      this.calendarReminderEventsRepository.findByUserAndPayableInstallments(
+        organizationId,
+        userId,
+        payableInstallmentIds
+      ),
+      this.calendarReminderEventsRepository.findByUserAndReceivableInstallments(
+        organizationId,
+        userId,
+        receivableInstallmentIds
+      ),
+      this.payableInstallmentsRepository.countEligibleFutureWithoutReminderByPayableIds(
+        organizationId,
+        userId,
+        Array.from(payableIds),
+        today
+      ),
+      this.receivableInstallmentsRepository.countEligibleFutureWithoutReminderByReceivableIds(
+        organizationId,
+        userId,
+        Array.from(receivableIds),
+        today
+      ),
+    ]);
+
+    const payableReminderMap = new Map<string, DueAlertCalendarReminder>();
+    for (const reminder of payableReminders) {
+      if (reminder.payableInstallmentId) {
+        payableReminderMap.set(
+          reminder.payableInstallmentId,
+          this.toReminderDto(reminder)
+        );
+      }
+    }
+
+    const receivableReminderMap = new Map<string, DueAlertCalendarReminder>();
+    for (const reminder of receivableReminders) {
+      if (reminder.receivableInstallmentId) {
+        receivableReminderMap.set(
+          reminder.receivableInstallmentId,
+          this.toReminderDto(reminder)
+        );
+      }
+    }
+
+    return alerts.map(alert => {
+      if (alert.accountType === 'PAYABLE') {
+        return {
+          ...alert,
+          calendarReminder: payableReminderMap.get(alert.installmentId) ?? null,
+          accountEligibleFutureInstallmentsCount:
+            payableEligibleCounts.get(alert.accountId) ?? 0,
+        };
+      }
+
+      return {
+        ...alert,
+        calendarReminder:
+          receivableReminderMap.get(alert.installmentId) ?? null,
+        accountEligibleFutureInstallmentsCount:
+          receivableEligibleCounts.get(alert.accountId) ?? 0,
+      };
+    });
+  }
+
+  private toReminderDto(
+    reminder: CalendarReminderEvent
+  ): DueAlertCalendarReminder {
+    return {
+      id: reminder.id,
+      syncStatus: reminder.syncStatus,
+      reminderHour: reminder.reminderHour,
+      offsetsMinutes: reminder.offsetsMinutes,
+      method: reminder.method,
+      lastError: reminder.lastError ?? null,
     };
   }
 

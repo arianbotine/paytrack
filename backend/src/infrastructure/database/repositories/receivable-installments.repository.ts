@@ -215,6 +215,43 @@ export class ReceivableInstallmentsRepository {
     });
   }
 
+  async countEligibleFutureWithoutReminderByReceivableIds(
+    organizationId: string,
+    userId: string,
+    receivableIds: string[],
+    minDueDate: Date,
+    tx?: TransactionContext
+  ): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (receivableIds.length === 0) return counts;
+
+    const db = resolveDbClient(this.prisma, tx);
+    const rows = await db.receivableInstallment.groupBy({
+      by: ['receivableId'],
+      where: {
+        organizationId,
+        receivableId: { in: receivableIds },
+        status: { in: [AccountStatus.PENDING, AccountStatus.PARTIAL] },
+        dueDate: { gte: minDueDate },
+        calendarReminderEvents: {
+          none: {
+            organizationId,
+            userId,
+          },
+        },
+      },
+      _count: {
+        _all: true,
+      },
+    });
+
+    for (const row of rows) {
+      counts.set(row.receivableId, row._count._all);
+    }
+
+    return counts;
+  }
+
   async createMany(
     data: CreateReceivableInstallmentData[],
     tx?: TransactionContext

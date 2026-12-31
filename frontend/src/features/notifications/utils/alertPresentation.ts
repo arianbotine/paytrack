@@ -2,9 +2,34 @@ import type { DueAlertItem } from '../types';
 
 export type AlertTypeFilter = 'ALL' | 'PAYABLE' | 'RECEIVABLE';
 
+export type AlertCalendarFilter = 'ALL' | 'PENDING_CALENDAR';
+
 export type AlertUrgencyGroup = 'overdue' | 'dueToday' | 'upcoming';
 
 export type BadgeUrgencyColor = 'error' | 'warning' | 'primary';
+
+export interface CalendarAlertSummary {
+  syncedCount: number;
+  pendingCount: number;
+  failedCount: number;
+  reauthCount: number;
+  overdueCount: number;
+  eligibleAccountCount: number;
+}
+
+export interface CalendarSyncAccountItem {
+  key: string;
+  accountType: 'PAYABLE' | 'RECEIVABLE';
+  accountId: string;
+  counterpartyName: string;
+  nextDueDate: string;
+  nextDaysUntilDue: number;
+  pendingAmount: number;
+  installmentNumber: number;
+  totalInstallments: number;
+  eligibleFutureInstallmentsCount: number;
+  alertCountInWindow: number;
+}
 
 export interface GroupedDueAlerts {
   overdue: DueAlertItem[];
@@ -105,15 +130,114 @@ export function formatInstallmentBadge(
   return `Parc. ${installmentNumber}/${totalInstallments}`;
 }
 
+export function isAlertEligibleForCalendarSync(alert: DueAlertItem): boolean {
+  return alert.daysUntilDue >= 0 && !alert.calendarReminder;
+}
+
+export function computeCalendarAlertSummary(
+  alerts: DueAlertItem[]
+): CalendarAlertSummary {
+  let syncedCount = 0;
+  let pendingCount = 0;
+  let failedCount = 0;
+  let reauthCount = 0;
+  let overdueCount = 0;
+  const eligibleAccountKeys = new Set<string>();
+
+  for (const alert of alerts) {
+    if (alert.calendarReminder?.syncStatus === 'SYNCED') {
+      syncedCount += 1;
+    } else if (alert.calendarReminder?.syncStatus === 'FAILED') {
+      failedCount += 1;
+    } else if (alert.calendarReminder?.syncStatus === 'REAUTH_REQUIRED') {
+      reauthCount += 1;
+    } else if (isAlertEligibleForCalendarSync(alert)) {
+      pendingCount += 1;
+      eligibleAccountKeys.add(`${alert.accountType}:${alert.accountId}`);
+    }
+
+    if (alert.daysUntilDue < 0) {
+      overdueCount += 1;
+    }
+  }
+
+  return {
+    syncedCount,
+    pendingCount,
+    failedCount,
+    reauthCount,
+    overdueCount,
+    eligibleAccountCount: eligibleAccountKeys.size,
+  };
+}
+
+export function deduplicateEligibleAccountsForCalendarSync(
+  alerts: DueAlertItem[]
+): CalendarSyncAccountItem[] {
+  const accountMap = new Map<string, CalendarSyncAccountItem>();
+
+  for (const alert of alerts) {
+    if (!isAlertEligibleForCalendarSync(alert)) continue;
+
+    const key = `${alert.accountType}:${alert.accountId}`;
+    const existing = accountMap.get(key);
+    const backendCount = alert.accountEligibleFutureInstallmentsCount ?? 0;
+
+    if (!existing) {
+      accountMap.set(key, {
+        key,
+        accountType: alert.accountType,
+        accountId: alert.accountId,
+        counterpartyName: alert.counterpartyName,
+        nextDueDate: alert.dueDate,
+        nextDaysUntilDue: alert.daysUntilDue,
+        pendingAmount: alert.pendingAmount,
+        installmentNumber: alert.installmentNumber,
+        totalInstallments: alert.totalInstallments,
+        eligibleFutureInstallmentsCount: Math.max(backendCount, 1),
+        alertCountInWindow: 1,
+      });
+      continue;
+    }
+
+    existing.alertCountInWindow += 1;
+    existing.eligibleFutureInstallmentsCount = Math.max(
+      existing.eligibleFutureInstallmentsCount,
+      backendCount,
+      existing.alertCountInWindow
+    );
+
+    if (alert.dueDate < existing.nextDueDate) {
+      existing.nextDueDate = alert.dueDate;
+      existing.nextDaysUntilDue = alert.daysUntilDue;
+      existing.pendingAmount = alert.pendingAmount;
+      existing.installmentNumber = alert.installmentNumber;
+      existing.totalInstallments = alert.totalInstallments;
+    }
+  }
+
+  return Array.from(accountMap.values()).sort((a, b) =>
+    a.nextDueDate.localeCompare(b.nextDueDate)
+  );
+}
+
 export function filterDueAlerts(
   alerts: DueAlertItem[],
   typeFilter: AlertTypeFilter,
-  searchQuery: string
+  searchQuery: string,
+  calendarFilter: AlertCalendarFilter = 'ALL'
 ): DueAlertItem[] {
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   return alerts.filter(alert => {
     if (typeFilter !== 'ALL' && alert.accountType !== typeFilter) {
+      return false;
+    }
+
+    if (
+      calendarFilter === 'PENDING_CALENDAR' &&
+      !isAlertEligibleForCalendarSync(alert)
+    ) {
       return false;
     }
 

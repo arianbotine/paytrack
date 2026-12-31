@@ -16,8 +16,13 @@ export class NotificationsController {
   })
   async getDueAlerts(
     @CurrentUser('organizationId') organizationId: string,
+    @CurrentUser('sub') userId: string,
     @Query() query: DueAlertsFilterDto
   ) {
-    return this.notificationsService.getDueAlerts(organizationId, query.limit);
+    return this.notificationsService.getDueAlerts(
+      organizationId,
+      query.limit,
+      userId
+    );
   }
 }
